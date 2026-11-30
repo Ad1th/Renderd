@@ -68,6 +68,23 @@ impl Nv12Layout {
     }
 }
 
+/// Picks the swapchain present mode.
+///
+/// FIFO is the only mode every driver has, and it is what `vsync` asks for.
+/// Without vsync, mailbox shows the newest frame at the next refresh without
+/// tearing and drops anything it supersedes; immediate tears but is the next
+/// lowest latency; FIFO is the last resort.
+#[must_use]
+pub fn choose_present_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    if vsync {
+        return wgpu::PresentMode::Fifo;
+    }
+    [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate]
+        .into_iter()
+        .find(|mode| supported.contains(mode))
+        .unwrap_or(wgpu::PresentMode::Fifo)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,5 +113,18 @@ mod tests {
         let uv_width = 7usize.div_ceil(2) * 2;
         let uv_rows = 5usize.div_ceil(2);
         assert_eq!(layout.total_len, 35 + uv_width * uv_rows);
+    }
+
+    #[test]
+    fn test_present_mode_follows_vsync() {
+        use wgpu::PresentMode::{Fifo, Immediate, Mailbox};
+        assert_eq!(choose_present_mode(true, &[Fifo, Mailbox, Immediate]), Fifo);
+        assert_eq!(
+            choose_present_mode(false, &[Fifo, Mailbox, Immediate]),
+            Mailbox
+        );
+        assert_eq!(choose_present_mode(false, &[Fifo, Immediate]), Immediate);
+        assert_eq!(choose_present_mode(false, &[Fifo]), Fifo);
+        assert_eq!(choose_present_mode(false, &[]), Fifo);
     }
 }
