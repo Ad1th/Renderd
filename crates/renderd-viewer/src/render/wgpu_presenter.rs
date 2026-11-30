@@ -1326,4 +1326,38 @@ mod tests {
             }
         }
     }
+
+    /// BGRA frames come through untouched.
+    #[test]
+    #[ignore = "needs a wgpu adapter (for example Mesa lavapipe)"]
+    fn test_gpu_bgra_one_to_one_is_exact() {
+        let (device, queue) = headless_device();
+        let mut pipeline = FramePipeline::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let (width, height) = (19u32, 11u32);
+        let buffer: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let v = |m: u32| u8::try_from((i * m) % 256).unwrap_or(0);
+                [v(7), v(13), v(31), 255]
+            })
+            .collect();
+        let frame = DecodedFrame {
+            format: PixelFormat::Bgra8,
+            ..nv12_frame(width, height, buffer.clone())
+        };
+        let pixels = render_offscreen(&device, &queue, &mut pipeline, &frame, width, height);
+        for (i, (got, src)) in pixels.iter().zip(buffer.chunks_exact(4)).enumerate() {
+            assert_eq!(
+                *got,
+                u32::from_le_bytes([src[0], src[1], src[2], 0xFF]),
+                "pixel {i}"
+            );
+        }
+        // Switching back to NV12 at another size re-creates the textures.
+        let frame = nv12_frame(8, 8, nv12_pattern(8, 8));
+        let pixels = render_offscreen(&device, &queue, &mut pipeline, &frame, 8, 8);
+        let coords = (0..8).flat_map(|y| (0..8).map(move |x| (x, y)));
+        for (got, (x, y)) in pixels.iter().zip(coords) {
+            assert_close(*got, soft_pixel(&frame, x, y), 1, "nv12 after bgra");
+        }
+    }
 }
