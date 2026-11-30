@@ -12,3 +12,5 @@ pub use d3d11_presenter::D3d11Presenter;
 
 pub use d3d12_renderer::D3D12Renderer;
 pub use tearing_check::check_tearing_support;
+#[cfg(target_os = "linux")]
+pub use wgpu_presenter::WgpuPresenter;

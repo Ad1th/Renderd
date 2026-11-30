@@ -27,12 +27,17 @@
 //! `present`, which is what makes the app fall back to the software renderer.
 
 use std::borrow::Cow;
+use std::sync::{Arc, Mutex};
 
 use crate::decoder::{DecodedFrame, PixelFormat};
 use crate::error::ViewerError;
 use crate::renderer::{
-    compute_aspect_fit_rect, YUV_B_CB, YUV_G_CB, YUV_G_CR, YUV_R_CR, YUV_Y_SCALE,
+    compute_aspect_fit_rect, Renderer, ViewportSize, YUV_B_CB, YUV_G_CB, YUV_G_CR, YUV_R_CR,
+    YUV_Y_SCALE,
 };
+
+/// Backends tried, in wgpu's own preference order: Vulkan, then OpenGL ES.
+const BACKENDS: wgpu::Backends = wgpu::Backends::VULKAN.union(wgpu::Backends::GL);
 
 /// Byte layout of an NV12 frame as the decoders hand it over: a tight luma
 /// plane of `width * height` bytes, then the interleaved chroma plane.
@@ -118,6 +123,41 @@ pub fn choose_surface_format(
     supported
         .first()
         .map(|&format| (format, format.remove_srgb_suffix()))
+}
+
+/// The swapchain configuration for a surface with `caps`, and the format the
+/// presenter renders through.
+fn surface_config(
+    caps: &wgpu::SurfaceCapabilities,
+    vsync: bool,
+    size: ViewportSize,
+) -> Result<(wgpu::SurfaceConfiguration, wgpu::TextureFormat), ViewerError> {
+    let (format, view_format) = choose_surface_format(&caps.formats)
+        .ok_or_else(|| ViewerError::Renderer("the wgpu surface offers no usable format".into()))?;
+    let alpha_mode = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
+        wgpu::CompositeAlphaMode::Opaque
+    } else {
+        caps.alpha_modes
+            .first()
+            .copied()
+            .unwrap_or(wgpu::CompositeAlphaMode::Auto)
+    };
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        color_space: wgpu::SurfaceColorSpace::Auto,
+        width: size.width.max(1),
+        height: size.height.max(1),
+        present_mode: choose_present_mode(vsync, &caps.present_modes),
+        desired_maximum_frame_latency: 1,
+        alpha_mode,
+        view_formats: if view_format == format {
+            Vec::new()
+        } else {
+            vec![view_format]
+        },
+    };
+    Ok((config, view_format))
 }
 
 /// Where a frame lands in a target, and whether it is shown at its own size.
@@ -550,6 +590,339 @@ impl FramePipeline {
         pass.set_bind_group(0, bind_group, &[]);
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.draw(0..3, 0..1);
+    }
+}
+
+/// The device, queue and everything built on them.
+struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    /// The format the presenter renders through (see [`choose_surface_format`]).
+    view_format: wgpu::TextureFormat,
+    pipeline: FramePipeline,
+}
+
+/// A frame recorded by `render_frame`, waiting for `present`.
+struct Pending {
+    texture: wgpu::SurfaceTexture,
+    commands: wgpu::CommandBuffer,
+}
+
+/// wgpu (Vulkan, or OpenGL ES) presenter.
+pub struct WgpuPresenter {
+    vsync: bool,
+    window: Option<Arc<winit::window::Window>>,
+    instance: Option<wgpu::Instance>,
+    surface: Option<wgpu::Surface<'static>>,
+    gpu: Option<Gpu>,
+    size: ViewportSize,
+    pending: Option<Pending>,
+    /// The surface reported itself suboptimal; reconfigure after presenting.
+    reconfigure: bool,
+    /// The first error the device reported on its own (out of memory, device
+    /// lost, validation). Returned from the next call so the app falls back.
+    failure: Arc<Mutex<Option<String>>>,
+}
+
+impl std::fmt::Debug for WgpuPresenter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WgpuPresenter")
+            .field("vsync", &self.vsync)
+            .field("size", &self.size)
+            .field("has_surface", &self.surface.is_some())
+            .field("has_device", &self.gpu.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl WgpuPresenter {
+    /// Creates a presenter. `vsync = false` presents through mailbox or
+    /// immediate mode where the driver has one.
+    #[must_use]
+    pub fn new(vsync: bool) -> Self {
+        Self {
+            vsync,
+            window: None,
+            instance: None,
+            surface: None,
+            gpu: None,
+            size: ViewportSize::default(),
+            pending: None,
+            reconfigure: false,
+            failure: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Returns the latched device error, if there is one.
+    fn check_failure(&self) -> Result<(), ViewerError> {
+        let failure = self.failure.lock().ok().and_then(|f| f.clone());
+        failure.map_or(Ok(()), |e| {
+            Err(ViewerError::Renderer(format!("GPU device error: {e}")))
+        })
+    }
+
+    /// Latches errors the device reports on its own.
+    ///
+    /// wgpu's default for an uncaptured error is a panic. Latching it instead
+    /// means the next call returns it and the app falls back to software.
+    fn watch_device(&self, device: &wgpu::Device) {
+        let failure = self.failure.clone();
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            tracing::error!("wgpu device error: {e}");
+            if let Ok(mut slot) = failure.lock() {
+                slot.get_or_insert_with(|| e.to_string());
+            }
+        }));
+        let failure = self.failure.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            // Dropping the device on shutdown reports it as destroyed.
+            if reason == wgpu::DeviceLostReason::Destroyed {
+                return;
+            }
+            tracing::error!(?reason, "wgpu device lost: {message}");
+            if let Ok(mut slot) = failure.lock() {
+                slot.get_or_insert_with(|| format!("device lost: {message}"));
+            }
+        });
+    }
+
+    /// Creates the surface for the attached window.
+    fn create_surface(&mut self) -> Result<(), ViewerError> {
+        let (Some(instance), Some(window)) = (self.instance.as_ref(), self.window.clone()) else {
+            return Err(ViewerError::Renderer("no window attached".into()));
+        };
+        self.surface = None;
+        let surface = instance
+            .create_surface(window)
+            .map_err(|e| ViewerError::Renderer(format!("wgpu surface creation failed: {e}")))?;
+        self.surface = Some(surface);
+        Ok(())
+    }
+
+    /// Applies the current configuration to the surface.
+    fn configure(&mut self) {
+        // A surface texture still held across `configure` is a wgpu panic.
+        self.pending = None;
+        self.reconfigure = false;
+        if let (Some(surface), Some(gpu)) = (self.surface.as_ref(), self.gpu.as_ref()) {
+            surface.configure(&gpu.device, &gpu.config);
+        }
+    }
+
+    /// Gets the next swapchain image, recovering from an outdated or lost
+    /// surface. `Ok(None)` means skip this frame.
+    fn acquire(&mut self) -> Result<Option<wgpu::SurfaceTexture>, ViewerError> {
+        for _ in 0..2 {
+            let Some(surface) = self.surface.as_ref() else {
+                return Ok(None);
+            };
+            match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(texture) => return Ok(Some(texture)),
+                wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
+                    self.reconfigure = true;
+                    return Ok(Some(texture));
+                }
+                // The display was not ready in time, or the window is hidden:
+                // nobody would see this frame anyway, and the next one is on
+                // its way.
+                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                    return Ok(None);
+                }
+                wgpu::CurrentSurfaceTexture::Outdated => {
+                    tracing::debug!("wgpu surface outdated; reconfiguring");
+                    self.configure();
+                }
+                wgpu::CurrentSurfaceTexture::Lost => {
+                    tracing::warn!("wgpu surface lost; re-creating it");
+                    self.create_surface()?;
+                    self.configure();
+                }
+                wgpu::CurrentSurfaceTexture::Validation => {
+                    self.check_failure()?;
+                    return Err(ViewerError::Renderer(
+                        "acquiring the swapchain image failed validation".into(),
+                    ));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Records the current frame into the next swapchain image.
+    fn draw(&mut self) -> Result<(), ViewerError> {
+        // A frame recorded but never presented is superseded by this one.
+        self.pending = None;
+        if !self.gpu.as_ref().is_some_and(|g| g.pipeline.has_frame()) {
+            return Ok(());
+        }
+        let Some(texture) = self.acquire()? else {
+            return Ok(());
+        };
+        let Some(gpu) = self.gpu.as_ref() else {
+            return Ok(());
+        };
+        let view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(gpu.view_format),
+            ..Default::default()
+        });
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("renderd present"),
+            });
+        gpu.pipeline
+            .encode(&mut encoder, &view, (gpu.config.width, gpu.config.height));
+        self.pending = Some(Pending {
+            texture,
+            commands: encoder.finish(),
+        });
+        Ok(())
+    }
+
+    /// Submits and presents the recorded frame, if there is one.
+    fn present_now(&mut self) -> Result<(), ViewerError> {
+        if let (Some(pending), Some(gpu)) = (self.pending.take(), self.gpu.as_ref()) {
+            gpu.queue.submit(Some(pending.commands));
+            gpu.queue.present(pending.texture);
+        }
+        if self.reconfigure {
+            self.configure();
+        }
+        self.check_failure()
+    }
+}
+
+impl Renderer for WgpuPresenter {
+    fn attach_window(&mut self, window: Arc<winit::window::Window>) -> Result<(), ViewerError> {
+        let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()));
+        desc.backends = BACKENDS;
+        self.instance = Some(wgpu::Instance::new(desc.with_env()));
+        self.window = Some(window);
+        self.create_surface()
+    }
+
+    fn initialize(&mut self, initial_size: ViewportSize) -> Result<(), ViewerError> {
+        let (Some(instance), Some(surface)) = (self.instance.as_ref(), self.surface.as_ref())
+        else {
+            return Err(ViewerError::Renderer("no window attached".into()));
+        };
+        // The adapter must be able to present to this window. Low power is the
+        // right preference: the integrated GPU usually drives the display, and
+        // showing a dGPU's output there costs a copy per frame.
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: false,
+            compatible_surface: Some(surface),
+            ..Default::default()
+        }))
+        .map_err(|e| ViewerError::Renderer(format!("no wgpu adapter for this window: {e}")))?;
+        let info = adapter.get_info();
+        tracing::info!(
+            adapter = %info.name,
+            backend = %info.backend,
+            device_type = ?info.device_type,
+            driver = %info.driver,
+            driver_info = %info.driver_info,
+            "wgpu adapter selected"
+        );
+        if info.device_type == wgpu::DeviceType::Cpu {
+            tracing::warn!(
+                adapter = %info.name,
+                "wgpu adapter is a software rasterizer; presentation will cost CPU time"
+            );
+        }
+
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("renderd viewer"),
+            required_features: wgpu::Features::empty(),
+            // The lowest common limits (OpenGL ES included), with texture size
+            // raised to what this adapter can do so a 4K or 5K frame fits.
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
+        .map_err(|e| ViewerError::Renderer(format!("wgpu device creation failed: {e}")))?;
+
+        self.watch_device(&device);
+        let (config, view_format) = surface_config(
+            &surface.get_capabilities(&adapter),
+            self.vsync,
+            initial_size,
+        )?;
+        let (format, present_mode) = (config.format, config.present_mode);
+        let pipeline = FramePipeline::new(&device, view_format);
+        self.gpu = Some(Gpu {
+            device,
+            queue,
+            config,
+            view_format,
+            pipeline,
+        });
+        self.size = initial_size;
+        self.configure();
+        self.check_failure()?;
+        tracing::info!(
+            width = initial_size.width,
+            height = initial_size.height,
+            format = ?format,
+            view_format = ?view_format,
+            present_mode = ?present_mode,
+            vsync = self.vsync,
+            "wgpu presenter initialized (frame latency 1)"
+        );
+        Ok(())
+    }
+
+    fn resize(&mut self, new_size: ViewportSize) -> Result<(), ViewerError> {
+        if new_size.width == 0 || new_size.height == 0 {
+            // Minimised: keep the old swapchain until the window comes back.
+            return Ok(());
+        }
+        self.size = new_size;
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Ok(());
+        };
+        if gpu.config.width == new_size.width && gpu.config.height == new_size.height {
+            return Ok(());
+        }
+        gpu.config.width = new_size.width;
+        gpu.config.height = new_size.height;
+        self.configure();
+        // Redraw what was on screen at the new size rather than waiting for the
+        // next frame, which on a still desktop might be seconds away.
+        self.draw()?;
+        self.present_now()
+    }
+
+    fn render_frame(&mut self, frame: &DecodedFrame) -> Result<(), ViewerError> {
+        self.check_failure()?;
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Err(ViewerError::Renderer(
+                "Renderer not initialized".to_string(),
+            ));
+        };
+        gpu.pipeline.upload(&gpu.device, &gpu.queue, frame)?;
+        self.draw()
+    }
+
+    fn present(&mut self) -> Result<(), ViewerError> {
+        if self.gpu.is_none() {
+            return Err(ViewerError::Renderer(
+                "Renderer not initialized".to_string(),
+            ));
+        }
+        self.present_now()
+    }
+
+    fn shutdown(&mut self) -> Result<(), ViewerError> {
+        self.pending = None;
+        self.gpu = None;
+        self.surface = None;
+        self.instance = None;
+        self.window = None;
+        Ok(())
     }
 }
 

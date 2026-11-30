@@ -82,6 +82,7 @@ mdns-sd            = { version = "0.22", default-features = false, features = ["
 secret-service     = { version = "6", default-features = false, features = ["rt-default", "crypto-rust"] }
 # Linux viewer GPU presentation: Vulkan first, OpenGL ES as the fallback.
 wgpu               = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
+pollster           = { version = "0.4" }
 
 # macOS-specific dependencies
 objc2                    = { version = "0.5" }
