@@ -3,11 +3,11 @@
 //! Headless hosts (servers, containers, minimal desktops) often run no keyring daemon. This
 //! store keeps the pairings in one JSON file under the XDG data directory instead. It is
 //! weaker than a keyring, since the secret is protected only by file permissions, so the
-//! file is created with mode 0600.
+//! file is created with mode 0600 inside a directory with mode 0700.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -103,9 +103,7 @@ impl FileKeychain {
         let dir = self.path.parent().ok_or_else(|| {
             KeychainError::Platform(format!("{} has no parent directory", self.path.display()))
         })?;
-        fs::create_dir_all(dir).map_err(|e| {
-            KeychainError::Platform(format!("Failed to create {}: {e}", dir.display()))
-        })?;
+        ensure_private_dir(dir)?;
 
         let doc = StoreFile {
             version: FORMAT_VERSION,
@@ -183,6 +181,24 @@ fn resolve_default_path(xdg_data_home: Option<PathBuf>, home: Option<PathBuf>) -
     Some(base.join("renderd").join(FILE_NAME))
 }
 
+/// Creates `dir` (and parents) with mode 0700 and tightens it if it already exists looser.
+fn ensure_private_dir(dir: &Path) -> Result<(), KeychainError> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|e| KeychainError::Platform(format!("Failed to create {}: {e}", dir.display())))?;
+
+    let meta = fs::metadata(dir)
+        .map_err(|e| KeychainError::Platform(format!("Failed to stat {}: {e}", dir.display())))?;
+    if meta.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            KeychainError::Platform(format!("Failed to restrict {}: {e}", dir.display()))
+        })?;
+    }
+    Ok(())
+}
+
 impl KeychainStore for FileKeychain {
     fn save_pairing(&self, entry: &PairingEntry) -> Result<(), KeychainError> {
         let _guard = self.lock()?;
@@ -220,7 +236,6 @@ impl KeychainStore for FileKeychain {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn entry(viewer_id: Uuid, token: u8) -> PairingEntry {
         PairingEntry {
@@ -313,13 +328,31 @@ mod tests {
     }
 
     #[test]
-    fn test_file_mode_is_private() {
+    fn test_file_and_directory_modes_are_private() {
         let dir = tempfile::tempdir().unwrap();
         let store = store_in(&dir);
         store.save_pairing(&entry(Uuid::new_v4(), 1)).unwrap();
 
         let file_mode = fs::metadata(store.path()).unwrap().permissions().mode();
+        let dir_mode = fs::metadata(store.path().parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(file_mode & 0o777, 0o600);
+        assert_eq!(dir_mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn test_loose_directory_is_tightened() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        let data_dir = store.path().parent().unwrap().to_path_buf();
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+        store.save_pairing(&entry(Uuid::new_v4(), 1)).unwrap();
+        let mode = fs::metadata(&data_dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]
