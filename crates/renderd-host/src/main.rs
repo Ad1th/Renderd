@@ -8,6 +8,8 @@ mod cli;
 mod clock;
 mod encode;
 mod error;
+#[cfg(not(target_os = "macos"))]
+mod frame;
 mod network;
 mod panic;
 mod refine;
