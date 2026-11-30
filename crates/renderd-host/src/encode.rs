@@ -701,6 +701,38 @@ impl EncodePipeline {
         Ok(Submitted::Encoded)
     }
 
+    /// Submits a frame captured in system memory, reporting whether it was
+    /// encoded or skipped because the send queue is deep.
+    ///
+    /// With no encoder session for this platform yet, the frame takes the same
+    /// placeholder path as [`Self::push_frame`], so the rest of the pipeline
+    /// can run.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the frame is malformed.
+    #[cfg(not(target_os = "macos"))]
+    pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
+        frame.validate()?;
+        if self.link.should_skip_frame(self.current_bitrate()) {
+            return Ok(Submitted::Skipped);
+        }
+        let pts_ns = self.monotonic_pts(frame.pts_ns);
+        let force_kf = self.keyframes.take(self.current_bitrate());
+        let frame_id = self.frame_counter.fetch_add(1, Ordering::SeqCst);
+        let encoded = EncodedFrame {
+            frame_id,
+            is_keyframe: force_kf || frame_id == 1,
+            data: Bytes::from(vec![0u8; 128]),
+            pts_ns,
+        };
+        if self.tx.try_send(encoded).is_err() {
+            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+            self.keyframes.request();
+        }
+        Ok(Submitted::Encoded)
+    }
+
     /// Submits a raw byte payload to the encoding pipeline (used in mock / headless environments).
     ///
     /// If the ring buffer is full the frame is dropped, counted in
