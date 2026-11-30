@@ -1271,4 +1271,59 @@ mod tests {
             }
         }
     }
+
+    /// A scaled frame lands in the aspect-fit rectangle with black bars
+    /// around it, and keeps its colours.
+    #[test]
+    #[ignore = "needs a wgpu adapter (for example Mesa lavapipe)"]
+    fn test_gpu_nv12_scaled_is_letterboxed() {
+        let (device, queue) = headless_device();
+        let mut pipeline = FramePipeline::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        // Four solid quadrants (BT.709 limited range): red, green, blue, white.
+        let (width, height) = (32u32, 16u32);
+        let quadrant = |x: u32, y: u32| match (x < width / 2, y < height / 2) {
+            (true, true) => (63u8, 102u8, 240u8),
+            (false, true) => (173, 42, 26),
+            (true, false) => (32, 240, 118),
+            (false, false) => (235, 128, 128),
+        };
+        let layout = Nv12Layout::new(width, height);
+        let mut buffer = vec![0u8; layout.total_len];
+        for y in 0..height {
+            for x in 0..width {
+                let (luma, cb, cr) = quadrant(x, y);
+                buffer[(y * width + x) as usize] = luma;
+                let uv = chroma_offset(&layout, x, y);
+                buffer[uv] = cb;
+                buffer[uv + 1] = cr;
+            }
+        }
+        let frame = nv12_frame(width, height, buffer);
+
+        // Twice the width and four times the height: scaled 2x with 16-row
+        // bars above and below.
+        let (target_w, target_h) = (64u32, 64u32);
+        let pixels = render_offscreen(&device, &queue, &mut pipeline, &frame, target_w, target_h);
+        let ((left, top, w, h), unscaled) = frame_viewport((width, height), (target_w, target_h));
+        assert!(!unscaled);
+        assert_eq!((left, top, w, h), (0, 16, 64, 32));
+        for y in 0..target_h {
+            for x in 0..target_w {
+                let got = pixels[(y * target_w + x) as usize];
+                let at = format!("({x}, {y})");
+                if y < top || y >= top + h {
+                    assert_eq!(got, 0xFF00_0000, "{at} should be letterbox black");
+                    continue;
+                }
+                // Linear filtering blends the quadrants for a few pixels either
+                // side of each seam (chroma is half resolution, so its blend is
+                // twice as wide). Everywhere else must be the solid colour.
+                let row = y - top;
+                if x.abs_diff(w / 2) <= 4 || row.abs_diff(h / 2) <= 4 {
+                    continue;
+                }
+                assert_close(got, soft_pixel(&frame, x / 2, row / 2), 2, &at);
+            }
+        }
+    }
 }
