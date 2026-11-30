@@ -15,6 +15,8 @@ pub mod windows;
 
 pub use entry::PairingEntry;
 pub use error::KeychainError;
+#[cfg(target_os = "linux")]
+pub use linux::LinuxKeychain;
 #[cfg(target_os = "macos")]
 pub use macos::MacosKeychain;
 pub use mock::MockKeychain;

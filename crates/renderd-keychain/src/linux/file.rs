@@ -269,7 +269,7 @@ mod tests {
         // Neither the file nor its directory exist yet.
         let err = store.load_pairing(Uuid::new_v4());
         assert!(matches!(err, Err(KeychainError::NotFound(_))));
-        assert!(store.list_pairings().unwrap().first().is_none());
+        assert_eq!(store.list_pairings().unwrap(), Vec::<PairingEntry>::new());
     }
 
     #[test]

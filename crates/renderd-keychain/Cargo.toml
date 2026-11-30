@@ -21,6 +21,7 @@ windows = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { workspace = true }
+tracing        = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 tempfile = "3"
