@@ -931,6 +931,11 @@ mod tests {
     use super::*;
     use crate::renderer::nv12_to_bgra;
 
+    /// `copy_texture_to_buffer` needs every row padded to 256 bytes.
+    const fn padded_bytes_per_row(bytes: u32) -> u32 {
+        bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT
+    }
+
     #[test]
     fn test_nv12_layout_even_frame() {
         let layout = Nv12Layout::new(1920, 1080);
@@ -954,6 +959,15 @@ mod tests {
         let uv_width = 7usize.div_ceil(2) * 2;
         let uv_rows = 5usize.div_ceil(2);
         assert_eq!(layout.total_len, 35 + uv_width * uv_rows);
+    }
+
+    #[test]
+    fn test_padded_bytes_per_row() {
+        assert_eq!(padded_bytes_per_row(4), 256);
+        assert_eq!(padded_bytes_per_row(256), 256);
+        assert_eq!(padded_bytes_per_row(257), 512);
+        assert_eq!(padded_bytes_per_row(1920 * 4), 7680);
+        assert_eq!(padded_bytes_per_row(33 * 4), 256);
     }
 
     #[test]
@@ -1068,6 +1082,190 @@ mod tests {
                             && gpu.1.abs_diff(soft.1) <= 1
                             && gpu.2.abs_diff(soft.2) <= 1,
                         "y={luma} cb={chroma_b} cr={chroma_r}: gpu {gpu:?} soft {soft:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Headless GPU tests. These need a wgpu adapter (any Vulkan or GL
+    // driver; Mesa's lavapipe software Vulkan is enough), which CI runners
+    // do not have, so they are ignored by default. Run them with:
+    //   cargo test -p renderd-viewer wgpu_presenter -- --ignored
+    // ------------------------------------------------------------------
+
+    /// A device with no surface, from any adapter wgpu can find.
+    fn headless_device() -> (wgpu::Device, wgpu::Queue) {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = BACKENDS;
+        let instance = wgpu::Instance::new(desc.with_env());
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            ..Default::default()
+        }))
+        .expect("no wgpu adapter; install a Vulkan driver such as mesa-vulkan-drivers");
+        let info = adapter.get_info();
+        eprintln!("headless test adapter: {} ({})", info.name, info.backend);
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("renderd test"),
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        }))
+        .expect("wgpu device")
+    }
+
+    /// Uploads `frame`, draws it into a `width` x `height` BGRA texture with
+    /// the presenter's own pipeline, and reads the pixels back as `0xAARRGGBB`
+    /// words, the same layout the software renderer writes.
+    fn render_offscreen(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipeline: &mut FramePipeline,
+        frame: &DecodedFrame,
+        width: u32,
+        height: u32,
+    ) -> Vec<u32> {
+        pipeline.upload(device, queue, frame).expect("upload");
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("renderd test target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let row = padded_bytes_per_row(width * 4);
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("renderd test readback"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        pipeline.encode(&mut encoder, &view, (width, height));
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+        readback.map_async(wgpu::MapMode::Read, .., |r| r.expect("map readback"));
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let data = readback.get_mapped_range(..).expect("mapped range");
+        let mut pixels = Vec::with_capacity((width * height) as usize);
+        for y in 0..height as usize {
+            let start = y * row as usize;
+            pixels.extend(
+                data[start..start + width as usize * 4]
+                    .chunks_exact(4)
+                    .map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]])),
+            );
+        }
+        pixels
+    }
+
+    fn nv12_frame(width: u32, height: u32, buffer: Vec<u8>) -> DecodedFrame {
+        DecodedFrame {
+            frame_id: 1,
+            pts_ns: 0,
+            width,
+            height,
+            format: PixelFormat::Nv12,
+            buffer,
+            decode_duration: std::time::Duration::ZERO,
+            gpu: None,
+        }
+    }
+
+    /// A busy NV12 test pattern, different in every pixel and chroma pair.
+    fn nv12_pattern(width: u32, height: u32) -> Vec<u8> {
+        let layout = Nv12Layout::new(width, height);
+        let mut buffer = vec![0u8; layout.total_len];
+        for (i, v) in buffer[..layout.luma_len].iter_mut().enumerate() {
+            *v = u8::try_from((i * 29 + 7) % 256).unwrap_or(0);
+        }
+        for (i, v) in buffer[layout.luma_len..].iter_mut().enumerate() {
+            *v = u8::try_from((i * 53 + 17) % 256).unwrap_or(0);
+        }
+        buffer
+    }
+
+    /// Byte offset of the chroma pair for pixel `(x, y)`.
+    fn chroma_offset(layout: &Nv12Layout, x: u32, y: u32) -> usize {
+        layout.luma_len
+            + (y / 2) as usize * layout.chroma_bytes_per_row as usize
+            + (x & !1) as usize
+    }
+
+    /// The software renderer's colour for pixel `(x, y)` of an NV12 frame.
+    fn soft_pixel(frame: &DecodedFrame, x: u32, y: u32) -> u32 {
+        let layout = Nv12Layout::new(frame.width, frame.height);
+        let luma = frame.buffer[(y * frame.width + x) as usize];
+        let uv = chroma_offset(&layout, x, y);
+        let mut out = 0;
+        nv12_to_bgra(luma, frame.buffer[uv], frame.buffer[uv + 1], &mut out);
+        out
+    }
+
+    fn assert_close(got: u32, want: u32, tolerance: u32, at: &str) {
+        let channel = |v: u32, shift: u32| (v >> shift) & 0xFF;
+        for shift in [0, 8, 16] {
+            assert!(
+                channel(got, shift).abs_diff(channel(want, shift)) <= tolerance,
+                "{at}: got {got:#010x}, want {want:#010x}"
+            );
+        }
+        assert_eq!(got >> 24, 0xFF, "{at}: alpha must be opaque");
+    }
+
+    /// Every pixel of a 1:1 NV12 frame, including an odd-sized one so the
+    /// rounded-up chroma plane is exercised, matches the software renderer
+    /// within one level.
+    #[test]
+    #[ignore = "needs a wgpu adapter (for example Mesa lavapipe)"]
+    fn test_gpu_nv12_one_to_one_matches_soft_renderer() {
+        let (device, queue) = headless_device();
+        let mut pipeline = FramePipeline::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        for (width, height) in [(64, 36), (33, 17)] {
+            let frame = nv12_frame(width, height, nv12_pattern(width, height));
+            let pixels = render_offscreen(&device, &queue, &mut pipeline, &frame, width, height);
+            for y in 0..height {
+                for x in 0..width {
+                    assert_close(
+                        pixels[(y * width + x) as usize],
+                        soft_pixel(&frame, x, y),
+                        1,
+                        &format!("{width}x{height} at ({x}, {y})"),
                     );
                 }
             }
