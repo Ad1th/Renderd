@@ -59,11 +59,12 @@ pub struct App {
     frame_queue: Arc<FrameQueue>,
     discovery: DiscoveryManager,
     tray: SystemTrayManager,
-    /// The D3D11 device shared by the hardware decoder and the GPU presenter,
-    /// and whether `renderer` is currently that presenter.
+    /// The D3D11 device shared by the hardware decoder and the GPU presenter.
     #[cfg(target_os = "windows")]
     gpu: Option<std::sync::Arc<crate::gpu::D3d11Context>>,
-    #[cfg(target_os = "windows")]
+    /// Whether `renderer` is currently the GPU presenter, which falls back to
+    /// the software renderer if it fails.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     gpu_presenter: bool,
 }
 
@@ -96,7 +97,17 @@ impl App {
             )),
             _ => Box::new(SoftRenderer::new()),
         };
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        let gpu_presenter = Self::wants_gpu_presenter(&config);
+        #[cfg(target_os = "linux")]
+        let renderer: Box<dyn Renderer> = if gpu_presenter {
+            Box::new(crate::render::WgpuPresenter::new(
+                config.config.viewer.vsync,
+            ))
+        } else {
+            Box::new(SoftRenderer::new())
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let renderer: Box<dyn Renderer> = Box::new(SoftRenderer::new());
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let decoder: Box<dyn Decoder> = Box::new(NullDecoder::new());
@@ -112,7 +123,7 @@ impl App {
             tray: SystemTrayManager::new(),
             #[cfg(target_os = "windows")]
             gpu,
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             gpu_presenter,
         }
     }
@@ -134,15 +145,32 @@ impl App {
         }
     }
 
-    /// Replaces a failed GPU presenter with the software renderer, and tells the
-    /// decoder to hand out frames in system memory from now on.
-    #[cfg(target_os = "windows")]
+    /// Whether to present with wgpu: `--renderer auto` and `viewer.hw_accel`
+    /// on. Decoded frames arrive in system memory either way, so this is the
+    /// only GPU switch on Linux.
+    #[cfg(target_os = "linux")]
+    fn wants_gpu_presenter(config: &ViewerAppConfig) -> bool {
+        if config.renderer_choice != crate::cli::RendererChoice::Auto {
+            return false;
+        }
+        if !config.config.viewer.hw_accel {
+            tracing::info!("viewer.hw_accel is off; presenting in software");
+            return false;
+        }
+        true
+    }
+
+    /// Replaces a failed GPU presenter with the software renderer. On Windows
+    /// it also tells the decoder to hand out frames in system memory from now
+    /// on, since only the GPU presenter can show a frame left on the GPU.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn fall_back_to_soft_renderer(&mut self, reason: &ViewerError) {
         if !self.gpu_presenter {
             return;
         }
         tracing::warn!("GPU presenter failed ({reason}); falling back to the software renderer");
         self.gpu_presenter = false;
+        #[cfg(target_os = "windows")]
         if let Some(ref d3d) = self.gpu {
             d3d.set_gpu_frames(false);
         }
@@ -162,7 +190,7 @@ impl App {
 
     /// Records that the renderer started, or falls back if it did not.
     #[cfg_attr(
-        not(target_os = "windows"),
+        not(any(target_os = "windows", target_os = "linux")),
         allow(clippy::unused_self, clippy::needless_pass_by_ref_mut)
     )]
     fn on_renderer_started(&mut self, result: Result<(), ViewerError>) {
@@ -178,7 +206,7 @@ impl App {
             }
             Err(e) => {
                 tracing::error!("Failed to start renderer: {e}");
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 self.fall_back_to_soft_renderer(&e);
             }
         }
@@ -186,12 +214,12 @@ impl App {
 
     /// Handles a render or present failure.
     #[cfg_attr(
-        not(target_os = "windows"),
+        not(any(target_os = "windows", target_os = "linux")),
         allow(clippy::unused_self, clippy::needless_pass_by_ref_mut)
     )]
     fn on_render_error(&mut self, e: &ViewerError) {
         tracing::error!("Error rendering frame: {e}");
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         self.fall_back_to_soft_renderer(e);
     }
 
