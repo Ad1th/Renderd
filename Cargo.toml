@@ -79,6 +79,7 @@ nix                = { version = "0.31", default-features = false, features = ["
 
 # Linux-specific dependencies
 mdns-sd            = { version = "0.22", default-features = false, features = ["logging"] }
+secret-service     = { version = "6", default-features = false, features = ["rt-default", "crypto-rust"] }
 
 # macOS-specific dependencies
 objc2                    = { version = "0.5" }
