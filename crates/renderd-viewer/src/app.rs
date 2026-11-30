@@ -419,6 +419,8 @@ impl App {
         // and initialized but never fed, and `with_decoder` had no effect on the pipeline.
         let mut decoder = std::mem::replace(&mut self.decoder, Box::new(NullDecoder::new()));
         let frame_proxy = proxy;
+        #[cfg(target_os = "linux")]
+        let refresh_conn = self.refresh_millihertz.clone();
 
         rt.spawn(async move {
             let control_client = ViewerControlClient::new(viewer_id);
@@ -492,6 +494,8 @@ impl App {
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);
 
+                        #[cfg(target_os = "linux")]
+                        let refresh = refresh_conn.clone();
                         // VsyncReporter & FeedbackExporter task (#110, #111).
                         tokio::spawn(async move {
                             use renderd_net::framing::send_control;
@@ -515,6 +519,10 @@ impl App {
                             loop {
                                 tokio::select! {
                                     _ = interval.tick() => {
+                                        #[cfg(target_os = "linux")]
+                                        vsync_reporter.set_refresh_rate_millihertz(
+                                            refresh.load(std::sync::atomic::Ordering::Relaxed),
+                                        );
                                         let report = vsync_reporter.create_vsync_report();
                                         let env = Envelope {
                                             payload: Some(Payload::VsyncReport(report)),
