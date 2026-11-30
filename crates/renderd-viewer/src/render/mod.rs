@@ -1,9 +1,11 @@
-//! Direct3D 12 graphics rendering subsystem module (`renderd-viewer/src/render/`).
+//! GPU rendering and presentation backends (`renderd-viewer/src/render/`).
 
 #[cfg(target_os = "windows")]
 pub mod d3d11_presenter;
 pub mod d3d12_renderer;
 pub mod tearing_check;
+#[cfg(target_os = "linux")]
+pub mod wgpu_presenter;
 
 #[cfg(target_os = "windows")]
 pub use d3d11_presenter::D3d11Presenter;

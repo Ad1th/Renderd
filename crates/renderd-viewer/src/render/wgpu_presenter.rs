@@ -1,0 +1,100 @@
+//! wgpu presenter for Linux (`renderd-viewer/src/render/wgpu_presenter.rs`).
+//!
+//! The software renderer converts every NV12 frame to RGB on the CPU, scales it
+//! with nearest-neighbour sampling and copies it into a shared-memory buffer for
+//! the compositor. At 1080p that is millions of pixels of CPU work per frame on
+//! the UI thread, all of it on the glass-to-glass path.
+//!
+//! This presenter hands that work to the GPU. Each decoded frame is uploaded as
+//! two plain textures (an `R8` luma plane and a half-size `RG8` chroma plane);
+//! one full-screen triangle samples both, converts BT.709 limited-range YCbCr
+//! to RGB with exactly the coefficients the software renderer uses, and scales
+//! with linear filtering into an aspect-fit viewport. The rest of the target is
+//! cleared to black, so letterboxing costs nothing extra. BGRA frames take the
+//! same path with a second fragment entry point.
+//!
+//! Vulkan is the primary backend; OpenGL ES is the fallback for drivers that
+//! have no Vulkan. `WGPU_BACKEND` still overrides both for debugging.
+//!
+//! Latency choices mirror the Windows presenter:
+//! - `desired_maximum_frame_latency` 1, so at most one frame waits for the
+//!   display;
+//! - FIFO when `viewer.vsync` is on, otherwise mailbox (newest frame wins at
+//!   the next refresh) or, where the driver has no mailbox, immediate.
+//!
+//! Errors the device reports asynchronously (out of memory, device loss, a
+//! failed validation) are latched and returned from the next `render_frame` or
+//! `present`, which is what makes the app fall back to the software renderer.
+
+/// Byte layout of an NV12 frame as the decoders hand it over: a tight luma
+/// plane of `width * height` bytes, then the interleaved chroma plane.
+///
+/// The chroma plane has one `(Cb, Cr)` pair per 2x2 block of luma. For an odd
+/// width the last block is only one pixel wide but still has a full pair, so a
+/// chroma row is `ceil(width / 2) * 2` bytes, and an odd height still carries a
+/// final chroma row. This is the same layout the software renderer reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Nv12Layout {
+    /// Bytes per luma row (one byte per pixel).
+    pub luma_bytes_per_row: u32,
+    /// Luma plane size in bytes; the chroma plane starts here.
+    pub luma_len: usize,
+    /// Chroma plane width in `RG8` texels.
+    pub chroma_width: u32,
+    /// Chroma plane height in rows.
+    pub chroma_height: u32,
+    /// Bytes per chroma row (two bytes per texel).
+    pub chroma_bytes_per_row: u32,
+    /// Bytes the whole frame needs.
+    pub total_len: usize,
+}
+
+impl Nv12Layout {
+    /// The layout of a `width` x `height` NV12 frame.
+    #[must_use]
+    pub const fn new(width: u32, height: u32) -> Self {
+        let chroma_width = width.div_ceil(2);
+        let chroma_height = height.div_ceil(2);
+        let luma_len = width as usize * height as usize;
+        let chroma_bytes_per_row = chroma_width * 2;
+        Self {
+            luma_bytes_per_row: width,
+            luma_len,
+            chroma_width,
+            chroma_height,
+            chroma_bytes_per_row,
+            total_len: luma_len + chroma_bytes_per_row as usize * chroma_height as usize,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::renderer::nv12_to_bgra;
+
+    #[test]
+    fn test_nv12_layout_even_frame() {
+        let layout = Nv12Layout::new(1920, 1080);
+        assert_eq!(layout.luma_bytes_per_row, 1920);
+        assert_eq!(layout.luma_len, 1920 * 1080);
+        assert_eq!((layout.chroma_width, layout.chroma_height), (960, 540));
+        assert_eq!(layout.chroma_bytes_per_row, 1920);
+        assert_eq!(layout.total_len, 1920 * 1080 * 3 / 2);
+    }
+
+    /// Odd sizes round the chroma plane up, exactly as the software renderer
+    /// indexes it: a full `(Cb, Cr)` pair for the last column and a last row.
+    #[test]
+    fn test_nv12_layout_odd_frame_rounds_chroma_up() {
+        let layout = Nv12Layout::new(7, 5);
+        assert_eq!(layout.luma_len, 35);
+        assert_eq!((layout.chroma_width, layout.chroma_height), (4, 3));
+        assert_eq!(layout.chroma_bytes_per_row, 8);
+        assert_eq!(layout.total_len, 35 + 8 * 3);
+        // The same numbers the software renderer derives.
+        let uv_width = 7usize.div_ceil(2) * 2;
+        let uv_rows = 5usize.div_ceil(2);
+        assert_eq!(layout.total_len, 35 + uv_width * uv_rows);
+    }
+}
