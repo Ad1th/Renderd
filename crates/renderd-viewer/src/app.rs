@@ -66,6 +66,11 @@ pub struct App {
     /// the software renderer if it fails.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     gpu_presenter: bool,
+    /// The window's monitor refresh rate in millihertz, 0 while unknown. The
+    /// vsync reporter reads it so the host paces to the real display rather
+    /// than an assumed 60 Hz.
+    #[cfg(target_os = "linux")]
+    refresh_millihertz: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl App {
@@ -125,6 +130,8 @@ impl App {
             gpu,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             gpu_presenter,
+            #[cfg(target_os = "linux")]
+            refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
     }
 
@@ -185,6 +192,28 @@ impl App {
             {
                 tracing::error!("Software renderer also failed to start: {e}");
             }
+        }
+    }
+
+    /// Reads the refresh rate of the monitor the window is on, for the vsync
+    /// reporter.
+    #[cfg(target_os = "linux")]
+    fn update_refresh_rate(&self) {
+        let Some(millihertz) = self.window_system.as_ref().and_then(|ws| {
+            ws.window()
+                .current_monitor()
+                .and_then(|monitor| monitor.refresh_rate_millihertz())
+        }) else {
+            return;
+        };
+        let previous = self
+            .refresh_millihertz
+            .swap(millihertz, std::sync::atomic::Ordering::Relaxed);
+        if previous != millihertz {
+            tracing::info!(
+                refresh_hz = f64::from(millihertz) / 1000.0,
+                "Display refresh rate"
+            );
         }
     }
 
@@ -710,6 +739,8 @@ impl ApplicationHandler<WakeReason> for App {
                 let viewport = ws.viewport_size();
                 let window = ws.window().clone();
                 self.window_system = Some(ws);
+                #[cfg(target_os = "linux")]
+                self.update_refresh_rate();
                 let started = self
                     .renderer
                     .attach_window(window)
@@ -776,6 +807,10 @@ impl ApplicationHandler<WakeReason> for App {
             WindowEvent::RedrawRequested if self.window_system.is_some() => {
                 self.present_next_frame();
             }
+            // The window may have moved onto a monitor with another refresh
+            // rate.
+            #[cfg(target_os = "linux")]
+            WindowEvent::Moved(_) => self.update_refresh_rate(),
             _ => {}
         }
     }
