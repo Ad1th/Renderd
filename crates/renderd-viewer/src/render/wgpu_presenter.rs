@@ -26,6 +26,10 @@
 //! failed validation) are latched and returned from the next `render_frame` or
 //! `present`, which is what makes the app fall back to the software renderer.
 
+use std::borrow::Cow;
+
+use crate::decoder::{DecodedFrame, PixelFormat};
+use crate::error::ViewerError;
 use crate::renderer::{
     compute_aspect_fit_rect, YUV_B_CB, YUV_G_CB, YUV_G_CR, YUV_R_CR, YUV_Y_SCALE,
 };
@@ -197,6 +201,357 @@ fn fs_bgra(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(texel.b, texel.g, texel.r, 1.0);
 }
 ";
+
+/// The textures holding the current frame, and the bind groups that read them.
+struct SourceTextures {
+    format: PixelFormat,
+    width: u32,
+    height: u32,
+    /// Luma for NV12, the whole picture for BGRA.
+    plane0: wgpu::Texture,
+    /// Chroma for NV12.
+    plane1: Option<wgpu::Texture>,
+    /// Bound with linear filtering, for a scaled picture.
+    linear: wgpu::BindGroup,
+    /// Bound with nearest filtering, for a picture shown 1:1 (exact texels).
+    nearest: wgpu::BindGroup,
+}
+
+/// Uploads decoded frames and draws them into any render target.
+///
+/// Kept apart from the surface so the same code renders into a plain texture
+/// in the headless test.
+pub struct FramePipeline {
+    layout: wgpu::BindGroupLayout,
+    nv12: wgpu::RenderPipeline,
+    bgra: wgpu::RenderPipeline,
+    linear: wgpu::Sampler,
+    nearest: wgpu::Sampler,
+    source: Option<SourceTextures>,
+}
+
+impl FramePipeline {
+    /// Builds the shader, both pipelines and the samplers for targets of
+    /// `target_format`.
+    #[must_use]
+    pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("renderd present shader"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(shader_source())),
+        });
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("renderd frame planes"),
+            entries: &[
+                texture_entry(0),
+                texture_entry(1),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("renderd present layout"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |entry_point: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry_point),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry_point),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let sampler = |filter, mipmap_filter, label| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(label),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: filter,
+                min_filter: filter,
+                mipmap_filter,
+                ..Default::default()
+            })
+        };
+        Self {
+            nv12: pipeline("fs_nv12"),
+            bgra: pipeline("fs_bgra"),
+            layout,
+            linear: sampler(
+                wgpu::FilterMode::Linear,
+                wgpu::MipmapFilterMode::Linear,
+                "renderd linear",
+            ),
+            nearest: sampler(
+                wgpu::FilterMode::Nearest,
+                wgpu::MipmapFilterMode::Nearest,
+                "renderd nearest",
+            ),
+            source: None,
+        }
+    }
+
+    /// Whether a frame has been uploaded, so there is something to draw.
+    #[must_use]
+    pub const fn has_frame(&self) -> bool {
+        self.source.is_some()
+    }
+
+    /// Copies `frame` into the source textures, re-creating them only when the
+    /// frame's size or format changes.
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &DecodedFrame,
+    ) -> Result<(), ViewerError> {
+        let (width, height) = (frame.width, frame.height);
+        let needed = match frame.format {
+            PixelFormat::Nv12 => Nv12Layout::new(width, height).total_len,
+            PixelFormat::Bgra8 => width as usize * height as usize * 4,
+            PixelFormat::P010 => {
+                return Err(ViewerError::Renderer(
+                    "P010 frames are not supported by the wgpu presenter".into(),
+                ))
+            }
+        };
+        if width == 0 || height == 0 || frame.buffer.len() < needed {
+            return Err(ViewerError::Renderer(format!(
+                "{width}x{height} {:?} frame holds {} bytes, need {needed}",
+                frame.format,
+                frame.buffer.len()
+            )));
+        }
+        let max = device.limits().max_texture_dimension_2d;
+        if width > max || height > max {
+            return Err(ViewerError::Renderer(format!(
+                "{width}x{height} frame exceeds the GPU's {max} texture limit"
+            )));
+        }
+
+        let reuse = self
+            .source
+            .as_ref()
+            .is_some_and(|s| s.format == frame.format && s.width == width && s.height == height);
+        if !reuse {
+            self.source = Some(self.create_source(device, frame.format, width, height));
+        }
+        let Some(source) = self.source.as_ref() else {
+            return Ok(());
+        };
+
+        let write = |texture: &wgpu::Texture, data: &[u8], bytes_per_row: u32, w: u32, h: u32| {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        };
+        match (frame.format, source.plane1.as_ref()) {
+            (PixelFormat::Nv12, Some(chroma)) => {
+                let layout = Nv12Layout::new(width, height);
+                let (luma, rest) = frame.buffer.split_at(layout.luma_len);
+                write(
+                    &source.plane0,
+                    luma,
+                    layout.luma_bytes_per_row,
+                    width,
+                    height,
+                );
+                write(
+                    chroma,
+                    &rest[..layout.total_len - layout.luma_len],
+                    layout.chroma_bytes_per_row,
+                    layout.chroma_width,
+                    layout.chroma_height,
+                );
+            }
+            _ => write(
+                &source.plane0,
+                &frame.buffer[..needed],
+                width * 4,
+                width,
+                height,
+            ),
+        }
+        Ok(())
+    }
+
+    fn create_source(
+        &self,
+        device: &wgpu::Device,
+        format: PixelFormat,
+        width: u32,
+        height: u32,
+    ) -> SourceTextures {
+        let texture = |label, format, w, h| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let (plane0, plane1) = if format == PixelFormat::Nv12 {
+            let layout = Nv12Layout::new(width, height);
+            (
+                texture("renderd luma", wgpu::TextureFormat::R8Unorm, width, height),
+                Some(texture(
+                    "renderd chroma",
+                    wgpu::TextureFormat::Rg8Unorm,
+                    layout.chroma_width,
+                    layout.chroma_height,
+                )),
+            )
+        } else {
+            (
+                texture(
+                    "renderd bgra",
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    width,
+                    height,
+                ),
+                None,
+            )
+        };
+        let view0 = plane0.create_view(&wgpu::TextureViewDescriptor::default());
+        // The BGRA shader reads only binding 0; binding the same view twice
+        // lets both formats share one layout.
+        let view1 = plane1.as_ref().map_or_else(
+            || view0.clone(),
+            |t| t.create_view(&wgpu::TextureViewDescriptor::default()),
+        );
+        let bind = |sampler: &wgpu::Sampler| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("renderd frame planes"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view0),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view1),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(sampler),
+                    },
+                ],
+            })
+        };
+        tracing::info!(width, height, format = ?format, "wgpu presenter source textures created");
+        SourceTextures {
+            format,
+            width,
+            height,
+            linear: bind(&self.linear),
+            nearest: bind(&self.nearest),
+            plane0,
+            plane1,
+        }
+    }
+
+    /// Records a pass that clears `target` to black and draws the current
+    /// frame into its aspect-fit rectangle.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("renderd present"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        let Some(source) = self.source.as_ref() else {
+            return;
+        };
+        let ((x, y, w, h), unscaled) = frame_viewport((source.width, source.height), target_size);
+        let bind_group = if unscaled {
+            &source.nearest
+        } else {
+            &source.linear
+        };
+        pass.set_pipeline(if source.format == PixelFormat::Nv12 {
+            &self.nv12
+        } else {
+            &self.bgra
+        });
+        pass.set_bind_group(0, bind_group, &[]);
+        pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+        pass.draw(0..3, 0..1);
+    }
+}
 
 #[cfg(test)]
 mod tests {
