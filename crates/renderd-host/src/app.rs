@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use rcgen::generate_simple_self_signed;
 use renderd_config::RenderdConfig;
-use renderd_discovery::{Advertiser, BonjourAdvertiser, ServiceRecord};
+use renderd_discovery::{Advertiser, ServiceRecord};
 use renderd_net::{QuicServer, ServerTlsConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use uuid::Uuid;
@@ -234,7 +234,7 @@ impl HostApp {
             txt,
         };
 
-        let mut advertiser = BonjourAdvertiser::new();
+        let mut advertiser = Self::platform_advertiser();
         advertiser.register(&service_record).map_err(|e| {
             HostError::Initialization(format!("mDNS service registration failed: {e}"))
         })?;
@@ -664,6 +664,20 @@ impl HostApp {
         (Self::mirror_target(host_cfg), None)
     }
 
+    /// The mDNS advertiser for this operating system.
+    #[cfg(target_os = "macos")]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        Box::new(renderd_discovery::BonjourAdvertiser::new())
+    }
+
+    /// The mDNS advertiser for this operating system. None is built in here
+    /// yet, so viewers must connect with `--host`.
+    #[cfg(not(target_os = "macos"))]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        tracing::warn!("No mDNS advertiser on this platform; viewers must use --host");
+        Box::new(NoAdvertiser)
+    }
+
     /// The display to mirror: `display_id` from the config, or the main display when 0.
     const fn mirror_target(host_cfg: &renderd_config::HostConfig) -> CaptureTarget {
         if host_cfg.display_id == 0 {
@@ -727,6 +741,24 @@ impl HostApp {
             std::thread::park_timeout(std::time::Duration::from_millis(250));
         }
 
+        Ok(())
+    }
+}
+
+/// Stands in for an mDNS advertiser where the platform has none.
+#[cfg(not(target_os = "macos"))]
+struct NoAdvertiser;
+
+#[cfg(not(target_os = "macos"))]
+impl Advertiser for NoAdvertiser {
+    fn register(
+        &mut self,
+        _record: &ServiceRecord,
+    ) -> Result<(), renderd_discovery::DiscoveryError> {
+        Ok(())
+    }
+
+    fn unregister(&mut self) -> Result<(), renderd_discovery::DiscoveryError> {
         Ok(())
     }
 }
