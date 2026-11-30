@@ -212,8 +212,9 @@ impl HostApp {
             );
         } else {
             tracing::warn!(
-                "Could not determine this machine's LAN address; run `ipconfig getifaddr en0` \
+                "Could not determine this machine's LAN address; run `{}` \
                  and start the viewer with --host <that address>:{}",
+                LAN_ADDRESS_HINT,
                 actual_addr.port()
             );
         }
@@ -670,9 +671,15 @@ impl HostApp {
         Box::new(renderd_discovery::BonjourAdvertiser::new())
     }
 
+    /// The mDNS advertiser for this operating system.
+    #[cfg(target_os = "linux")]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        Box::new(renderd_discovery::MdnsAdvertiser::new())
+    }
+
     /// The mDNS advertiser for this operating system. None is built in here
     /// yet, so viewers must connect with `--host`.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     fn platform_advertiser() -> Box<dyn Advertiser> {
         tracing::warn!("No mDNS advertiser on this platform; viewers must use --host");
         Box::new(NoAdvertiser)
@@ -745,11 +752,19 @@ impl HostApp {
     }
 }
 
+/// Shell command that prints this machine's LAN address, for the `--host` hint.
+#[cfg(target_os = "linux")]
+const LAN_ADDRESS_HINT: &str = "hostname -I";
+
+/// Shell command that prints this machine's LAN address, for the `--host` hint.
+#[cfg(not(target_os = "linux"))]
+const LAN_ADDRESS_HINT: &str = "ipconfig getifaddr en0";
+
 /// Stands in for an mDNS advertiser where the platform has none.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 struct NoAdvertiser;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 impl Advertiser for NoAdvertiser {
     fn register(
         &mut self,
