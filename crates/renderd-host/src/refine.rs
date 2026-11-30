@@ -265,22 +265,60 @@ impl RefineSchedule {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::StaticRefiner;
+pub use refiner::StaticRefiner;
+
+/// What the refiner keeps of the newest capture, and how a pass hands it to
+/// the encoder again.
+#[cfg(target_os = "macos")]
+mod still {
+    use renderd_vt_sys::{HeldSurface, IoSurface};
+
+    use crate::encode::{EncodePipeline, Submitted};
+    use crate::error::HostError;
+
+    /// A capture as the capture callback delivers it.
+    pub type Captured = IoSurface;
+
+    /// What one pass encodes.
+    pub type Pass = IoSurface;
+
+    /// The newest captured surface, held so the capture pool leaves it alone.
+    pub struct Still(HeldSurface);
+
+    impl Still {
+        pub fn hold(surface: &IoSurface) -> Self {
+            Self(HeldSurface::new(surface.clone()))
+        }
+
+        /// The surface for a pass, taken while the state is locked and
+        /// encoded after it is released.
+        pub fn pass(&self) -> Pass {
+            self.0.surface().clone()
+        }
+    }
+
+    pub fn submit(
+        encode: &EncodePipeline,
+        pass: &Pass,
+        pts_ns: i64,
+    ) -> Result<Submitted, HostError> {
+        encode.submit(pass, pts_ns)
+    }
+}
 
 #[cfg(target_os = "macos")]
-mod macos {
+mod refiner {
     use std::sync::{Arc, Condvar, Mutex, PoisonError};
     use std::thread::JoinHandle;
     use std::time::Instant;
 
-    use renderd_vt_sys::{HeldSurface, IoSurface};
-
+    use super::still::{self, Captured, Still};
     use super::{plan_sharpen, MotionDetector, RefineSchedule, SharpenPlan, MAX_QUEUE};
     use crate::encode::{EncodePipeline, Submitted};
 
-    /// The newest captured surface, held so the capture pool leaves it alone.
+    /// The newest capture, held until its passes have run.
     struct Latest {
-        surface: HeldSurface,
+        still: Still,
         pts_ns: i64,
         captured: Instant,
     }
@@ -307,7 +345,7 @@ mod macos {
         wake: Condvar,
     }
 
-    /// Re-encodes the newest captured surface a few times once the screen goes
+    /// Re-encodes the newest capture a few times once the screen goes
     /// still (see the module documentation).
     pub struct StaticRefiner {
         encode: Arc<EncodePipeline>,
@@ -323,7 +361,7 @@ mod macos {
 
     impl StaticRefiner {
         /// Starts the refiner thread feeding `encode`. `native` is the size of
-        /// the captured surfaces, which a sharpened picture is encoded at.
+        /// the captures, which a sharpened picture is encoded at.
         #[must_use]
         pub fn start(encode: Arc<EncodePipeline>, native: (u32, u32)) -> Self {
             let shared = Arc::new(Shared::default());
@@ -345,15 +383,15 @@ mod macos {
             }
         }
 
-        /// Records a freshly captured surface, whether or not it was encoded.
+        /// Records a fresh capture, whether or not it was encoded.
         ///
-        /// Call this *before* submitting the surface: if the screen has started
+        /// Call this *before* submitting the capture: if the screen has started
         /// moving again after a sharpened still, the encoder goes back to the
         /// link's size here, so that the frame is encoded at it.
-        pub fn on_capture(&self, surface: &IoSurface, pts_ns: i64) {
+        pub fn on_capture(&self, captured: &Captured, pts_ns: i64) {
             let now = Instant::now();
             let latest = Latest {
-                surface: HeldSurface::new(surface.clone()),
+                still: Still::hold(captured),
                 pts_ns,
                 captured: now,
             };
@@ -380,7 +418,7 @@ mod macos {
             self.shared.wake.notify_one();
         }
 
-        /// Stops the thread and releases the held surface.
+        /// Stops the thread and releases the held capture.
         pub fn stop(&self) {
             {
                 let mut state = self
@@ -485,7 +523,7 @@ mod macos {
             }
             match state.schedule.next_at() {
                 None => {
-                    // Every pass ran: hand the surface back to the capture pool.
+                    // Every pass ran: hand the capture back to its pool.
                     state.latest = None;
                     state = shared
                         .wake
@@ -511,7 +549,7 @@ mod macos {
             let Some(latest) = state.latest.as_ref() else {
                 continue;
             };
-            let surface = latest.surface.surface().clone();
+            let pass = latest.still.pass();
             let elapsed = now.saturating_duration_since(latest.captured);
             let pts_ns = latest
                 .pts_ns
@@ -520,7 +558,7 @@ mod macos {
             state.pending = Some(before);
             drop(state);
 
-            match encode.submit(&surface, pts_ns) {
+            match still::submit(encode, &pass, pts_ns) {
                 Ok(Submitted::Encoded) => {
                     passes += 1;
                     if passes <= 3 || passes % 500 == 0 {
