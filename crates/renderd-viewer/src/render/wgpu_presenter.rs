@@ -26,7 +26,9 @@
 //! failed validation) are latched and returned from the next `render_frame` or
 //! `present`, which is what makes the app fall back to the software renderer.
 
-use crate::renderer::compute_aspect_fit_rect;
+use crate::renderer::{
+    compute_aspect_fit_rect, YUV_B_CB, YUV_G_CB, YUV_G_CR, YUV_R_CR, YUV_Y_SCALE,
+};
 
 /// Byte layout of an NV12 frame as the decoders hand it over: a tight luma
 /// plane of `width * height` bytes, then the interleaved chroma plane.
@@ -126,6 +128,76 @@ pub fn frame_viewport(frame: (u32, u32), target: (u32, u32)) -> ((u32, u32, u32,
     (rect, rect.2 == frame.0 && rect.3 == frame.1)
 }
 
+/// The WGSL source for the presentation shader.
+///
+/// The conversion constants are generated from the software renderer's own
+/// 16.16 fixed-point coefficients, so the two paths cannot drift apart.
+#[must_use]
+pub fn shader_source() -> String {
+    let fixed = |name: &str, value: i32| format!("const {name}: f32 = {value}.0 / 65536.0;\n");
+    let mut source = String::new();
+    source.push_str(&fixed("Y_SCALE", YUV_Y_SCALE));
+    source.push_str(&fixed("R_CR", YUV_R_CR));
+    source.push_str(&fixed("G_CB", YUV_G_CB));
+    source.push_str(&fixed("G_CR", YUV_G_CR));
+    source.push_str(&fixed("B_CB", YUV_B_CB));
+    source.push_str(SHADER_BODY);
+    source
+}
+
+/// Everything in the shader but the conversion constants.
+const SHADER_BODY: &str = r"
+struct VsOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+// One triangle that covers the whole viewport: (-1, 1), (3, 1), (-1, -3) in
+// clip space. The viewport is the aspect-fit rectangle, so uv runs 0..1 over
+// exactly the picture.
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> VsOut {
+    let x = f32((index << 1u) & 2u);
+    let y = f32(index & 2u);
+    var out: VsOut;
+    out.position = vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+    out.uv = vec2<f32>(x, y);
+    return out;
+}
+
+@group(0) @binding(0) var plane0: texture_2d<f32>;
+@group(0) @binding(1) var plane1: texture_2d<f32>;
+@group(0) @binding(2) var plane_sampler: sampler;
+
+// BT.709 limited range, the same arithmetic as the software renderer.
+@fragment
+fn fs_nv12(in: VsOut) -> @location(0) vec4<f32> {
+    let luma_size = vec2<f32>(textureDimensions(plane0));
+    let chroma_size = vec2<f32>(textureDimensions(plane1));
+    // One chroma texel covers two luma pixels each way. Scaling by the real
+    // sizes rather than reusing uv keeps that true for odd frame sizes, where
+    // the chroma plane is rounded up.
+    let chroma_uv = in.uv * luma_size / (2.0 * chroma_size);
+    let luma = textureSample(plane0, plane_sampler, in.uv).r * 255.0 - 16.0;
+    let chroma = textureSample(plane1, plane_sampler, chroma_uv).rg * 255.0 - vec2<f32>(128.0);
+    let y = Y_SCALE * luma;
+    let rgb = vec3<f32>(
+        y + R_CR * chroma.y,
+        y - G_CB * chroma.x - G_CR * chroma.y,
+        y + B_CB * chroma.x,
+    );
+    return vec4<f32>(clamp(rgb / 255.0, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+// BGRA bytes are uploaded into an RGBA8 texture, which every backend can
+// sample, and swizzled back here.
+@fragment
+fn fs_bgra(in: VsOut) -> @location(0) vec4<f32> {
+    let texel = textureSample(plane0, plane_sampler, in.uv);
+    return vec4<f32>(texel.b, texel.g, texel.r, 1.0);
+}
+";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,5 +287,62 @@ mod tests {
             frame_viewport((1920, 1080), (3440, 1440)),
             ((440, 0, 2560, 1440), false)
         );
+    }
+
+    /// The shader's constants are the software renderer's fixed-point ones.
+    #[test]
+    fn test_shader_constants_come_from_soft_renderer() {
+        let source = shader_source();
+        for (name, value) in [
+            ("Y_SCALE", YUV_Y_SCALE),
+            ("R_CR", YUV_R_CR),
+            ("G_CB", YUV_G_CB),
+            ("G_CR", YUV_G_CR),
+            ("B_CB", YUV_B_CB),
+        ] {
+            let line = format!("const {name}: f32 = {value}.0 / 65536.0;");
+            assert!(source.contains(&line), "missing `{line}`");
+        }
+        assert!(source.contains("fn fs_nv12"));
+        assert!(source.contains("fn fs_bgra"));
+    }
+
+    /// The shader's arithmetic, replayed in f32 on the CPU with the GPU's
+    /// round-to-nearest unorm store, agrees with the software renderer to
+    /// within one level on every channel.
+    #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        clippy::suboptimal_flops
+    )]
+    fn test_shader_math_matches_soft_renderer() {
+        let k = |v: i32| v as f32 / 65536.0;
+        let unorm = |v: f32| ((v / 255.0).clamp(0.0, 1.0) * 255.0).round() as u32;
+        let sampled = |v: u8| f32::from(v) / 255.0 * 255.0;
+        for luma in 0..=255u8 {
+            for chroma_b in (0..=255u8).step_by(5) {
+                for chroma_r in (0..=255u8).step_by(7) {
+                    let y = k(YUV_Y_SCALE) * (sampled(luma) - 16.0);
+                    let cb = sampled(chroma_b) - 128.0;
+                    let cr = sampled(chroma_r) - 128.0;
+                    let gpu = (
+                        unorm(y + k(YUV_R_CR) * cr),
+                        unorm(y - k(YUV_G_CB) * cb - k(YUV_G_CR) * cr),
+                        unorm(y + k(YUV_B_CB) * cb),
+                    );
+                    let mut soft = 0u32;
+                    nv12_to_bgra(luma, chroma_b, chroma_r, &mut soft);
+                    let soft = ((soft >> 16) & 0xFF, (soft >> 8) & 0xFF, soft & 0xFF);
+                    assert!(
+                        gpu.0.abs_diff(soft.0) <= 1
+                            && gpu.1.abs_diff(soft.1) <= 1
+                            && gpu.2.abs_diff(soft.2) <= 1,
+                        "y={luma} cb={chroma_b} cr={chroma_r}: gpu {gpu:?} soft {soft:?}"
+                    );
+                }
+            }
+        }
     }
 }
