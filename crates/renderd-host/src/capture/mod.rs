@@ -6,6 +6,8 @@
 
 #[cfg(target_os = "linux")]
 mod pacing;
+#[cfg(target_os = "linux")]
+mod pool;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
