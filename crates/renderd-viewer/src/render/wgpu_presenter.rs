@@ -85,6 +85,33 @@ pub fn choose_present_mode(vsync: bool, supported: &[wgpu::PresentMode]) -> wgpu
         .unwrap_or(wgpu::PresentMode::Fifo)
 }
 
+/// Picks the swapchain format and the format the presenter renders through.
+///
+/// The shader writes the same 8-bit values the software renderer puts in its
+/// buffer, and the compositor treats both as sRGB-encoded. An sRGB swapchain
+/// format would encode them a second time and wash every colour out, so a
+/// non-sRGB format is preferred. If the surface only offers sRGB formats, the
+/// presenter renders through a non-sRGB view of it, which stores the values
+/// untouched. Returns `(swapchain format, render view format)`.
+#[must_use]
+pub fn choose_surface_format(
+    supported: &[wgpu::TextureFormat],
+) -> Option<(wgpu::TextureFormat, wgpu::TextureFormat)> {
+    let preferred = [
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureFormat::Rgba8Unorm,
+    ];
+    if let Some(format) = preferred.into_iter().find(|f| supported.contains(f)) {
+        return Some((format, format));
+    }
+    if let Some(&format) = supported.iter().find(|f| !f.is_srgb()) {
+        return Some((format, format));
+    }
+    supported
+        .first()
+        .map(|&format| (format, format.remove_srgb_suffix()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,5 +153,30 @@ mod tests {
         assert_eq!(choose_present_mode(false, &[Fifo, Immediate]), Immediate);
         assert_eq!(choose_present_mode(false, &[Fifo]), Fifo);
         assert_eq!(choose_present_mode(false, &[]), Fifo);
+    }
+
+    #[test]
+    fn test_surface_format_avoids_srgb() {
+        use wgpu::TextureFormat::{
+            Bgra8Unorm, Bgra8UnormSrgb, Rgb10a2Unorm, Rgba8Unorm, Rgba8UnormSrgb,
+        };
+        assert_eq!(
+            choose_surface_format(&[Bgra8UnormSrgb, Bgra8Unorm]),
+            Some((Bgra8Unorm, Bgra8Unorm))
+        );
+        assert_eq!(
+            choose_surface_format(&[Rgba8UnormSrgb, Rgba8Unorm]),
+            Some((Rgba8Unorm, Rgba8Unorm))
+        );
+        assert_eq!(
+            choose_surface_format(&[Bgra8UnormSrgb, Rgb10a2Unorm]),
+            Some((Rgb10a2Unorm, Rgb10a2Unorm))
+        );
+        // Only sRGB on offer: render through a plain view of it.
+        assert_eq!(
+            choose_surface_format(&[Bgra8UnormSrgb]),
+            Some((Bgra8UnormSrgb, Bgra8Unorm))
+        );
+        assert_eq!(choose_surface_format(&[]), None);
     }
 }
