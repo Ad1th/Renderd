@@ -1360,4 +1360,20 @@ mod tests {
             assert_close(*got, soft_pixel(&frame, x, y), 1, "nv12 after bgra");
         }
     }
+
+    /// Frames the presenter cannot show are errors, not panics.
+    #[test]
+    #[ignore = "needs a wgpu adapter (for example Mesa lavapipe)"]
+    fn test_gpu_rejects_short_and_p010_frames() {
+        let (device, queue) = headless_device();
+        let mut pipeline = FramePipeline::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let short = nv12_frame(16, 16, vec![0; 16 * 16]);
+        assert!(pipeline.upload(&device, &queue, &short).is_err());
+        let p010 = DecodedFrame {
+            format: PixelFormat::P010,
+            ..nv12_frame(16, 16, vec![0; 16 * 16 * 3])
+        };
+        assert!(pipeline.upload(&device, &queue, &p010).is_err());
+        assert!(!pipeline.has_frame());
+    }
 }
