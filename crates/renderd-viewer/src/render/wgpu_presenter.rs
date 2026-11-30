@@ -26,6 +26,8 @@
 //! failed validation) are latched and returned from the next `render_frame` or
 //! `present`, which is what makes the app fall back to the software renderer.
 
+use crate::renderer::compute_aspect_fit_rect;
+
 /// Byte layout of an NV12 frame as the decoders hand it over: a tight luma
 /// plane of `width * height` bytes, then the interleaved chroma plane.
 ///
@@ -112,6 +114,18 @@ pub fn choose_surface_format(
         .map(|&format| (format, format.remove_srgb_suffix()))
 }
 
+/// Where a frame lands in a target, and whether it is shown at its own size.
+///
+/// Returns the aspect-fit rectangle `(x, y, width, height)` (the rest of the
+/// target is the black letterbox) and `true` when the picture is not scaled,
+/// in which case it is sampled with nearest filtering so every texel comes out
+/// exactly instead of trusting interpolation weights to land on zero.
+#[must_use]
+pub fn frame_viewport(frame: (u32, u32), target: (u32, u32)) -> ((u32, u32, u32, u32), bool) {
+    let rect = compute_aspect_fit_rect(frame.0, frame.1, target.0, target.1);
+    (rect, rect.2 == frame.0 && rect.3 == frame.1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +192,28 @@ mod tests {
             Some((Bgra8UnormSrgb, Bgra8Unorm))
         );
         assert_eq!(choose_surface_format(&[]), None);
+    }
+
+    #[test]
+    fn test_frame_viewport_letterbox_and_filtering() {
+        // Same size: no bars, nearest sampling.
+        assert_eq!(
+            frame_viewport((1920, 1080), (1920, 1080)),
+            ((0, 0, 1920, 1080), true)
+        );
+        // Taller window at the same width: bars top and bottom, not scaled.
+        assert_eq!(
+            frame_viewport((1920, 1080), (1920, 1200)),
+            ((0, 60, 1920, 1080), true)
+        );
+        assert_eq!(
+            frame_viewport((1920, 1080), (1280, 1024)),
+            ((0, 152, 1280, 720), false)
+        );
+        // Wider window: bars left and right.
+        assert_eq!(
+            frame_viewport((1920, 1080), (3440, 1440)),
+            ((440, 0, 2560, 1440), false)
+        );
     }
 }
