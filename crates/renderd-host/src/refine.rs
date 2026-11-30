@@ -40,6 +40,11 @@
 //! native size for one full-resolution keyframe and a couple of refinement
 //! passes ([`plan_sharpen`]), and drops back to the link's size as soon as the
 //! screen moves again ([`MotionDetector`]).
+//!
+//! Linux is no different: a compositor sends a `PipeWire` screencast frame
+//! only when the screen changed, and capture drops frames that come sooner
+//! than the viewer can show them. There the refiner holds the newest frame in
+//! system memory instead of a surface.
 
 use std::time::{Duration, Instant};
 
@@ -264,7 +269,7 @@ impl RefineSchedule {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use refiner::StaticRefiner;
 
 /// What the refiner keeps of the newest capture, and how a pass hands it to
@@ -306,7 +311,50 @@ mod still {
     }
 }
 
-#[cfg(target_os = "macos")]
+/// What the refiner keeps of the newest capture, and how a pass hands it to
+/// the encoder again.
+#[cfg(target_os = "linux")]
+mod still {
+    use crate::encode::{EncodePipeline, Submitted};
+    use crate::error::HostError;
+    use crate::frame::RawFrame;
+
+    /// A capture as the capture thread delivers it.
+    pub type Captured = RawFrame;
+
+    /// What one pass encodes.
+    pub type Pass = RawFrame;
+
+    /// The newest captured frame. It shares the frame's pixels rather than
+    /// copying them, and the capture pool only reuses that memory once this
+    /// lets go of it.
+    pub struct Still(RawFrame);
+
+    impl Still {
+        pub fn hold(frame: &RawFrame) -> Self {
+            Self(frame.clone())
+        }
+
+        /// The frame for a pass, taken while the state is locked and encoded
+        /// after it is released.
+        pub fn pass(&self) -> Pass {
+            self.0.clone()
+        }
+    }
+
+    pub fn submit(
+        encode: &EncodePipeline,
+        pass: &Pass,
+        pts_ns: i64,
+    ) -> Result<Submitted, HostError> {
+        encode.submit_frame(&RawFrame {
+            pts_ns,
+            ..pass.clone()
+        })
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod refiner {
     use std::sync::{Arc, Condvar, Mutex, PoisonError};
     use std::thread::JoinHandle;
