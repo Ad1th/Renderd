@@ -10,6 +10,8 @@ mod pacing;
 mod pattern;
 #[cfg(target_os = "linux")]
 mod pool;
+#[cfg(target_os = "linux")]
+mod sink;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
