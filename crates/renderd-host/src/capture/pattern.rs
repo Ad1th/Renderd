@@ -9,7 +9,16 @@
 //! it is looking at. A frame depends only on its number and size: the same
 //! number always draws the same picture.
 
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
 use bytes::BytesMut;
+
+use super::pacing::{monotonic_ns, FrameInterval};
+use super::pool::FramePool;
+use crate::error::HostError;
+use crate::frame::{RawFormat, RawFrame};
 
 /// Bars across one period of the pattern, in `BGRx` byte order: white,
 /// yellow, cyan, green, magenta, red, blue and black, at the 75% level of
@@ -87,6 +96,94 @@ pub fn render(index: u64, width: u32, height: u32, out: &mut BytesMut) {
     }
 }
 
+/// Frame rate used while no interval is set.
+const FALLBACK_INTERVAL: Duration = Duration::from_nanos(16_666_667);
+
+/// A thread drawing the pattern at the capture rate, in place of the screen.
+#[derive(Debug)]
+pub struct TestPattern {
+    /// Dropping this wakes the thread and tells it to finish.
+    stop: Option<mpsc::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl TestPattern {
+    /// Starts drawing `width` × `height` frames, one per `interval` (read
+    /// again before every frame), and handing each to `deliver`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the size is empty or the
+    /// thread cannot be started.
+    pub fn start(
+        width: u32,
+        height: u32,
+        interval: FrameInterval,
+        mut deliver: impl FnMut(&RawFrame) + Send + 'static,
+    ) -> Result<Self, HostError> {
+        if width == 0 || height == 0 {
+            return Err(HostError::Initialization(format!(
+                "test pattern needs a size, got {width}x{height}"
+            )));
+        }
+        let (stop, stopped) = mpsc::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("renderd-pattern".into())
+            .spawn(move || {
+                let mut pool = FramePool::default();
+                let mut due = Instant::now();
+                for index in 0_u64.. {
+                    let mut pixels = pool.take(frame_len(width, height));
+                    render(index, width, height, &mut pixels);
+                    let frame = RawFrame {
+                        width,
+                        height,
+                        stride: width * 4,
+                        format: RawFormat::Bgrx,
+                        data: pool.lend(pixels),
+                        pts_ns: monotonic_ns(),
+                    };
+                    deliver(&frame);
+                    drop(frame);
+
+                    let period = Some(interval.get())
+                        .filter(|period| !period.is_zero())
+                        .unwrap_or(FALLBACK_INTERVAL);
+                    // Keep to the cadence, but after a stall start again from
+                    // now rather than drawing a burst to catch up.
+                    let now = Instant::now();
+                    due = (due + period).max(now);
+                    match stopped.recv_timeout(due - now) {
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            })
+            .map_err(|e| {
+                HostError::Initialization(format!("could not start the test pattern: {e}"))
+            })?;
+        tracing::info!(width, height, "Capturing a generated test pattern");
+        Ok(Self {
+            stop: Some(stop),
+            thread: Some(thread),
+        })
+    }
+
+    /// Stops the thread and waits for it to finish its frame.
+    pub fn stop(&mut self) {
+        drop(self.stop.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for TestPattern {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 /// Reads the frame number back from a frame drawn by [`render`], from the
 /// centre of each counter cell. Only the low [`COUNTER_BITS`] bits survive.
 #[cfg(test)]
@@ -155,5 +252,37 @@ mod tests {
         // Past 32 bits the counter wraps.
         let frame = draw(1 << 32 | 9, 640, 360);
         assert_eq!(read_counter(&frame, 640, 360), 9);
+    }
+
+    #[test]
+    fn test_thread_delivers_numbered_frames_at_the_interval() {
+        let (tx, rx) = mpsc::channel();
+        let interval = FrameInterval::new(Duration::from_millis(10));
+        let mut pattern = TestPattern::start(64, 48, interval, move |frame| {
+            let _ = tx.send(frame.clone());
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        pattern.stop();
+
+        let frames: Vec<RawFrame> = rx.try_iter().collect();
+        assert!(
+            (5..=25).contains(&frames.len()),
+            "{} frames in 200 ms at 100 fps",
+            frames.len()
+        );
+        for (index, frame) in (0_u64..).zip(&frames) {
+            assert!(frame.validate().is_ok());
+            assert_eq!((frame.width, frame.height, frame.stride), (64, 48, 256));
+            assert_eq!(frame.format, RawFormat::Bgrx);
+            assert_eq!(read_counter(&frame.data, 64, 48), index);
+        }
+        assert!(frames.windows(2).all(|w| w[1].pts_ns > w[0].pts_ns));
+    }
+
+    #[test]
+    fn test_empty_size_is_refused() {
+        let interval = FrameInterval::new(Duration::from_millis(10));
+        assert!(TestPattern::start(0, 48, interval, |_| {}).is_err());
     }
 }
