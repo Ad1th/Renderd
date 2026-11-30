@@ -18,6 +18,10 @@ core-foundation = { workspace = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+mdns-sd = { workspace = true }
+tracing = { workspace = true }
+
 [lints.rust]
 unsafe_code = "warn"
 
