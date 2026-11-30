@@ -4,6 +4,9 @@
 //! and forwards captured `IOSurface` frames directly to the `VideoToolbox` encoder (`EncodePipeline`)
 //! on Apple's `QOS_CLASS_USER_INTERACTIVE` GCD dispatch queue without host CPU copies.
 
+#[cfg(target_os = "linux")]
+mod pacing;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;

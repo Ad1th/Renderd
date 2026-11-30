@@ -36,6 +36,9 @@ objc2-foundation = { workspace = true }
 renderd-vt-sys   = { workspace = true }
 renderd-sc-sys   = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["time"] }
+
 [lints.rust]
 unsafe_code = "warn"
 
