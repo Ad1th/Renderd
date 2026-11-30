@@ -40,6 +40,15 @@ impl VsyncReporter {
         }
     }
 
+    /// Sets the vsync period from a display refresh rate in millihertz, the
+    /// unit `winit` reports it in. Zero means the rate is unknown and keeps
+    /// the current period.
+    pub fn set_refresh_rate_millihertz(&mut self, millihertz: u32) {
+        if millihertz > 0 {
+            self.set_period_ns(1_000_000_000_000 / u64::from(millihertz));
+        }
+    }
+
     /// Returns the target vsync period in nanoseconds.
     #[must_use]
     pub const fn vsync_period_ns(&self) -> u64 {
@@ -132,5 +141,19 @@ mod tests {
 
         let report = reporter.create_vsync_report();
         assert_eq!(report.vsync_period_ns, 8_333_333);
+    }
+
+    #[test]
+    fn test_vsync_reporter_period_from_refresh_rate() {
+        let mut reporter = VsyncReporter::new();
+        reporter.set_refresh_rate_millihertz(60_000);
+        assert_eq!(reporter.vsync_period_ns(), 16_666_666);
+        reporter.set_refresh_rate_millihertz(144_000);
+        assert_eq!(reporter.vsync_period_ns(), 6_944_444);
+        reporter.set_refresh_rate_millihertz(59_940);
+        assert_eq!(reporter.vsync_period_ns(), 16_683_350);
+        // Unknown rate: keep what we had.
+        reporter.set_refresh_rate_millihertz(0);
+        assert_eq!(reporter.vsync_period_ns(), 16_683_350);
     }
 }
