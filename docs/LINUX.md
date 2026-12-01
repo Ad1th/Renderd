@@ -69,3 +69,24 @@ NVIDIA does not provide VA-API itself.
 - The open source `nouveau` driver has no video acceleration. Renderd falls back to software on it.
 
 The driver needs `nvidia-drm.modeset=1` on the kernel command line. Most distributions set it already when they install the driver.
+
+## Wayland and X11
+
+The viewer opens an ordinary window on either, so there is nothing to configure. On Wayland, fullscreen and window placement are decided by the compositor.
+
+Sharing a screen goes through the desktop portal on both Wayland and X11, so the same steps apply. Your session needs:
+
+- `xdg-desktop-portal`, plus the backend for your desktop: `xdg-desktop-portal-gnome` on GNOME, `xdg-desktop-portal-kde` on KDE Plasma, `xdg-desktop-portal-wlr` on Sway and other wlroots compositors, or `xdg-desktop-portal-hyprland` on Hyprland. A generic `xdg-desktop-portal-gtk` alone cannot share a screen.
+- PipeWire running (`pipewire` and `wireplumber` services, the default on current distributions).
+
+Check that the portal is up with `systemctl --user status xdg-desktop-portal`.
+
+Tools that start Renderd outside a normal login (a systemd service, an SSH session) usually lack the session variables the portal needs, such as `DBUS_SESSION_BUS_ADDRESS` and `WAYLAND_DISPLAY`. Start it from the desktop session instead, or use the desktop app's `--start` option as a login item.
+
+## The screen sharing prompt
+
+When the host starts, your desktop shows its own screen sharing dialog and asks which screen or window to share. Renderd cannot capture anything until you choose, and it never chooses for you. This is why the desktop app has no "allow screen recording" step on Linux, unlike macOS.
+
+Depending on the desktop, the dialog may offer to remember your choice. When you accept, the portal gives Renderd a restore token, which Renderd keeps so the next start can reuse the same screen without asking again. If the saved choice no longer works (for example the monitor was unplugged) the dialog simply appears again. To forget a remembered choice, revoke it in your desktop's settings (on GNOME, Settings, Privacy, Screen Sharing; on KDE, System Settings, Permissions). The prompt appears again after that.
+
+Sharing is mirror only on Linux: the viewer shows the screen you picked. There is no extend mode, because that needs a virtual display from the operating system.
