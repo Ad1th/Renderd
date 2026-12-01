@@ -83,6 +83,9 @@ secret-service     = { version = "6", default-features = false, features = ["rt-
 # Linux viewer GPU presentation: Vulkan first, OpenGL ES as the fallback.
 wgpu               = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
 pollster           = { version = "0.4" }
+# Linux host capture: the screencast portal and its PipeWire stream.
+ashpd              = { version = "0.14", default-features = false, features = ["tokio", "screencast"] }
+pipewire           = { version = "0.10" }
 
 # macOS-specific dependencies
 objc2                    = { version = "0.5" }
@@ -91,10 +94,6 @@ objc2-screen-capture-kit = { version = "0.2" }
 core-foundation          = { version = "0.10" }
 core-media               = { version = "0.2" }
 security-framework       = { version = "2" }
-
-# Linux-specific dependencies
-ashpd    = { version = "0.14", default-features = false, features = ["tokio", "screencast"] }
-pipewire = { version = "0.10" }
 
 # Windows-specific dependencies
 winit      = { version = "0.30" }
