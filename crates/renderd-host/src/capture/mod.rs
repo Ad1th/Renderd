@@ -12,6 +12,8 @@ mod pattern;
 mod pool;
 #[cfg(target_os = "linux")]
 mod sink;
+#[cfg(target_os = "linux")]
+mod token;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
