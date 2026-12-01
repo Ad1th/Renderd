@@ -5,14 +5,19 @@
 //! `PipeWire` remote and the node carrying the picture.
 
 use std::os::fd::OwnedFd;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use ashpd::desktop::screencast::{
     CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType,
     StartCastOptions,
 };
-use ashpd::desktop::{PersistMode, ResponseError, Session};
+use ashpd::desktop::{CreateSessionOptions, PersistMode, ResponseError, Session};
+use tokio::sync::oneshot;
 
 use super::token::TokenKind;
+use crate::error::HostError;
 
 /// The kind of screen to ask for, given the source types the portal
 /// offers. Extend mode wants a virtual monitor the compositor creates for
@@ -165,6 +170,158 @@ async fn request(
         kind: plan.kind,
     };
     Ok((grant, streams.restore_token().map(ToOwned::to_owned)))
+}
+
+/// Longest the host waits for the user to answer the screen sharing
+/// dialog.
+const DIALOG_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// A screencast session with the portal, open while the screen is read.
+///
+/// The desktop stops sharing when the session closes, so the session is
+/// kept on a thread of its own until [`PortalSession::close`]. The host
+/// asks for the screen from inside its async runtime, which cannot wait
+/// on another future, so that thread runs a small runtime and D-Bus
+/// connection of its own; a connection outlives neither.
+pub struct PortalSession {
+    close: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for PortalSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortalSession")
+            .field("open", &self.thread.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl PortalSession {
+    /// Asks the desktop for a monitor, or for a virtual monitor when
+    /// `want_virtual`, and waits for the user to answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the portal cannot be
+    /// reached, the user turns sharing down, or nobody answers the dialog
+    /// within two minutes.
+    pub fn open(want_virtual: bool) -> Result<(Self, Grant), HostError> {
+        let (close, closed) = oneshot::channel();
+        let (granted, grant) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("renderd-portal".into())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build();
+                match runtime {
+                    Ok(runtime) => runtime.block_on(serve(want_virtual, &granted, closed)),
+                    Err(e) => {
+                        let _ = granted.send(Err(format!("could not start its runtime: {e}")));
+                    }
+                }
+            })
+            .map_err(|e| {
+                HostError::Initialization(format!("could not start the portal thread: {e}"))
+            })?;
+        let mut session = Self {
+            close: Some(close),
+            thread: Some(thread),
+        };
+        tracing::info!("Asking the desktop to share the screen; answer its dialog if one appears");
+        let outcome = grant
+            .recv_timeout(DIALOG_TIMEOUT)
+            .unwrap_or_else(|e| match e {
+                mpsc::RecvTimeoutError::Timeout => {
+                    Err("nobody answered the screen sharing dialog".into())
+                }
+                mpsc::RecvTimeoutError::Disconnected => Err("the portal thread stopped".into()),
+            });
+        match outcome {
+            Ok(grant) => Ok((session, grant)),
+            Err(e) => {
+                session.close();
+                Err(HostError::Initialization(format!(
+                    "screen sharing portal: {e}"
+                )))
+            }
+        }
+    }
+
+    /// Ends the session, which stops the desktop sharing the screen.
+    pub fn close(&mut self) {
+        if let Some(close) = self.close.take() {
+            let _ = close.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for PortalSession {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Body of the portal thread: asks for the screen, reports the outcome on
+/// `granted`, and keeps the session open until `closed` fires.
+async fn serve(
+    want_virtual: bool,
+    granted: &mpsc::Sender<Result<Grant, String>>,
+    mut closed: oneshot::Receiver<()>,
+) {
+    let screencast = match connect().await {
+        Ok(screencast) => screencast,
+        Err(e) => {
+            let _ = granted.send(Err(format!("could not reach the portal: {e}")));
+            return;
+        }
+    };
+    let plan = Plan::for_portal(&screencast, want_virtual).await;
+    let session = match screencast
+        .create_session(CreateSessionOptions::default())
+        .await
+    {
+        Ok(session) => session,
+        Err(e) => {
+            let _ = granted.send(Err(format!("could not start a session: {e}")));
+            return;
+        }
+    };
+    let outcome = tokio::select! {
+        outcome = request(&screencast, &session, &plan, None) => outcome,
+        // Given up on: closing the session takes the dialog down too.
+        _ = &mut closed => {
+            end(&session).await;
+            return;
+        }
+    };
+    match outcome {
+        Ok((grant, _token)) => {
+            let _ = granted.send(Ok(grant));
+            let _ = closed.await;
+        }
+        Err(e) => {
+            let _ = granted.send(Err(e.to_string()));
+        }
+    }
+    end(&session).await;
+}
+
+/// A `ScreenCast` portal on a D-Bus connection of this thread's own.
+async fn connect() -> Result<Screencast, ashpd::Error> {
+    let connection = ashpd::zbus::Connection::session().await?;
+    Screencast::with_connection(connection).await
+}
+
+/// Closes `session`. The desktop may have closed it already, when the user
+/// stopped sharing, so failing is only worth a debug line.
+async fn end(session: &Session<Screencast>) {
+    if let Err(e) = session.close().await {
+        tracing::debug!("Closing the screencast session: {e}");
+    }
 }
 
 #[cfg(test)]
