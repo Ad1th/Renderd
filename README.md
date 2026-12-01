@@ -211,6 +211,20 @@ curl -fsSL https://renderd.xyz/install.sh | sh -s -- --uninstall
 
 The same script is also at `https://raw.githubusercontent.com/Ad1th/Renderd/main/install.sh`.
 
+### Install a .deb or .rpm
+
+Each release also carries packages for both architectures. Download one from the [releases page](https://github.com/Ad1th/Renderd/releases) and check it against `SHA256SUMS.txt`.
+
+```bash
+# Debian, Ubuntu and derivatives
+sudo apt install ./renderd_1.1.0_amd64.deb
+
+# Fedora and derivatives
+sudo dnf install ./renderd-1.1.0-1.x86_64.rpm
+```
+
+Use `arm64` (deb) or `aarch64` (rpm) on ARM machines. The package manager pulls in `libva`, PipeWire, GTK and WebKitGTK. Both packages put `renderd`, `renderd-host` and `renderd-viewer` in `/usr/bin` and add a menu entry.
+
 ---
 
 ## Continuous Integration (CI)
