@@ -43,6 +43,10 @@ pub enum CaptureTarget {
     /// A generated test pattern instead of a screen, for machines without one.
     #[cfg(target_os = "linux")]
     TestPattern,
+    /// A virtual monitor the compositor creates for the session (extend
+    /// mode), or an existing monitor on a desktop that cannot make one.
+    #[cfg(target_os = "linux")]
+    VirtualMonitor,
 }
 
 /// A running Linux capture source.
@@ -271,6 +275,10 @@ impl CapturePipeline {
                     );
                 }
                 screen::ScreenCapture::start(false, width, height, target_fps, deliver)
+                    .map(Source::Screen)
+            }
+            CaptureTarget::VirtualMonitor => {
+                screen::ScreenCapture::start(true, width, height, target_fps, deliver)
                     .map(Source::Screen)
             }
         };

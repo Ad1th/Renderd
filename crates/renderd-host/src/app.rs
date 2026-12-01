@@ -670,7 +670,10 @@ impl HostApp {
     }
 
     /// Chooses what to capture: the test pattern when `source` asks for it,
-    /// otherwise the display to mirror.
+    /// otherwise a virtual monitor in extend mode or the display to mirror.
+    ///
+    /// The compositor creates the virtual monitor when capture starts and
+    /// removes it when capture stops, so there is no handle to hold here.
     #[cfg(target_os = "linux")]
     const fn select_capture_target(
         host_cfg: &renderd_config::HostConfig,
@@ -681,6 +684,9 @@ impl HostApp {
     ) -> (CaptureTarget, Option<()>) {
         match source {
             CaptureSource::TestPattern => (CaptureTarget::TestPattern, None),
+            CaptureSource::Screen if host_cfg.extend_display => {
+                (CaptureTarget::VirtualMonitor, None)
+            }
             CaptureSource::Screen => (Self::mirror_target(host_cfg), None),
         }
     }
@@ -828,5 +834,29 @@ mod tests {
         let config = RenderdConfig::default();
         let app = HostApp::new(config);
         assert!(app.session.is_idle());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_capture_target_follows_mode_and_source() {
+        let target = |extend_display, source| {
+            let cfg = renderd_config::HostConfig {
+                extend_display,
+                ..renderd_config::HostConfig::default()
+            };
+            HostApp::select_capture_target(&cfg, source, 1920, 1080, 60).0
+        };
+        assert_eq!(
+            target(false, CaptureSource::Screen),
+            CaptureTarget::MainDisplay
+        );
+        assert_eq!(
+            target(true, CaptureSource::Screen),
+            CaptureTarget::VirtualMonitor
+        );
+        assert_eq!(
+            target(true, CaptureSource::TestPattern),
+            CaptureTarget::TestPattern
+        );
     }
 }
