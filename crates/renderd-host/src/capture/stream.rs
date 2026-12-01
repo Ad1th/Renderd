@@ -1,15 +1,18 @@
 //! Receiving the screen from a `PipeWire` stream.
 //!
 //! The screencast portal hands over a `PipeWire` remote and the node to read.
-//! This module says what the host can take (the stream's parameters).
+//! This module says what the host can take (the stream's parameters) and
+//! reads what the compositor chose.
 
 use pipewire::spa;
 use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
+use spa::param::video::VideoInfoRaw;
 use spa::param::ParamType;
-use spa::pod::{ChoiceValue, Object, Property, Value};
+use spa::pod::{ChoiceValue, Object, Pod, Property, Value};
 use spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Id, Rectangle, SpaTypes};
 
-use super::convert::OFFERED_FORMATS;
+use super::convert::{raw_format, OFFERED_FORMATS};
+use crate::frame::RawFormat;
 
 /// Largest picture the host asks for: the most any compositor allocates.
 const MAX_SIZE: Rectangle = Rectangle {
@@ -164,6 +167,54 @@ pub fn serialize(param: Object) -> Vec<u8> {
     .unwrap_or_default()
 }
 
+/// The format the compositor and the host agreed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Agreed {
+    /// Pixel layout of every buffer.
+    pub format: RawFormat,
+    /// Width of the buffers in pixels, before any crop.
+    pub width: u32,
+    /// Height of the buffers in pixels, before any crop.
+    pub height: u32,
+}
+
+/// Reads the `Format` parameter the stream settled on.
+///
+/// # Errors
+///
+/// Returns a description of the problem if it is not raw video in a format
+/// the host offered, or has no size.
+pub fn agree(param: &Pod) -> Result<Agreed, String> {
+    let (media_type, media_subtype) = spa::param::format_utils::parse_format(param)
+        .map_err(|e| format!("unreadable stream format: {e}"))?;
+    if media_type != MediaType::Video || media_subtype != MediaSubtype::Raw {
+        return Err(format!(
+            "the stream is {media_type:?}/{media_subtype:?}, not raw video"
+        ));
+    }
+    let mut info = VideoInfoRaw::new();
+    info.parse(param)
+        .map_err(|e| format!("unreadable video format: {e}"))?;
+    let format = raw_format(info.format()).ok_or_else(|| {
+        format!(
+            "the compositor chose {:?}, which the host did not offer",
+            info.format()
+        )
+    })?;
+    let size = info.size();
+    if size.width == 0 || size.height == 0 {
+        return Err(format!(
+            "the stream has no picture: {}x{}",
+            size.width, size.height
+        ));
+    }
+    Ok(Agreed {
+        format,
+        width: size.width,
+        height: size.height,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +310,62 @@ mod tests {
             panic!("max frame rate is not a range");
         };
         assert_eq!((max.num, max.denom), (60, 1));
+    }
+
+    /// A `Format` parameter as a compositor would settle it.
+    fn settled(format: VideoFormat, width: u32, height: u32) -> Vec<u8> {
+        serialize(Object {
+            type_: SpaTypes::ObjectParamFormat.as_raw(),
+            id: ParamType::Format.as_raw(),
+            properties: vec![
+                Property::new(
+                    FormatProperties::MediaType.as_raw(),
+                    Value::Id(Id(MediaType::Video.as_raw())),
+                ),
+                Property::new(
+                    FormatProperties::MediaSubtype.as_raw(),
+                    Value::Id(Id(MediaSubtype::Raw.as_raw())),
+                ),
+                Property::new(
+                    FormatProperties::VideoFormat.as_raw(),
+                    Value::Id(Id(format.as_raw())),
+                ),
+                Property::new(
+                    FormatProperties::VideoSize.as_raw(),
+                    Value::Rectangle(Rectangle { width, height }),
+                ),
+                Property::new(
+                    FormatProperties::VideoFramerate.as_raw(),
+                    Value::Fraction(Fraction { num: 0, denom: 1 }),
+                ),
+            ],
+        })
+    }
+
+    fn agree_bytes(bytes: &[u8]) -> Result<Agreed, String> {
+        agree(Pod::from_bytes(bytes).unwrap())
+    }
+
+    #[test]
+    fn test_settled_format_is_read_back() {
+        assert_eq!(
+            agree_bytes(&settled(VideoFormat::BGRA, 2560, 1440)),
+            Ok(Agreed {
+                format: RawFormat::Bgra,
+                width: 2560,
+                height: 1440,
+            })
+        );
+        assert_eq!(
+            agree_bytes(&settled(VideoFormat::RGBx, 800, 600)).map(|a| a.format),
+            Ok(RawFormat::Rgbx)
+        );
+    }
+
+    #[test]
+    fn test_formats_the_host_did_not_offer_are_refused() {
+        assert!(agree_bytes(&settled(VideoFormat::NV12, 1920, 1080)).is_err());
+        assert!(agree_bytes(&settled(VideoFormat::BGRx, 0, 1080)).is_err());
     }
 
     #[test]
