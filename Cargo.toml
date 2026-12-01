@@ -93,6 +93,7 @@ core-media               = { version = "0.2" }
 security-framework       = { version = "2" }
 
 # Linux-specific dependencies
+ashpd    = { version = "0.14", default-features = false, features = ["tokio", "screencast"] }
 pipewire = { version = "0.10" }
 
 # Windows-specific dependencies

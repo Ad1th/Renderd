@@ -13,6 +13,8 @@ mod pattern;
 #[cfg(target_os = "linux")]
 mod pool;
 #[cfg(target_os = "linux")]
+mod portal;
+#[cfg(target_os = "linux")]
 mod sink;
 #[cfg(target_os = "linux")]
 mod stream;
