@@ -225,6 +225,39 @@ sudo dnf install ./renderd-1.1.0-1.x86_64.rpm
 
 Use `arm64` (deb) or `aarch64` (rpm) on ARM machines. The package manager pulls in `libva`, PipeWire, GTK and WebKitGTK. Both packages put `renderd`, `renderd-host` and `renderd-viewer` in `/usr/bin` and add a menu entry.
 
+### Build from source on Linux
+
+Install the build dependencies first.
+
+```bash
+# Debian and Ubuntu
+sudo apt install build-essential pkg-config clang libclang-dev \
+  libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libavcodec-dev libavutil-dev libavformat-dev libswscale-dev \
+  libva-dev libdrm-dev libpipewire-0.3-dev libdbus-1-dev \
+  libxkbcommon-dev libwayland-dev
+```
+
+On Fedora the equivalents are `gcc pkgconf-pkg-config clang clang-devel gtk3-devel webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel ffmpeg-free-devel libva-devel libdrm-devel pipewire-devel dbus-devel libxkbcommon-devel wayland-devel`. On Arch: `base-devel clang gtk3 webkit2gtk-4.1 libayatana-appindicator librsvg ffmpeg libva libdrm libpipewire dbus libxkbcommon wayland`.
+
+Then build. This links the FFmpeg your distribution ships:
+
+```bash
+cargo build --release -p renderd-desktop -p renderd-host -p renderd-viewer
+```
+
+To get binaries that carry their own FFmpeg, like the release builds, build the small static FFmpeg first (it needs `nasm` as well):
+
+```bash
+bash tools/ffmpeg-linux/build.sh "$HOME/ffmpeg-static"
+export FFMPEG_DIR="$HOME/ffmpeg-static"
+cargo build --release -p renderd-viewer --features static-ffmpeg
+cargo build --release -p renderd-host --features static-ffmpeg
+cargo build --release -p renderd-desktop
+```
+
+`tools/package-linux/package.sh <version> <arch>` turns the three binaries in `target/release` into the tarball, `.deb` and `.rpm` that releases carry.
+
 ---
 
 ## Continuous Integration (CI)
