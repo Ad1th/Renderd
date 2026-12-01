@@ -4,8 +4,13 @@
 //! `ScreenCast` portal, the desktop asks the user, and the portal hands back a
 //! `PipeWire` remote and the node carrying the picture.
 
-use ashpd::desktop::screencast::{CursorMode, SourceType};
-use ashpd::desktop::ResponseError;
+use std::os::fd::OwnedFd;
+
+use ashpd::desktop::screencast::{
+    CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType,
+    StartCastOptions,
+};
+use ashpd::desktop::{PersistMode, ResponseError, Session};
 
 use super::token::TokenKind;
 
@@ -56,6 +61,110 @@ pub const fn persists(version: u32) -> bool {
 #[must_use]
 pub const fn retry_without_token(error: &ashpd::Error) -> bool {
     !matches!(error, ashpd::Error::Response(ResponseError::Cancelled))
+}
+
+/// What to ask this portal for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Plan {
+    /// The kind of screen.
+    kind: TokenKind,
+    /// How to show the cursor, or `None` for the portal's default.
+    cursor: Option<CursorMode>,
+    /// Whether the portal can keep the user's choice between runs.
+    persist: bool,
+}
+
+impl Plan {
+    /// Reads what the portal offers and picks from it, logging what the
+    /// viewer will miss.
+    async fn for_portal(screencast: &Screencast, want_virtual: bool) -> Self {
+        let sources = screencast
+            .available_source_types()
+            .await
+            .unwrap_or(SourceType::MONITOR);
+        let kind = source_kind(sources, want_virtual);
+        if want_virtual && kind == TokenKind::Monitor {
+            tracing::warn!(
+                "This desktop cannot create a virtual monitor for extend mode; \
+                 sharing an existing monitor instead"
+            );
+        }
+        // Version 1 portals have no cursor modes and fail the property.
+        let cursors = screencast
+            .available_cursor_modes()
+            .await
+            .unwrap_or_default();
+        let cursor = cursor_mode(cursors);
+        if cursor.is_none() {
+            tracing::warn!("The portal cannot draw the cursor into the picture");
+        }
+        Self {
+            kind,
+            cursor,
+            persist: persists(screencast.version()),
+        }
+    }
+}
+
+/// The screen the portal granted.
+#[derive(Debug)]
+pub struct Grant {
+    /// The `PipeWire` remote to read the screen from.
+    pub remote: OwnedFd,
+    /// The node on that remote carrying the picture.
+    pub node_id: u32,
+    /// The kind of screen granted.
+    pub kind: TokenKind,
+}
+
+/// Asks the portal for the screen in `session`, offering `token` to skip
+/// the dialog, and returns the grant with the token for next time.
+///
+/// This waits for the user to answer the dialog when the portal shows
+/// one.
+async fn request(
+    screencast: &Screencast,
+    session: &Session<Screencast>,
+    plan: &Plan,
+    token: Option<&str>,
+) -> Result<(Grant, Option<String>), ashpd::Error> {
+    let mut sources = SelectSourcesOptions::default()
+        .set_sources(source_type(plan.kind))
+        .set_multiple(false)
+        .set_cursor_mode(plan.cursor);
+    if plan.persist {
+        sources = sources
+            .set_persist_mode(PersistMode::ExplicitlyRevoked)
+            .set_restore_token(token);
+    }
+    screencast
+        .select_sources(session, sources)
+        .await?
+        .response()?;
+    let streams = screencast
+        .start(session, None, StartCastOptions::default())
+        .await?
+        .response()?;
+    // A grant with nothing to read is no better than a refused one.
+    let stream = streams
+        .streams()
+        .first()
+        .ok_or(ashpd::Error::Response(ResponseError::Other))?;
+    let remote = screencast
+        .open_pipe_wire_remote(session, OpenPipeWireRemoteOptions::default())
+        .await?;
+    tracing::info!(
+        node = stream.pipe_wire_node_id(),
+        size = ?stream.size(),
+        kind = ?plan.kind,
+        "The desktop is sharing the screen"
+    );
+    let grant = Grant {
+        remote,
+        node_id: stream.pipe_wire_node_id(),
+        kind: plan.kind,
+    };
+    Ok((grant, streams.restore_token().map(ToOwned::to_owned)))
 }
 
 #[cfg(test)]
