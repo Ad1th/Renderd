@@ -36,3 +36,36 @@ sha256sum --check --ignore-missing SHA256SUMS.txt
 ```
 
 You get three programs: `renderd` (the desktop app, with a menu entry), `renderd-host` and `renderd-viewer`. The desktop app starts the other two for you. Everything it does can also be done from a terminal.
+
+## Video acceleration (VA-API)
+
+Decoding on the viewer and encoding on the host use VA-API when the GPU supports it. Without it Renderd falls back to software, which works but uses much more CPU and adds latency at high resolutions.
+
+Install the driver for your GPU, then check it with `vainfo` (package `vainfo` on Debian and Ubuntu, `libva-utils` on Fedora and Arch). The check works when the output lists profiles such as `VAProfileH264Main` and `VAProfileHEVCMain`, and fails with an error about a missing driver or device when it does not.
+
+| GPU | Debian and Ubuntu | Fedora | Arch |
+|---|---|---|---|
+| **Intel** (Broadwell and newer) | `intel-media-va-driver` (or `intel-media-va-driver-non-free` for more codecs) | `intel-media-driver` | `intel-media-driver` |
+| **Intel** (older than Broadwell) | `i965-va-driver` | `libva-intel-driver` | `libva-intel-driver` |
+| **AMD** (Radeon) | `mesa-va-drivers` | `mesa-va-drivers` (from RPM Fusion `-freeworld` if H.264 or HEVC is missing) | `libva-mesa-driver` |
+| **NVIDIA** | See the next section | | |
+
+Fedora ships Mesa's VA-API drivers without the patent-encumbered codecs. If `vainfo` lacks H.264 and HEVC there, swap in the `-freeworld` build from RPM Fusion (`sudo dnf swap mesa-va-drivers mesa-va-drivers-freeworld`).
+
+On a system with more than one GPU, `vainfo` shows the first device. To test another, pass it explicitly:
+
+```bash
+vainfo --display drm --device /dev/dri/renderD129
+```
+
+Your user needs access to the render device. On most distributions membership of the `render` group is enough (`sudo usermod -aG render $USER`, then log out and in), and a normal desktop login already has it.
+
+### NVIDIA
+
+NVIDIA does not provide VA-API itself.
+
+- **Host (encoding):** NVENC is the hardware encoder for NVIDIA cards. It comes with the proprietary driver, so there is no VA-API setup for it. If the host cannot open the hardware encoder it logs why and falls back to a software encoder (run with `RUST_LOG=debug` to see which one it chose).
+- **Viewer (decoding):** install [`nvidia-vaapi-driver`](https://github.com/elFarto/nvidia-vaapi-driver) (packaged by RPM Fusion and Arch, and by some Debian and Ubuntu releases; otherwise build it from the project page) and set `NVD_BACKEND=direct` and `LIBVA_DRIVER_NAME=nvidia` in the environment. Check with `vainfo`. Without it the viewer decodes in software.
+- The open source `nouveau` driver has no video acceleration. Renderd falls back to software on it.
+
+The driver needs `nvidia-drm.modeset=1` on the kernel command line. Most distributions set it already when they install the driver.
