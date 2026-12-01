@@ -74,6 +74,8 @@ flowchart LR
     end
 ```
 
+On Linux the same transport and protocol sit on a different media pipeline. The host asks the desktop for a screen through `xdg-desktop-portal` and receives frames from PipeWire, then encodes them with FFmpeg (VA-API or NVENC when the GPU has them, software otherwise). The viewer decodes with FFmpeg (VA-API when available, software otherwise) and presents through `wgpu`. FFmpeg is linked statically in the release builds, so no system FFmpeg is needed.
+
 ### Protocol Layering
 
 ```
