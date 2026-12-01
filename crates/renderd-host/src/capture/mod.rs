@@ -5,6 +5,8 @@
 //! on Apple's `QOS_CLASS_USER_INTERACTIVE` GCD dispatch queue without host CPU copies.
 
 #[cfg(target_os = "linux")]
+mod convert;
+#[cfg(target_os = "linux")]
 mod pacing;
 #[cfg(target_os = "linux")]
 mod pattern;
