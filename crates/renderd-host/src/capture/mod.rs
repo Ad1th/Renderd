@@ -1,8 +1,13 @@
 //! Screen capture dispatch pipeline for `renderd-host`.
 //!
-//! Directs high-performance macOS GPU-resident screen recording via `ScreenCaptureKit` (`renderd-sc-sys`)
+//! On macOS, directs high-performance GPU-resident screen recording via `ScreenCaptureKit` (`renderd-sc-sys`)
 //! and forwards captured `IOSurface` frames directly to the `VideoToolbox` encoder (`EncodePipeline`)
 //! on Apple's `QOS_CLASS_USER_INTERACTIVE` GCD dispatch queue without host CPU copies.
+//!
+//! On Linux, the xdg-desktop-portal grants the screen and `PipeWire` streams
+//! it. Each picture is copied out of the compositor's buffer into a raw
+//! frame for the encoder, at no more than the viewer's frame rate. A
+//! generated test pattern can stand in for the screen.
 
 #[cfg(target_os = "linux")]
 mod convert;
@@ -33,12 +38,14 @@ use crate::error::HostError;
 /// Which display the capture pipeline records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureTarget {
-    /// The display `CGMainDisplayID()` reports (mirror mode).
+    /// The display `CGMainDisplayID()` reports (mirror mode). On Linux, the
+    /// monitor the user picks in the desktop's sharing dialog.
     MainDisplay,
     /// A specific `CGDirectDisplayID`, such as a freshly created virtual display.
     ///
     /// Capture waits briefly for the display to become enumerable and never falls
-    /// back to another screen.
+    /// back to another screen. On Linux the sharing dialog picks the monitor
+    /// and the ID is not used.
     Display(u32),
     /// A generated test pattern instead of a screen, for machines without one.
     #[cfg(target_os = "linux")]
@@ -74,6 +81,8 @@ impl Source {
 ///
 /// Wraps macOS `ScreenStream` (from `renderd-sc-sys`) to capture display frames at
 /// user-interactive `QoS`, wiring the `IOSurface` callback directly to `EncodePipeline::encode_surface`.
+/// On Linux it runs a portal screencast or the test pattern and hands raw
+/// frames to `EncodePipeline::submit_frame`.
 pub struct CapturePipeline {
     is_running: Arc<AtomicBool>,
     #[cfg(target_os = "macos")]
@@ -130,7 +139,10 @@ impl CapturePipeline {
     /// Starts screen capture of `target` and connects frame callbacks directly to `EncodePipeline`.
     ///
     /// Frames are delivered scaled to `width` × `height`; for a virtual display sized
-    /// to the viewer this is a 1:1 copy.
+    /// to the viewer this is a 1:1 copy. On Linux a monitor's frames come at
+    /// the size the compositor draws them, logged whenever it changes,
+    /// and are left to the encoder to scale; a virtual monitor is asked for
+    /// at `width` × `height`.
     ///
     /// # Errors
     ///
@@ -296,6 +308,7 @@ impl CapturePipeline {
     }
 
     /// Dynamic vsync phase pacing control: updates `minimumFrameInterval` on the active stream.
+    /// On Linux, frames that arrive sooner than the interval are dropped.
     ///
     /// # Errors
     ///
