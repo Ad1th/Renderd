@@ -4,15 +4,20 @@
 //! This module says what the host can take (the stream's parameters) and
 //! reads what the compositor chose.
 
-use pipewire::spa;
+use pipewire as pw;
+use pw::spa;
+use spa::buffer::meta::{MetaHeader, MetaHeaderFlags, MetaVideoCrop};
+use spa::buffer::{ChunkFlags, DataType};
 use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
 use spa::param::video::VideoInfoRaw;
 use spa::param::ParamType;
 use spa::pod::{ChoiceValue, Object, Pod, Property, Value};
 use spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Id, Rectangle, SpaTypes};
 
-use super::convert::{raw_format, OFFERED_FORMATS};
-use crate::frame::RawFormat;
+use super::convert::{copy_rect, raw_format, row_stride, visible_rect, Layout, OFFERED_FORMATS};
+use super::pacing::monotonic_ns;
+use super::pool::FramePool;
+use crate::frame::{RawFormat, RawFrame};
 
 /// Largest picture the host asks for: the most any compositor allocates.
 const MAX_SIZE: Rectangle = Rectangle {
@@ -213,6 +218,160 @@ pub fn agree(param: &Pod) -> Result<Agreed, String> {
         width: size.width,
         height: size.height,
     })
+}
+
+/// Buffers that could not be read between two warnings in the log.
+const WARN_EVERY: u64 = 300;
+
+/// What the stream's callbacks keep between calls, on the stream's thread.
+struct Receiving<F> {
+    /// Where each frame goes.
+    deliver: F,
+    pool: FramePool,
+    agreed: Option<Agreed>,
+    /// Size of the last frame delivered, to log when it changes.
+    last_size: Option<(u32, u32)>,
+    unreadable: u64,
+}
+
+impl<F: FnMut(&RawFrame)> Receiving<F> {
+    fn new(deliver: F) -> Self {
+        Self {
+            deliver,
+            pool: FramePool::default(),
+            agreed: None,
+            last_size: None,
+            unreadable: 0,
+        }
+    }
+
+    /// The stream settled a parameter: on its format, remember it and say
+    /// which buffers the host wants.
+    fn on_param(&mut self, stream: &pw::stream::Stream, id: u32, param: Option<&Pod>) {
+        if id != ParamType::Format.as_raw() {
+            return;
+        }
+        self.agreed = None;
+        let Some(param) = param else {
+            return;
+        };
+        match agree(param) {
+            Ok(agreed) => {
+                tracing::info!(
+                    format = ?agreed.format,
+                    width = agreed.width,
+                    height = agreed.height,
+                    "Screencast stream format agreed"
+                );
+                self.agreed = Some(agreed);
+                let params: Vec<_> = buffer_params().into_iter().map(serialize).collect();
+                let mut pods: Vec<&Pod> =
+                    params.iter().filter_map(|p| Pod::from_bytes(p)).collect();
+                if let Err(e) = stream.update_params(&mut pods) {
+                    tracing::warn!("could not set the screencast buffer parameters: {e}");
+                }
+            }
+            Err(e) => tracing::error!("Screencast stream unusable: {e}"),
+        }
+    }
+
+    /// A buffer is ready: copy out the newest picture and deliver it.
+    fn on_process(&mut self, stream: &pw::stream::Stream) {
+        // Only the newest picture matters; older ones go straight back.
+        let mut newest = None;
+        while let Some(buffer) = stream.dequeue_buffer() {
+            newest = Some(buffer);
+        }
+        let (Some(mut buffer), Some(agreed)) = (newest, self.agreed) else {
+            return;
+        };
+        let frame = match self.copy_out(&mut buffer, agreed) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return,
+            Err(e) => {
+                self.unreadable += 1;
+                if self.unreadable % WARN_EVERY == 1 {
+                    tracing::warn!(count = self.unreadable, "Unreadable screencast buffer: {e}");
+                }
+                return;
+            }
+        };
+        // The compositor gets its buffer back before the encoder runs.
+        drop(buffer);
+
+        let size = (frame.width, frame.height);
+        if self.last_size != Some(size) {
+            tracing::info!(
+                width = frame.width,
+                height = frame.height,
+                format = ?frame.format,
+                previous = ?self.last_size,
+                "Capturing the screen at this size"
+            );
+            self.last_size = Some(size);
+        }
+        (self.deliver)(&frame);
+    }
+
+    /// Copies the picture out of `buffer`, or `None` if it holds no new one.
+    fn copy_out(
+        &mut self,
+        buffer: &mut pw::buffer::Buffer<'_>,
+        agreed: Agreed,
+    ) -> Result<Option<RawFrame>, String> {
+        if buffer
+            .find_meta::<MetaHeader>()
+            .is_some_and(|header| header.flags().contains(MetaHeaderFlags::CORRUPTED))
+        {
+            return Ok(None);
+        }
+        let crop = buffer
+            .find_meta::<MetaVideoCrop>()
+            .map(MetaVideoCrop::meta_region)
+            .filter(|region| region.is_valid())
+            .map(|region| {
+                let (at, size) = (region.position(), region.size());
+                (at.x, at.y, size.width, size.height)
+            });
+        let Some(data) = buffer.datas_mut().first_mut() else {
+            return Ok(None);
+        };
+        let kind = data.type_();
+        if kind != DataType::MemFd && kind != DataType::MemPtr {
+            return Err(format!("{kind:?} memory cannot be read"));
+        }
+        let chunk = data.chunk();
+        // An empty chunk carries no picture: a cursor-only update, or a
+        // frame the compositor dropped.
+        if chunk.size() == 0 || chunk.flags().contains(ChunkFlags::CORRUPTED) {
+            return Ok(None);
+        }
+        let (offset, chunk_stride) = (chunk.offset(), chunk.stride());
+        let stride = row_stride(chunk_stride, agreed.width, 4)
+            .ok_or_else(|| format!("unusable stride {chunk_stride}"))?;
+        let Some(pixels) = data.data() else {
+            return Err("the buffer is not mapped".into());
+        };
+        // The chunk offset counts from the start of the memory, modulo its size.
+        let layout = Layout {
+            offset: offset as usize % pixels.len().max(1),
+            stride,
+            bytes_per_pixel: 4,
+        };
+        let rect = visible_rect(agreed.width, agreed.height, crop);
+        let mut out = self
+            .pool
+            .take(rect.width as usize * 4 * rect.height as usize);
+        copy_rect(pixels, layout, rect, &mut out)?;
+        Ok(Some(RawFrame {
+            width: rect.width,
+            height: rect.height,
+            stride: rect.width * 4,
+            format: agreed.format,
+            data: self.pool.lend(out),
+            pts_ns: monotonic_ns(),
+        }))
+    }
 }
 
 #[cfg(test)]
