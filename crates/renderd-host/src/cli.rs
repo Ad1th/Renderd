@@ -3,7 +3,7 @@
 use clap::Parser;
 use std::path::PathBuf;
 
-/// macOS host display mirroring agent daemon.
+/// Display mirroring host agent for macOS and Linux.
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 #[command(name = "renderd-host", author, version, about)]
 pub struct HostCli {

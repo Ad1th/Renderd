@@ -1,4 +1,4 @@
-//! macOS host display mirroring agent application entry point.
+//! Entry point of the display mirroring host agent for macOS and Linux.
 
 mod abr;
 mod app;
