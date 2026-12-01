@@ -30,6 +30,27 @@ pub enum CaptureTarget {
     /// Capture waits briefly for the display to become enumerable and never falls
     /// back to another screen.
     Display(u32),
+    /// A generated test pattern instead of a screen, for machines without one.
+    #[cfg(target_os = "linux")]
+    TestPattern,
+}
+
+/// A running Linux capture source.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+enum Source {
+    /// The generated test pattern.
+    Pattern(pattern::TestPattern),
+}
+
+#[cfg(target_os = "linux")]
+impl Source {
+    /// Stops producing frames; none is delivered after this returns.
+    fn stop(self) {
+        match self {
+            Self::Pattern(mut pattern) => pattern.stop(),
+        }
+    }
 }
 
 /// Screen capture pipeline manager.
@@ -40,8 +61,15 @@ pub struct CapturePipeline {
     is_running: Arc<AtomicBool>,
     #[cfg(target_os = "macos")]
     stream: Option<renderd_sc_sys::ScreenStream>,
+    /// The running source of frames.
+    #[cfg(target_os = "linux")]
+    source: Option<Source>,
+    /// Shortest time between frames handed to the encoder, shared with the
+    /// source's thread.
+    #[cfg(target_os = "linux")]
+    interval: pacing::FrameInterval,
     /// Re-encodes the newest frame once the screen goes still.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     refiner: Option<Arc<crate::refine::StaticRefiner>>,
 }
 
@@ -67,7 +95,11 @@ impl CapturePipeline {
             is_running: Arc::new(AtomicBool::new(false)),
             #[cfg(target_os = "macos")]
             stream: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(target_os = "linux")]
+            source: None,
+            #[cfg(target_os = "linux")]
+            interval: pacing::FrameInterval::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             refiner: None,
         }
     }
@@ -179,13 +211,60 @@ impl CapturePipeline {
             self.refiner = Some(refiner);
         }
 
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        self.start_linux(target, width, height, target_fps, encode_pipeline)?;
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = (target, width, height, target_fps, encode_pipeline);
         }
 
         self.is_running.store(true, Ordering::SeqCst);
         Ok(())
+    }
+
+    /// Starts the Linux source for `target`, feeding `encode` through a
+    /// refiner at `target_fps` or whatever [`Self::set_target_interval`]
+    /// sets later.
+    #[cfg(target_os = "linux")]
+    fn start_linux(
+        &mut self,
+        target: CaptureTarget,
+        width: u32,
+        height: u32,
+        target_fps: u32,
+        encode: Arc<EncodePipeline>,
+    ) -> Result<(), HostError> {
+        // A fresh interval per session, so that nothing left of an earlier
+        // one can retime this one.
+        self.interval = pacing::FrameInterval::new(pacing::FrameInterval::for_fps(target_fps));
+        let refiner = Arc::new(crate::refine::StaticRefiner::start(
+            Arc::clone(&encode),
+            (width, height),
+        ));
+        let mut sink = sink::FrameSink::new(encode, Arc::clone(&refiner), self.interval.clone());
+        let deliver = move |frame: &crate::frame::RawFrame| sink.deliver(frame);
+
+        let source = match target {
+            CaptureTarget::TestPattern => {
+                pattern::TestPattern::start(width, height, self.interval.clone(), deliver)
+                    .map(Source::Pattern)
+            }
+            CaptureTarget::MainDisplay | CaptureTarget::Display(_) => Err(
+                HostError::Initialization("Linux screen capture is not available yet".into()),
+            ),
+        };
+        match source {
+            Ok(source) => {
+                self.source = Some(source);
+                self.refiner = Some(refiner);
+                Ok(())
+            }
+            Err(e) => {
+                refiner.stop();
+                Err(e)
+            }
+        }
     }
 
     /// Dynamic vsync phase pacing control: updates `minimumFrameInterval` on the active stream.
@@ -203,7 +282,11 @@ impl CapturePipeline {
             }
         }
 
-        #[cfg(not(target_os = "macos"))]
+        // The source's thread reads the interval before every frame.
+        #[cfg(target_os = "linux")]
+        self.interval.set(target_interval);
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = target_interval;
         }
@@ -227,6 +310,17 @@ impl CapturePipeline {
                 let _ = stream.stop();
             }
             // After the stream, so no capture callback can feed it again.
+            if let Some(refiner) = self.refiner.take() {
+                refiner.stop();
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(source) = self.source.take() {
+                source.stop();
+            }
+            // After the source, so no frame can reach it again.
             if let Some(refiner) = self.refiner.take() {
                 refiner.stop();
             }
@@ -257,6 +351,27 @@ mod tests {
         let stop_res = capture.stop();
         assert!(stop_res.is_ok());
         assert!(!capture.is_running());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_test_pattern_capture_starts_retimes_and_stops() {
+        let mut capture = CapturePipeline::new();
+        let encoder = Arc::new(EncodePipeline::new());
+        capture
+            .start(CaptureTarget::TestPattern, 64, 48, 60, encoder)
+            .unwrap();
+        assert!(capture.is_running());
+        assert_eq!(capture.interval.get(), Duration::from_secs(1) / 60);
+
+        capture
+            .set_target_interval(Duration::from_millis(40))
+            .unwrap();
+        assert_eq!(capture.interval.get(), Duration::from_millis(40));
+
+        capture.stop().unwrap();
+        assert!(!capture.is_running());
+        assert!(capture.source.is_none() && capture.refiner.is_none());
     }
 
     #[test]
