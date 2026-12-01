@@ -51,6 +51,8 @@ pub enum CaptureTarget {
 enum Source {
     /// The generated test pattern.
     Pattern(pattern::TestPattern),
+    /// The screen, shared by the desktop through its portal.
+    Screen(screen::ScreenCapture),
 }
 
 #[cfg(target_os = "linux")]
@@ -59,6 +61,7 @@ impl Source {
     fn stop(self) {
         match self {
             Self::Pattern(mut pattern) => pattern.stop(),
+            Self::Screen(mut screen) => screen.stop(),
         }
     }
 }
@@ -260,9 +263,16 @@ impl CapturePipeline {
                 pattern::TestPattern::start(width, height, self.interval.clone(), deliver)
                     .map(Source::Pattern)
             }
-            CaptureTarget::MainDisplay | CaptureTarget::Display(_) => Err(
-                HostError::Initialization("Linux screen capture is not available yet".into()),
-            ),
+            CaptureTarget::MainDisplay | CaptureTarget::Display(_) => {
+                if let CaptureTarget::Display(display_id) = target {
+                    tracing::info!(
+                        display_id,
+                        "On Linux the desktop's sharing dialog picks the monitor; display_id is not used"
+                    );
+                }
+                screen::ScreenCapture::start(false, width, height, target_fps, deliver)
+                    .map(Source::Screen)
+            }
         };
         match source {
             Ok(source) => {
@@ -347,6 +357,10 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    #[cfg_attr(
+        target_os = "linux",
+        ignore = "opens the desktop's screen sharing dialog and waits for an answer"
+    )]
     fn test_capture_pipeline_lifecycle() {
         let mut capture = CapturePipeline::new();
         assert!(!capture.is_running());
