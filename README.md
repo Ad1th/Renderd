@@ -182,6 +182,7 @@ renderd/
 |---|---|---|
 | **Renderd Host Daemon** | macOS 13.0+ (Ventura / Sonoma / Sequoia) | `aarch64-apple-darwin` (Apple Silicon) |
 | **Renderd Viewer Client** | Windows 10 or later (primary); Windows 11 supported | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` |
+| **Renderd Host and Viewer** | Linux with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 39+, Arch) | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` |
 
 ---
 
