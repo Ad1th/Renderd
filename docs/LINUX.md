@@ -90,3 +90,45 @@ When the host starts, your desktop shows its own screen sharing dialog and asks 
 Depending on the desktop, the dialog may offer to remember your choice. When you accept, the portal gives Renderd a restore token, which Renderd keeps so the next start can reuse the same screen without asking again. If the saved choice no longer works (for example the monitor was unplugged) the dialog simply appears again. To forget a remembered choice, revoke it in your desktop's settings (on GNOME, Settings, Privacy, Screen Sharing; on KDE, System Settings, Permissions). The prompt appears again after that.
 
 Sharing is mirror only on Linux: the viewer shows the screen you picked. There is no extend mode, because that needs a virtual display from the operating system.
+
+## Network and firewall
+
+Renderd uses two UDP ports:
+
+| Port | Used for | Needed on |
+|---|---|---|
+| **UDP 4433** | The video stream and its control channel (QUIC). Change it with `--port` on the host or in the app's settings. | The host (incoming) |
+| **UDP 5353** | mDNS, which lets the viewer find the host by itself. | Both (incoming) |
+
+A viewer only makes outgoing connections, so the stream itself needs no open port on the viewer. It does need to receive mDNS answers to find hosts automatically.
+
+Most desktop Linux installs have no firewall rules blocking this. If yours does, open the ports on the host.
+
+**ufw** (Ubuntu, Debian):
+
+```bash
+sudo ufw allow 4433/udp
+sudo ufw allow 5353/udp
+```
+
+**firewalld** (Fedora and others):
+
+```bash
+sudo firewall-cmd --permanent --add-port=4433/udp
+sudo firewall-cmd --permanent --add-service=mdns
+sudo firewall-cmd --reload
+```
+
+`--add-service=mdns` opens UDP 5353. To limit this to your home network, put the interface in a trusted zone or use `--add-rich-rule` with a source address instead of opening the ports to everyone.
+
+### When discovery does not work
+
+mDNS does not cross subnets and is often blocked by VPNs, guest Wi-Fi and some routers. If the viewer says it is looking for a computer and never finds one, connect by address instead. The host prints the address when it starts. In a terminal:
+
+```bash
+renderd-viewer --host 192.168.1.20:4433
+```
+
+A bare IP address uses port 4433. In the desktop app, type the address into the field above the **Find a computer** button. Connecting by address always works if the two machines can reach each other, and discovery is only a convenience on top of it.
+
+If `avahi-daemon` is not running or you use `systemd-resolved` with mDNS turned off, discovery can still work, because Renderd does its own mDNS rather than going through those services. A firewall on either machine that drops UDP 5353 is the usual cause when it does not.
