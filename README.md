@@ -186,6 +186,33 @@ renderd/
 
 ---
 
+## Linux
+
+Linux can show another computer's screen (viewer) or share its own (host). The full guide, with GPU setup, firewall rules and troubleshooting, is [docs/LINUX.md](docs/LINUX.md).
+
+### Install with one command
+
+```bash
+curl -fsSL https://renderd.xyz/install.sh | sh
+```
+
+The script picks the build for your CPU (x86_64 or aarch64), checks it against the published `SHA256SUMS.txt` and installs under `~/.local`. It never installs system packages: if a library is missing it prints the `apt`, `dnf` or `pacman` command and leaves the choice to you. Options go after `sh -s --`:
+
+```bash
+# A specific release
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
+
+# For all users, under /usr/local (asks for sudo)
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --system
+
+# Remove what it installed
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --uninstall
+```
+
+The same script is also at `https://raw.githubusercontent.com/Ad1th/Renderd/main/install.sh`.
+
+---
+
 ## Continuous Integration (CI)
 
 Our GitHub Actions CI pipeline validates every commit using the following jobs:
