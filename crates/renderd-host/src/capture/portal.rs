@@ -16,7 +16,7 @@ use ashpd::desktop::screencast::{
 use ashpd::desktop::{CreateSessionOptions, PersistMode, ResponseError, Session};
 use tokio::sync::oneshot;
 
-use super::token::TokenKind;
+use super::token::{RestoreTokens, TokenKind};
 use crate::error::HostError;
 
 /// The kind of screen to ask for, given the source types the portal
@@ -280,6 +280,12 @@ async fn serve(
         }
     };
     let plan = Plan::for_portal(&screencast, want_virtual).await;
+    let tokens = if plan.persist {
+        RestoreTokens::for_user()
+    } else {
+        None
+    };
+    let token = tokens.as_ref().and_then(|tokens| tokens.load(plan.kind));
     let session = match screencast
         .create_session(CreateSessionOptions::default())
         .await
@@ -291,7 +297,7 @@ async fn serve(
         }
     };
     let outcome = tokio::select! {
-        outcome = request(&screencast, &session, &plan, None) => outcome,
+        outcome = request(&screencast, &session, &plan, token.as_deref()) => outcome,
         // Given up on: closing the session takes the dialog down too.
         _ = &mut closed => {
             end(&session).await;
@@ -299,7 +305,10 @@ async fn serve(
         }
     };
     match outcome {
-        Ok((grant, _token)) => {
+        Ok((grant, fresh)) => {
+            if let Some(tokens) = &tokens {
+                keep(tokens, plan.kind, fresh.as_deref());
+            }
             let _ = granted.send(Ok(grant));
             let _ = closed.await;
         }
@@ -308,6 +317,19 @@ async fn serve(
         }
     }
     end(&session).await;
+}
+
+/// Keeps the token the portal handed back so the next session skips the
+/// dialog. Tokens are single use: when the portal hands back none, the
+/// old one is spent and goes too.
+fn keep(tokens: &RestoreTokens, kind: TokenKind, fresh: Option<&str>) {
+    let Some(token) = fresh else {
+        tokens.forget(kind);
+        return;
+    };
+    if let Err(e) = tokens.save(kind, token) {
+        tracing::warn!("The desktop will ask about screen sharing again next time: {e}");
+    }
 }
 
 /// A `ScreenCast` portal on a D-Bus connection of this thread's own.
@@ -372,5 +394,18 @@ mod tests {
         let other = ashpd::Error::Response(ResponseError::Other);
         assert!(retry_without_token(&other));
         assert!(retry_without_token(&ashpd::Error::NoResponse));
+    }
+
+    #[test]
+    fn test_fresh_token_replaces_the_spent_one() {
+        let dir =
+            std::env::temp_dir().join(format!("renderd-portal-test-{}", uuid::Uuid::new_v4()));
+        let tokens = RestoreTokens::new(dir.clone());
+        tokens.save(TokenKind::Monitor, "spent").unwrap();
+        keep(&tokens, TokenKind::Monitor, Some("fresh"));
+        assert_eq!(tokens.load(TokenKind::Monitor).as_deref(), Some("fresh"));
+        keep(&tokens, TokenKind::Monitor, None);
+        assert_eq!(tokens.load(TokenKind::Monitor), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
