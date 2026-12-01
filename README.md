@@ -344,6 +344,11 @@ or use `tools\package-desktop\package.ps1` to zip the two together). Press **Fin
 Mac**, or type the address the Mac shows if the two machines cannot see each other's mDNS
 traffic.
 
+**On Linux**, open Renderd from the application menu (or run `renderd`). It starts as a
+viewer; switch to **Shares its screen** in settings to share instead. The desktop asks
+which screen to share when sharing starts, so there is nothing to allow beforehand. Linux
+shares in Mirror mode.
+
 The two switches at the bottom cover the options most people change: Extend or Mirror,
 Sharp or Smooth on the Mac, and Window or Fullscreen plus the codec on the PC. The port,
 the display to mirror and an activity log are behind the settings button.
