@@ -3,7 +3,7 @@
 import * as api from "./api.js";
 import * as spark from "./spark.js";
 import { size } from "./format.js";
-import { describe, stageLabels } from "./view.js";
+import { availableOn, describe, labels, stageLabels } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -115,8 +115,10 @@ function renderOptions() {
   const role = state.settings.role;
   $("options").dataset.locked = String(running());
 
+  const { platform } = state.info;
   document.querySelectorAll(".segmented[data-setting]").forEach((group) => {
     if (group.dataset.role) group.hidden = group.dataset.role !== role;
+    if (!availableOn(group.dataset.only, platform)) group.hidden = true;
     const current = String(readSetting(group.dataset.setting));
     group.querySelectorAll("button").forEach((button) => {
       button.setAttribute("aria-checked", String(button.dataset.value === current));
@@ -124,7 +126,7 @@ function renderOptions() {
   });
 
   document.querySelectorAll(".setting[data-role]").forEach((section) => {
-    section.hidden = section.dataset.role !== role;
+    section.hidden = section.dataset.role !== role || !availableOn(section.dataset.only, platform);
   });
   $("role-setting").hidden = state.info.roles.length < 2;
   $("port-input").value = state.settings.host.port;
@@ -261,7 +263,7 @@ function bind() {
     if (event.key === "Escape") toggleSheet(false);
   });
 
-  // The permission can be granted in System Settings while the app is open.
+  // On macOS the permission can be granted in System Settings while the app is open.
   window.addEventListener("focus", refreshAccess);
 }
 
@@ -290,6 +292,14 @@ async function copy(text, button) {
   }, 1200);
 }
 
+/** Words in the page that depend on the platform. */
+function applyLabels(platform) {
+  const text = labels(platform);
+  $("host-label").textContent = text.hostAddress;
+  $("mirror-option").title = text.mirrorHint;
+  $("codec-auto").title = text.codecHint;
+}
+
 async function main() {
   bind();
   await api.onStatus(onStatus);
@@ -304,6 +314,7 @@ async function main() {
   ]);
   Object.assign(state, { info, settings, access });
   document.documentElement.dataset.platform = info.platform;
+  applyLabels(info.platform);
   $("version").textContent = `Renderd ${info.version}`;
   logs.forEach(appendLog);
   onStatus(status);

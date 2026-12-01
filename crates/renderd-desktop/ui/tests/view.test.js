@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { describe, stageLabels } from "../scripts/view.js";
+import { availableOn, describe, labels, stageLabels } from "../scripts/view.js";
 
 const METRICS = { fps: null, bitrate_kbps: null, rtt_ms: null, send_queue_kb: null, decode_ms: null, lost_frames: null };
 
@@ -85,4 +85,66 @@ test("the viewer says whether it is searching or dialling", () => {
 test("the stage labels follow role and platform", () => {
   assert.deepEqual(stageLabels("host", "macos"), { near: "This Mac", far: "Your PC" });
   assert.deepEqual(stageLabels("viewer", "windows"), { near: "This PC", far: "Your Mac" });
+});
+
+test("on Linux neither side is called a Mac or a PC", () => {
+  assert.deepEqual(stageLabels("host", "linux"), { near: "This computer", far: "Other computer" });
+  assert.deepEqual(stageLabels("viewer", "linux"), { near: "This computer", far: "Other computer" });
+});
+
+test("a Linux host talks about computers, not Macs", () => {
+  const stopped = describe(status("host", "stopped"), "unneeded", "linux");
+  assert.equal(stopped.title, "Share this computer");
+  assert.doesNotMatch(stopped.lede, /Mac|PC/);
+  const waiting = describe(status("host", "waiting", { address: "192.168.1.20:4433" }), "unneeded", "linux");
+  assert.equal(waiting.title, "Open Renderd on the other computer");
+  assert.match(waiting.lede, /this computer/);
+});
+
+test("a Linux viewer does not ask for a Mac", () => {
+  const stopped = describe(status("viewer", "stopped"), "unneeded", "linux");
+  assert.equal(stopped.title, "Use this computer as a display");
+  assert.equal(stopped.primary.label, "Find a computer");
+  assert.doesNotMatch(stopped.lede, /Mac|PC/);
+  const searching = describe(status("viewer", "connecting"), "unneeded", "linux");
+  assert.equal(searching.eyebrow, "Looking for a computer");
+  assert.doesNotMatch(searching.lede, /Mac/);
+  const live = describe(status("viewer", "streaming", { metrics: METRICS }), "unneeded", "linux");
+  assert.equal(live.title, "Showing the other computer");
+  const lost = describe(status("viewer", "reconnecting"), "unneeded", "linux");
+  assert.doesNotMatch(`${lost.title} ${lost.lede}`, /Mac/);
+});
+
+test("a refused screen share on Linux does not point at macOS settings", () => {
+  const problem = { kind: "screen_recording", title: "Renderd needs permission to record the screen", detail: "" };
+  const failed = describe(status("host", "failed", { problem }), "unneeded", "linux");
+  assert.doesNotMatch(failed.lede, /System Settings|macOS/);
+  assert.match(failed.lede, /prompt/);
+  const midway = describe(status("host", "waiting", { problem }), "unneeded", "linux");
+  assert.doesNotMatch(midway.notice.text, /macOS/);
+  assert.equal(midway.notice.action, null);
+});
+
+test("an unreachable host is named neutrally on Linux", () => {
+  const problem = { kind: "host_unreachable", title: "Could not reach that computer", detail: "" };
+  const view = describe(status("viewer", "failed", { problem }), "unneeded", "linux");
+  assert.doesNotMatch(view.lede, /Mac/);
+});
+
+test("macOS keeps its permission notice", () => {
+  const view = describe(status("host", "stopped"), "denied", "macos");
+  assert.match(view.notice.text, /macOS/);
+});
+
+test("platform-only controls show where they apply", () => {
+  assert.equal(availableOn(undefined, "linux"), true);
+  assert.equal(availableOn("macos", "macos"), true);
+  assert.equal(availableOn("macos", "linux"), false);
+  assert.equal(availableOn("macos linux", "linux"), true);
+});
+
+test("the page text follows the platform", () => {
+  assert.equal(labels("macos").hostAddress, "Address of the Mac");
+  assert.equal(labels("linux").hostAddress, "Address of the other computer");
+  assert.match(labels("linux").codecHint, /this computer/);
 });
