@@ -26,7 +26,9 @@ impl Role {
 impl Role {
     /// The role a fresh install starts in.
     ///
-    /// The host only runs on macOS, so a Mac shares and everything else views.
+    /// A Mac shares its screen. Linux can share too, but most people use it to
+    /// view, so it starts as a viewer and the role can be switched. Windows
+    /// only views.
     #[must_use]
     pub const fn default_for_platform() -> Self {
         if cfg!(target_os = "macos") {
@@ -40,7 +42,7 @@ impl Role {
     #[must_use]
     pub const fn supported_here(self) -> bool {
         match self {
-            Self::Host => cfg!(target_os = "macos"),
+            Self::Host => cfg!(any(target_os = "macos", target_os = "linux")),
             Self::Viewer => true,
         }
     }
@@ -82,6 +84,27 @@ mod tests {
         let role: Role = serde_json::from_str("\"viewer\"").unwrap();
         assert_eq!(role, Role::Viewer);
         assert_eq!(Role::Viewer.to_string(), "viewer");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_can_share_but_starts_as_a_viewer() {
+        assert!(Role::Host.supported_here());
+        assert_eq!(Role::default(), Role::Viewer);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_mac_starts_as_a_host() {
+        assert!(Role::Host.supported_here());
+        assert_eq!(Role::default(), Role::Host);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_only_views() {
+        assert!(!Role::Host.supported_here());
+        assert_eq!(Role::default(), Role::Viewer);
     }
 
     #[test]
