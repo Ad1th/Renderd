@@ -4,7 +4,7 @@
 //! `ScreenCast` portal, the desktop asks the user, and the portal hands back a
 //! `PipeWire` remote and the node carrying the picture.
 
-use ashpd::desktop::screencast::SourceType;
+use ashpd::desktop::screencast::{CursorMode, SourceType};
 
 use super::token::TokenKind;
 
@@ -27,6 +27,18 @@ pub const fn source_type(kind: TokenKind) -> SourceType {
     match kind {
         TokenKind::Monitor => SourceType::MONITOR,
         TokenKind::Virtual => SourceType::VIRTUAL,
+    }
+}
+
+/// How the cursor should appear: drawn into the picture when the portal
+/// can, since the viewer has no cursor of its own to draw. Otherwise the
+/// portal's default, which leaves it out.
+#[must_use]
+pub const fn cursor_mode(available: CursorMode) -> Option<CursorMode> {
+    if available.contains(CursorMode::EMBEDDED) {
+        Some(CursorMode::EMBEDDED)
+    } else {
+        None
     }
 }
 
@@ -53,5 +65,13 @@ mod tests {
         let monitors = SourceType::MONITOR | SourceType::WINDOW;
         assert_eq!(source_kind(monitors, true), TokenKind::Monitor);
         assert_eq!(source_kind(SourceType::empty(), true), TokenKind::Monitor);
+    }
+
+    #[test]
+    fn test_cursor_is_drawn_into_the_picture_when_possible() {
+        let all = CursorMode::HIDDEN | CursorMode::EMBEDDED | CursorMode::METADATA;
+        assert_eq!(cursor_mode(all), Some(CursorMode::EMBEDDED));
+        assert_eq!(cursor_mode(CursorMode::HIDDEN | CursorMode::METADATA), None);
+        assert_eq!(cursor_mode(CursorMode::empty()), None);
     }
 }
