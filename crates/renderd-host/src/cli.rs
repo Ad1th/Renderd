@@ -23,6 +23,9 @@ pub struct HostCli {
     pub log_format: LogFormat,
 
     /// Target display ID override.
+    ///
+    /// macOS only: on Linux the desktop's screen sharing dialog picks the
+    /// display.
     #[arg(long)]
     pub display_id: Option<u32>,
 
@@ -35,6 +38,10 @@ pub struct HostCli {
     /// `extend` (default) creates a virtual display sized to the viewer's monitor
     /// and streams that, so the viewer becomes an additional desktop. `mirror`
     /// streams the display selected by `--display-id` instead.
+    ///
+    /// On Linux the desktop asks which screen to share the first time and
+    /// remembers the answer. `extend` needs a desktop that can create
+    /// virtual monitors, and shares an existing monitor on one that cannot.
     #[arg(long, value_name = "MODE")]
     pub mode: Option<DisplayMode>,
 
