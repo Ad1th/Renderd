@@ -1,8 +1,13 @@
 //! Receiving the screen from a `PipeWire` stream.
 //!
 //! The screencast portal hands over a `PipeWire` remote and the node to read.
-//! This module says what the host can take (the stream's parameters) and
-//! reads what the compositor chose.
+//! This module says what the host can take (the stream's parameters), reads
+//! what the compositor chose, and runs the stream on a thread of its own.
+
+use std::os::fd::OwnedFd;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use pipewire as pw;
 use pw::spa;
@@ -17,6 +22,7 @@ use spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Id, Rectangle, SpaTy
 use super::convert::{copy_rect, raw_format, row_stride, visible_rect, Layout, OFFERED_FORMATS};
 use super::pacing::monotonic_ns;
 use super::pool::FramePool;
+use crate::error::HostError;
 use crate::frame::{RawFormat, RawFrame};
 
 /// Largest picture the host asks for: the most any compositor allocates.
@@ -371,6 +377,159 @@ impl<F: FnMut(&RawFrame)> Receiving<F> {
             data: self.pool.lend(out),
             pts_ns: monotonic_ns(),
         }))
+    }
+}
+
+/// Longest the stream thread may take to connect to the remote.
+const START_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A thread receiving a screencast stream and delivering its frames.
+///
+/// `PipeWire` runs the stream from a loop that owns its thread, so the
+/// stream lives on a thread of its own, and is stopped through a channel
+/// the loop listens on.
+pub struct StreamThread {
+    quit: pw::channel::Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for StreamThread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamThread")
+            .field("running", &self.thread.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl StreamThread {
+    /// Connects to the `PipeWire` `remote` the portal opened and reads
+    /// `request.node_id` from it, handing each new picture to `deliver`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the thread cannot start or
+    /// the stream cannot be set up.
+    pub fn start(
+        remote: OwnedFd,
+        request: StreamRequest,
+        deliver: impl FnMut(&RawFrame) + Send + 'static,
+    ) -> Result<Self, HostError> {
+        let (quit, quit_rx) = pw::channel::channel();
+        let (ready, started) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("renderd-pipewire".into())
+            .spawn(move || {
+                if let Err(e) = run(remote, &request, deliver, quit_rx, &ready) {
+                    let _ = ready.send(Err(e));
+                }
+            })
+            .map_err(|e| {
+                HostError::Initialization(format!("could not start the PipeWire thread: {e}"))
+            })?;
+        let mut stream = Self {
+            quit,
+            thread: Some(thread),
+        };
+        let outcome = started
+            .recv_timeout(START_TIMEOUT)
+            .unwrap_or_else(|_| Err("timed out connecting to PipeWire".into()));
+        match outcome {
+            Ok(()) => Ok(stream),
+            Err(e) => {
+                stream.stop();
+                Err(HostError::Initialization(format!(
+                    "screencast stream failed: {e}"
+                )))
+            }
+        }
+    }
+
+    /// Stops the stream and waits for its thread; no frame is delivered
+    /// after this returns.
+    pub fn stop(&mut self) {
+        let _ = self.quit.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for StreamThread {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Body of the stream thread: sets the stream up, reports whether that
+/// worked on `ready`, then runs until `quit` says to stop.
+fn run<F: FnMut(&RawFrame) + 'static>(
+    remote: OwnedFd,
+    request: &StreamRequest,
+    deliver: F,
+    quit: pw::channel::Receiver<()>,
+    ready: &mpsc::Sender<Result<(), String>>,
+) -> Result<(), String> {
+    let failed = |what: &'static str| move |e: pw::Error| format!("{what}: {e}");
+    pw::init();
+    let main_loop = pw::main_loop::MainLoopRc::new(None).map_err(failed("main loop"))?;
+    let context = pw::context::ContextRc::new(&main_loop, None).map_err(failed("context"))?;
+    let core = context
+        .connect_fd_rc(remote, None)
+        .map_err(failed("connecting to the portal's remote"))?;
+    let _core_listener = core
+        .add_listener_local()
+        .error(|id, _seq, res, message| {
+            tracing::warn!(id, res, "PipeWire reported an error: {message}");
+        })
+        .register();
+
+    let stream = pw::stream::StreamBox::new(
+        &core,
+        "renderd-capture",
+        pw::properties::properties! {
+            *pw::keys::MEDIA_TYPE => "Video",
+            *pw::keys::MEDIA_CATEGORY => "Capture",
+            *pw::keys::MEDIA_ROLE => "Screen",
+        },
+    )
+    .map_err(failed("stream"))?;
+    let _listener = stream
+        .add_local_listener_with_user_data(Receiving::new(deliver))
+        .state_changed(|_, _, old, new| log_state(&old, &new))
+        .param_changed(|stream, receiving, id, param| receiving.on_param(stream, id, param))
+        .process(|stream, receiving| receiving.on_process(stream))
+        .register()
+        .map_err(failed("stream listener"))?;
+
+    let formats: Vec<_> = format_params(request).into_iter().map(serialize).collect();
+    let mut pods: Vec<&Pod> = formats.iter().filter_map(|p| Pod::from_bytes(p)).collect();
+    stream
+        .connect(
+            spa::utils::Direction::Input,
+            Some(request.node_id),
+            pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS,
+            &mut pods,
+        )
+        .map_err(failed("connecting the stream"))?;
+
+    let main_loop_ref = main_loop.clone();
+    let _quit = quit.attach(main_loop.loop_(), move |()| main_loop_ref.quit());
+    let _ = ready.send(Ok(()));
+    main_loop.run();
+    let _ = stream.disconnect();
+    Ok(())
+}
+
+/// Logs stream state changes, loudly when the stream fails or ends.
+fn log_state(old: &pw::stream::StreamState, new: &pw::stream::StreamState) {
+    use pw::stream::StreamState;
+
+    match new {
+        StreamState::Error(e) => tracing::error!("Screencast stream failed: {e}"),
+        StreamState::Unconnected if matches!(old, StreamState::Streaming) => {
+            tracing::warn!("Screencast stream ended; the desktop may have stopped sharing");
+        }
+        _ => tracing::debug!(?old, ?new, "Screencast stream state changed"),
     }
 }
 
