@@ -114,6 +114,46 @@ fn enum_format(size: Value, fps: u32) -> Object {
     }
 }
 
+/// The buffer parameters the host sets once the format is agreed: memory it
+/// can read (a shared file or plain memory, not `DMA-BUF`), with a header for
+/// flags and a crop region for compositors that share part of a buffer.
+pub fn buffer_params() -> Vec<Object> {
+    let readable = (1 << spa::sys::SPA_DATA_MemFd) | (1 << spa::sys::SPA_DATA_MemPtr);
+    vec![
+        Object {
+            type_: SpaTypes::ObjectParamBuffers.as_raw(),
+            id: ParamType::Buffers.as_raw(),
+            properties: vec![Property::new(
+                spa::sys::SPA_PARAM_BUFFERS_dataType,
+                Value::Int(readable),
+            )],
+        },
+        meta_param(
+            spa::sys::SPA_META_Header,
+            std::mem::size_of::<spa::sys::spa_meta_header>(),
+        ),
+        meta_param(
+            spa::sys::SPA_META_VideoCrop,
+            std::mem::size_of::<spa::sys::spa_meta_region>(),
+        ),
+    ]
+}
+
+/// Asks for metadata of `kind`, `size` bytes, on every buffer.
+fn meta_param(kind: u32, size: usize) -> Object {
+    Object {
+        type_: SpaTypes::ObjectParamMeta.as_raw(),
+        id: ParamType::Meta.as_raw(),
+        properties: vec![
+            Property::new(spa::sys::SPA_PARAM_META_type, Value::Id(Id(kind))),
+            Property::new(
+                spa::sys::SPA_PARAM_META_size,
+                Value::Int(i32::try_from(size).unwrap_or(i32::MAX)),
+            ),
+        ],
+    }
+}
+
 /// `param` as the bytes of a `PipeWire` pod.
 pub fn serialize(param: Object) -> Vec<u8> {
     spa::pod::serialize::PodSerializer::serialize(
@@ -219,5 +259,25 @@ mod tests {
             panic!("max frame rate is not a range");
         };
         assert_eq!((max.num, max.denom), (60, 1));
+    }
+
+    #[test]
+    fn test_buffers_are_shared_memory_with_header_and_crop() {
+        let params: Vec<_> = buffer_params().into_iter().map(round_trip).collect();
+        let Value::Int(types) = property(&params[0], spa::sys::SPA_PARAM_BUFFERS_dataType) else {
+            panic!("data type is not an int");
+        };
+        assert_eq!(*types, 0b110, "MemPtr and MemFd");
+        let metas: Vec<_> = params[1..]
+            .iter()
+            .map(|p| property(p, spa::sys::SPA_PARAM_META_type).clone())
+            .collect();
+        assert_eq!(
+            metas,
+            [
+                Value::Id(Id(spa::sys::SPA_META_Header)),
+                Value::Id(Id(spa::sys::SPA_META_VideoCrop))
+            ]
+        );
     }
 }
