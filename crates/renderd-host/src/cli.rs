@@ -47,6 +47,19 @@ pub struct HostCli {
     #[arg(long)]
     pub smooth: bool,
 
+    /// Where the picture comes from.
+    ///
+    /// `screen` (default) captures the desktop. On Linux, `test-pattern`
+    /// streams moving colour bars drawn by the host instead, for testing on a
+    /// machine with no display.
+    #[arg(
+        long,
+        value_name = "SOURCE",
+        default_value = "screen",
+        env = "RENDERD_HOST_SOURCE"
+    )]
+    pub source: CaptureSource,
+
     /// Stop when standard input closes.
     ///
     /// The desktop app starts the daemon with a pipe on standard input and
@@ -64,6 +77,17 @@ pub enum DisplayMode {
     Extend,
     /// Stream an existing display.
     Mirror,
+}
+
+/// What the host captures for the viewer.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaptureSource {
+    /// The desktop.
+    #[default]
+    Screen,
+    /// A generated moving test pattern, for machines without a display.
+    #[cfg(target_os = "linux")]
+    TestPattern,
 }
 
 /// How log lines are rendered.
