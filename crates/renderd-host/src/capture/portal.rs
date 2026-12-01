@@ -5,6 +5,7 @@
 //! `PipeWire` remote and the node carrying the picture.
 
 use ashpd::desktop::screencast::{CursorMode, SourceType};
+use ashpd::desktop::ResponseError;
 
 use super::token::TokenKind;
 
@@ -49,6 +50,14 @@ pub const fn persists(version: u32) -> bool {
     version >= 4
 }
 
+/// Whether a request that failed with a saved token is worth asking again
+/// without it. A token the portal no longer accepts can fail a request,
+/// but the user turning the dialog down is an answer, not a stale token.
+#[must_use]
+pub const fn retry_without_token(error: &ashpd::Error) -> bool {
+    !matches!(error, ashpd::Error::Response(ResponseError::Cancelled))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +97,14 @@ mod tests {
         assert!(!persists(3));
         assert!(persists(4));
         assert!(persists(5));
+    }
+
+    #[test]
+    fn test_only_a_refused_dialog_is_not_retried() {
+        let cancelled = ashpd::Error::Response(ResponseError::Cancelled);
+        assert!(!retry_without_token(&cancelled));
+        let other = ashpd::Error::Response(ResponseError::Other);
+        assert!(retry_without_token(&other));
+        assert!(retry_without_token(&ashpd::Error::NoResponse));
     }
 }
