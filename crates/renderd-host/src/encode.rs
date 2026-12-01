@@ -477,6 +477,15 @@ impl EncodePipeline {
 
     /// Creates a hardware session for `params` and swaps it in. Dropping the
     /// old session waits for its in-flight frames to come out first.
+    // Off macOS there is no hardware session to start yet.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(
+            clippy::unused_self,
+            clippy::missing_const_for_fn,
+            clippy::unnecessary_wraps
+        )
+    )]
     fn start_session(&self, params: &EncoderParams, bitrate_kbps: u32) -> Result<(), HostError> {
         #[cfg(target_os = "macos")]
         {
