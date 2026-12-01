@@ -1,8 +1,12 @@
 //! Turning the pixels of a `PipeWire` video buffer into a frame.
 //!
-//! A compositor may draw into a buffer larger than the screen and mark the
-//! visible part with a crop region; only that part becomes the frame.
+//! The compositor shares its buffers with the host, so each picture is copied
+//! out before the buffer goes back. The copy keeps only what is meant to be
+//! seen: a compositor may draw into a buffer larger than the screen and mark
+//! the visible part with a crop region, and its rows may carry padding past
+//! the last pixel. Rows come out packed, with nothing between them.
 
+use bytes::BytesMut;
 use pipewire::spa::param::video::VideoFormat;
 
 use crate::frame::RawFormat;
@@ -90,9 +94,77 @@ pub fn row_stride(chunk_stride: i32, width: u32, bytes_per_pixel: u32) -> Option
     }
 }
 
+/// Where the picture sits in a buffer's memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    /// Bytes before the first row.
+    pub offset: usize,
+    /// Bytes from one row to the next.
+    pub stride: usize,
+    /// Bytes per pixel.
+    pub bytes_per_pixel: usize,
+}
+
+/// Copies `rect` of the picture in `src` into `out`, with rows packed.
+///
+/// # Errors
+///
+/// Returns a description of the problem when a row is wider than the stride
+/// or the buffer ends before the last row does; nothing is copied then.
+pub fn copy_rect(src: &[u8], layout: Layout, rect: Rect, out: &mut BytesMut) -> Result<(), String> {
+    let row_bytes = rect.width as usize * layout.bytes_per_pixel;
+    let left = rect.x as usize * layout.bytes_per_pixel;
+    if left + row_bytes > layout.stride {
+        return Err(format!(
+            "a row of {} bytes from byte {left} does not fit the stride of {}",
+            row_bytes, layout.stride
+        ));
+    }
+    let first = layout.offset + rect.y as usize * layout.stride + left;
+    let rows = rect.height as usize;
+    let end = first + rows.saturating_sub(1) * layout.stride + row_bytes;
+    if end > src.len() {
+        return Err(format!(
+            "buffer holds {} bytes, the picture needs {end}",
+            src.len()
+        ));
+    }
+    out.clear();
+    out.reserve(row_bytes * rows);
+    if row_bytes == layout.stride {
+        // Packed already: one copy.
+        out.extend_from_slice(&src[first..end]);
+    } else {
+        for row in src[first..].chunks(layout.stride).take(rows) {
+            out.extend_from_slice(&row[..row_bytes]);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `width` × `height` picture of one byte per pixel whose value is
+    /// `x + 16 * y`, in rows of `stride` with `offset` bytes in front.
+    fn picture(width: usize, height: usize, stride: usize, offset: usize) -> Vec<u8> {
+        let mut bytes = vec![0xee; offset + stride * height];
+        for y in 0..height {
+            for x in 0..width {
+                bytes[offset + y * stride + x] = u8::try_from(x + 16 * y).unwrap();
+            }
+        }
+        bytes
+    }
+
+    fn layout(offset: usize, stride: usize) -> Layout {
+        Layout {
+            offset,
+            stride,
+            bytes_per_pixel: 1,
+        }
+    }
 
     fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
         Rect {
@@ -153,5 +225,52 @@ mod tests {
         assert_eq!(row_stride(8192, 1920, 4), Some(8192));
         assert_eq!(row_stride(0, 1920, 4), Some(7680));
         assert_eq!(row_stride(-7680, 1920, 4), None);
+    }
+
+    #[test]
+    fn test_packed_picture_is_copied_whole() {
+        let src = picture(4, 3, 4, 0);
+        let mut out = BytesMut::new();
+        copy_rect(&src, layout(0, 4), rect(0, 0, 4, 3), &mut out).unwrap();
+        assert_eq!(&out[..], &src[..]);
+    }
+
+    #[test]
+    fn test_row_padding_is_dropped() {
+        let src = picture(4, 3, 8, 0);
+        let mut out = BytesMut::new();
+        copy_rect(&src, layout(0, 8), rect(0, 0, 4, 3), &mut out).unwrap();
+        assert_eq!(&out[..], &[0, 1, 2, 3, 16, 17, 18, 19, 32, 33, 34, 35]);
+    }
+
+    #[test]
+    fn test_crop_and_offset_pick_the_right_pixels() {
+        let src = picture(6, 4, 8, 5);
+        let mut out = BytesMut::from(&b"stale"[..]);
+        copy_rect(&src, layout(5, 8), rect(2, 1, 3, 2), &mut out).unwrap();
+        assert_eq!(&out[..], &[18, 19, 20, 34, 35, 36]);
+    }
+
+    #[test]
+    fn test_four_byte_pixels_copy_whole_pixels() {
+        // Two pixels a row, four bytes each, rows padded to 12 bytes.
+        let src: Vec<u8> = (0..24).collect();
+        let layout = Layout {
+            offset: 0,
+            stride: 12,
+            bytes_per_pixel: 4,
+        };
+        let mut out = BytesMut::new();
+        copy_rect(&src, layout, rect(1, 0, 1, 2), &mut out).unwrap();
+        assert_eq!(&out[..], &[4, 5, 6, 7, 16, 17, 18, 19]);
+    }
+
+    #[test]
+    fn test_short_buffer_or_narrow_stride_is_refused() {
+        let src = picture(4, 3, 4, 0);
+        let mut out = BytesMut::new();
+        assert!(copy_rect(&src[..11], layout(0, 4), rect(0, 0, 4, 3), &mut out).is_err());
+        assert!(copy_rect(&src, layout(1, 4), rect(0, 0, 4, 3), &mut out).is_err());
+        assert!(copy_rect(&src, layout(0, 4), rect(1, 0, 4, 3), &mut out).is_err());
     }
 }
