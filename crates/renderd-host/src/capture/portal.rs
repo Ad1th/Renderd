@@ -285,38 +285,52 @@ async fn serve(
     } else {
         None
     };
-    let token = tokens.as_ref().and_then(|tokens| tokens.load(plan.kind));
-    let session = match screencast
-        .create_session(CreateSessionOptions::default())
-        .await
-    {
-        Ok(session) => session,
-        Err(e) => {
-            let _ = granted.send(Err(format!("could not start a session: {e}")));
-            return;
-        }
-    };
-    let outcome = tokio::select! {
-        outcome = request(&screencast, &session, &plan, token.as_deref()) => outcome,
-        // Given up on: closing the session takes the dialog down too.
-        _ = &mut closed => {
-            end(&session).await;
-            return;
-        }
-    };
-    match outcome {
-        Ok((grant, fresh)) => {
-            if let Some(tokens) = &tokens {
-                keep(tokens, plan.kind, fresh.as_deref());
+    let mut token = tokens.as_ref().and_then(|tokens| tokens.load(plan.kind));
+    // A session takes one request, so asking again needs a new session.
+    loop {
+        let session = match screencast
+            .create_session(CreateSessionOptions::default())
+            .await
+        {
+            Ok(session) => session,
+            Err(e) => {
+                let _ = granted.send(Err(format!("could not start a session: {e}")));
+                return;
             }
-            let _ = granted.send(Ok(grant));
-            let _ = closed.await;
-        }
-        Err(e) => {
-            let _ = granted.send(Err(e.to_string()));
+        };
+        let outcome = tokio::select! {
+            outcome = request(&screencast, &session, &plan, token.as_deref()) => outcome,
+            // Given up on: closing the session takes the dialog down too.
+            _ = &mut closed => {
+                end(&session).await;
+                return;
+            }
+        };
+        match outcome {
+            Ok((grant, fresh)) => {
+                if let Some(tokens) = &tokens {
+                    keep(tokens, plan.kind, fresh.as_deref());
+                }
+                let _ = granted.send(Ok(grant));
+                let _ = closed.await;
+                end(&session).await;
+                return;
+            }
+            Err(e) if token.is_some() && retry_without_token(&e) => {
+                tracing::warn!("The saved screen sharing permission failed ({e}); asking again");
+                end(&session).await;
+                if let Some(tokens) = &tokens {
+                    tokens.forget(plan.kind);
+                }
+                token = None;
+            }
+            Err(e) => {
+                end(&session).await;
+                let _ = granted.send(Err(e.to_string()));
+                return;
+            }
         }
     }
-    end(&session).await;
 }
 
 /// Keeps the token the portal handed back so the next session skips the
