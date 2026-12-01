@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>High-performance, peer-to-peer macOS host to Windows 10+ display streaming daemon built in Rust.</strong>
+  <strong>High-performance, peer-to-peer display streaming for macOS, Windows 10+ and Linux, built in Rust.</strong>
 </p>
 
 <p align="center">
