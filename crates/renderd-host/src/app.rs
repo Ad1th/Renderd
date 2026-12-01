@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::abr::AbrManager;
 use crate::capture::{CapturePipeline, CaptureTarget};
+use crate::cli::CaptureSource;
 use crate::clock::ClockController;
 use crate::encode::EncodePipeline;
 use crate::error::HostError;
@@ -48,6 +49,8 @@ pub struct HostApp {
     ui: UiManager,
     /// Stop when standard input closes, not only on a signal.
     exit_with_parent: bool,
+    /// What each session captures.
+    capture_source: CaptureSource,
 }
 
 impl HostApp {
@@ -66,6 +69,7 @@ impl HostApp {
             network: NetworkManager::new(),
             ui: UiManager::new(),
             exit_with_parent: false,
+            capture_source: CaptureSource::Screen,
         }
     }
 
@@ -75,6 +79,12 @@ impl HostApp {
     /// daemon's life to theirs.
     pub const fn set_exit_with_parent(&mut self, enabled: bool) {
         self.exit_with_parent = enabled;
+    }
+
+    /// Sets what each session captures: the screen, or a generated test
+    /// pattern where that exists.
+    pub const fn set_capture_source(&mut self, source: CaptureSource) {
+        self.capture_source = source;
     }
 
     /// Runs the host application run loop.
@@ -255,6 +265,7 @@ impl HostApp {
         let encode = self.encode.clone();
         let clock = self.clock.clone();
         let abr = self.abr.clone();
+        let capture_source = self.capture_source;
 
         let quic_server = Arc::new(quic_server);
         let quic_server_task = Arc::clone(&quic_server);
@@ -313,6 +324,7 @@ impl HostApp {
                                 .map_or((cfg.width, cfg.height), |d| (d.width, d.height));
                             let (target, _virtual_display) = Self::select_capture_target(
                                 &host_cfg,
+                                capture_source,
                                 display_width,
                                 display_height,
                                 target_fps,
@@ -625,10 +637,12 @@ impl HostApp {
     /// In extend mode this creates a virtual display and returns its handle, which the
     /// caller must keep alive for the session. Falls back to mirroring the main
     /// display if the virtual display cannot be created, so a viewer always gets
-    /// *something* rather than a black window.
+    /// *something* rather than a black window. The screen is the only source
+    /// here.
     #[cfg(target_os = "macos")]
     fn select_capture_target(
         host_cfg: &renderd_config::HostConfig,
+        _source: CaptureSource,
         width: u32,
         height: u32,
         fps: u32,
@@ -655,9 +669,26 @@ impl HostApp {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn select_capture_target(
+    /// Chooses what to capture: the test pattern when `source` asks for it,
+    /// otherwise the display to mirror.
+    #[cfg(target_os = "linux")]
+    const fn select_capture_target(
         host_cfg: &renderd_config::HostConfig,
+        source: CaptureSource,
+        _width: u32,
+        _height: u32,
+        _fps: u32,
+    ) -> (CaptureTarget, Option<()>) {
+        match source {
+            CaptureSource::TestPattern => (CaptureTarget::TestPattern, None),
+            CaptureSource::Screen => (Self::mirror_target(host_cfg), None),
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    const fn select_capture_target(
+        host_cfg: &renderd_config::HostConfig,
+        _source: CaptureSource,
         _width: u32,
         _height: u32,
         _fps: u32,
