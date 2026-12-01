@@ -90,7 +90,7 @@ impl FramePacer {
             // A frame within the slack of its slot keeps the cadence; one
             // that is late moves it, less the slack, so that a frame a little
             // late does not leave every later one a little late too.
-            Some(next) => (next + interval).max(now + interval - slack),
+            Some(next) => (next + interval).max(now + interval.saturating_sub(slack)),
             None => now + interval,
         };
         self.next = Some(next);
@@ -131,7 +131,7 @@ mod tests {
         let out = passed(&arrivals, FrameInterval::for_fps(30));
         assert_eq!(out.len(), 30);
         for pair in out.windows(2) {
-            assert_eq!(pair[1] - pair[0], period * 2);
+            assert_eq!(pair[1].checked_sub(pair[0]), Some(period * 2));
         }
     }
 
