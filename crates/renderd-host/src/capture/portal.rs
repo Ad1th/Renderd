@@ -42,6 +42,13 @@ pub const fn cursor_mode(available: CursorMode) -> Option<CursorMode> {
     }
 }
 
+/// Whether a portal of this interface `version` can keep the user's choice
+/// between runs: restore tokens and persist modes came with version 4.
+#[must_use]
+pub const fn persists(version: u32) -> bool {
+    version >= 4
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,5 +80,13 @@ mod tests {
         assert_eq!(cursor_mode(all), Some(CursorMode::EMBEDDED));
         assert_eq!(cursor_mode(CursorMode::HIDDEN | CursorMode::METADATA), None);
         assert_eq!(cursor_mode(CursorMode::empty()), None);
+    }
+
+    #[test]
+    fn test_choice_persists_from_version_four() {
+        assert!(!persists(1));
+        assert!(!persists(3));
+        assert!(persists(4));
+        assert!(persists(5));
     }
 }
