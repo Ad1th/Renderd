@@ -78,6 +78,18 @@ pub fn visible_rect(width: u32, height: u32, crop: Option<(i32, i32, u32, u32)>)
     }
 }
 
+/// Bytes from one row to the next: the buffer's own stride when it gives
+/// one, or packed rows when it leaves it at zero. A negative stride (rows
+/// stored bottom up) is not something a screencast produces, and gives
+/// `None`.
+#[must_use]
+pub fn row_stride(chunk_stride: i32, width: u32, bytes_per_pixel: u32) -> Option<usize> {
+    match chunk_stride {
+        0 => usize::try_from(width.checked_mul(bytes_per_pixel)?).ok(),
+        stride => usize::try_from(stride).ok(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,5 +145,13 @@ mod tests {
         let whole = rect(0, 0, 640, 480);
         assert_eq!(visible_rect(640, 480, Some((0, 0, 0, 480))), whole);
         assert_eq!(visible_rect(640, 480, Some((700, 0, 10, 10))), whole);
+    }
+
+    #[test]
+    fn test_stride_comes_from_the_buffer_or_the_width() {
+        assert_eq!(row_stride(7680, 1920, 4), Some(7680));
+        assert_eq!(row_stride(8192, 1920, 4), Some(8192));
+        assert_eq!(row_stride(0, 1920, 4), Some(7680));
+        assert_eq!(row_stride(-7680, 1920, 4), None);
     }
 }
