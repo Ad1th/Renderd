@@ -125,7 +125,9 @@ renderd/
 │   ├── proto-gen/              # Code generator tool compiling renderd.proto → Rust
 │   ├── latency-bench/          # Frame capture & network round-trip benchmark CLI
 │   ├── bundle-host/            # Assembles and signs the macOS .app bundle
-│   └── bundle-desktop/         # Assembles Renderd.app with the host and viewer inside
+│   ├── bundle-desktop/         # Assembles Renderd.app with the host and viewer inside
+│   ├── package-linux/          # Builds the Linux tarball, .deb and .rpm
+│   └── install-tests/          # Tests for install.sh against a fake release
 ├── crates/
 │   ├── renderd-proto/          # Protobuf types, newtypes, and envelope validation
 │   ├── renderd-config/         # Layered config loader, schemas, and validators
