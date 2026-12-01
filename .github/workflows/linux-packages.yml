@@ -1,0 +1,114 @@
+name: Linux packages
+
+# Builds the Linux binaries and packs them into a tarball, a .deb and an .rpm
+# for x86_64 and aarch64, then installs the .deb and runs it as a smoke test.
+# Called by ci.yml (pull requests) and release.yml (tags), so a release is
+# built exactly the way a pull request was checked.
+#
+# The runners are Ubuntu 22.04 on purpose: a binary built against glibc 2.35
+# runs on every distribution that is newer than that.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to put in the file names, like 1.2.0 or 0.0.0-pr.12"
+        required: true
+        type: string
+
+jobs:
+  package:
+    name: Package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    env:
+      FFMPEG_DIR: ${{ github.workspace }}/ffmpeg-static
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            nasm pkg-config clang libclang-dev rpm \
+            libva-dev libdrm-dev libpipewire-0.3-dev libdbus-1-dev \
+            libxkbcommon-dev libwayland-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Restore the static FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.FFMPEG_DIR }}
+          key: ffmpeg-linux-${{ matrix.arch }}-${{ hashFiles('tools/ffmpeg-linux/build.sh') }}
+
+      - name: Build static FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash tools/ffmpeg-linux/build.sh "$FFMPEG_DIR"
+
+      - name: Build the viewer
+        run: cargo build --release -p renderd-viewer --features static-ffmpeg
+
+      - name: Build the host
+        run: cargo build --release -p renderd-host --features static-ffmpeg
+
+      - name: Build the desktop app
+        run: cargo build --release -p renderd-desktop
+
+      - name: Package
+        run: tools/package-linux/package.sh "${{ inputs.version }}" "${{ matrix.arch }}" --out-dir dist
+
+      - name: Install the .deb
+        # dpkg alone cannot fetch what is missing, so apt finishes the job if
+        # the dependencies in the package do not resolve on their own.
+        run: |
+          sudo dpkg -i dist/*.deb || sudo apt-get install -f -y
+
+      - name: Run the installed binaries
+        run: |
+          renderd-viewer --version
+          renderd-host --version
+          test -x /usr/bin/renderd
+          test -f /usr/share/applications/dev.renderd.Renderd.desktop
+
+      - name: Check the libraries the binaries load
+        # FFmpeg must be inside the host and viewer. If libavcodec shows up
+        # here, the static build was not picked up and the package would need
+        # a system FFmpeg that its dependency list does not mention. The
+        # desktop app has no video code, so it is only checked for gaps.
+        run: |
+          status=0
+          for binary in renderd-viewer renderd-host renderd; do
+            path="$(command -v "$binary")"
+            echo "::group::ldd $binary"
+            ldd "$path"
+            echo "::endgroup::"
+            if [ "$binary" != renderd ] \
+              && ldd "$path" | grep -E 'libav(codec|format|util|filter|device)|libsw(scale|resample)'; then
+              echo "::error::$binary links FFmpeg dynamically"
+              status=1
+            fi
+            if ldd "$path" | grep 'not found'; then
+              echo "::error::$binary has libraries that were not found"
+              status=1
+            fi
+          done
+          exit "$status"
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
