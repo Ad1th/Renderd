@@ -296,6 +296,7 @@ async function copy(text, button) {
 function applyLabels(platform) {
   const text = labels(platform);
   $("host-label").textContent = text.hostAddress;
+  $("extend-option").title = text.extendHint;
   $("mirror-option").title = text.mirrorHint;
   $("codec-auto").title = text.codecHint;
 }

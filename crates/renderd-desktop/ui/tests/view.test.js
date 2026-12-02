@@ -141,10 +141,14 @@ test("platform-only controls show where they apply", () => {
   assert.equal(availableOn("macos", "macos"), true);
   assert.equal(availableOn("macos", "linux"), false);
   assert.equal(availableOn("macos linux", "linux"), true);
+  assert.equal(availableOn("macos linux", "windows"), false);
 });
 
 test("the page text follows the platform", () => {
   assert.equal(labels("macos").hostAddress, "Address of the Mac");
   assert.equal(labels("linux").hostAddress, "Address of the other computer");
   assert.match(labels("linux").codecHint, /this computer/);
+  assert.match(labels("linux").extendHint, /virtual screen.*GNOME and KDE Plasma/);
+  assert.match(labels("linux").extendHint, /mirrors a screen/);
+  assert.equal(labels("macos").extendHint, "The PC becomes an extra display");
 });

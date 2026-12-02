@@ -37,7 +37,10 @@ export function labels(platform) {
   const linux = platform === "linux";
   return {
     hostAddress: linux ? "Address of the other computer" : "Address of the Mac",
-    mirrorHint: linux ? "The other computer shows the same picture as this one" : "The PC shows the same picture as the Mac",
+    extendHint: linux
+      ? "The other computer gets its own virtual screen, if your desktop offers one (recent GNOME and KDE Plasma do). Otherwise it mirrors a screen."
+      : "The PC becomes an extra display",
+    mirrorHint: linux ? "The other computer shows the same picture as one of this computer's screens" : "The PC shows the same picture as the Mac",
     codecHint: `Pick what this ${names(platform).here} decodes best`,
   };
 }
