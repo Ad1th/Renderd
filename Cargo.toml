@@ -42,6 +42,7 @@ renderd-keychain  = { path = "crates/renderd-keychain" }
 renderd-discovery = { path = "crates/renderd-discovery" }
 renderd-abr       = { path = "crates/renderd-abr" }
 renderd-clock     = { path = "crates/renderd-clock" }
+renderd-ffmpeg    = { path = "crates/renderd-ffmpeg" }
 
 # External dependencies
 tokio              = { version = "1", features = ["full"] }

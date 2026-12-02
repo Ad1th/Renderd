@@ -41,6 +41,7 @@ renderd-vt-sys = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 wgpu     = { workspace = true }
 pollster = { workspace = true }
+renderd-ffmpeg = { workspace = true }
 
 [lints.rust]
 unsafe_code = "warn"

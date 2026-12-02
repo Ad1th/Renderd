@@ -4984,6 +4984,7 @@ dependencies = [
  "renderd-config",
  "renderd-crypto",
  "renderd-discovery",
+ "renderd-ffmpeg",
  "renderd-frame",
  "renderd-keychain",
  "renderd-net",
