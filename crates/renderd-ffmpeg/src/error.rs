@@ -72,6 +72,15 @@ fn describe(code: i32) -> String {
         .into_owned()
 }
 
+/// Turns a negative return value from `call` into an [`Error`].
+pub fn check(call: &'static str, ret: i32) -> Result<i32, Error> {
+    if ret < 0 {
+        Err(Error::ffmpeg(call, ret))
+    } else {
+        Ok(ret)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

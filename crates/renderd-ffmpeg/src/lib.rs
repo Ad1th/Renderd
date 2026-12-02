@@ -22,6 +22,8 @@ mod codec;
 #[cfg(target_os = "linux")]
 mod error;
 #[cfg(target_os = "linux")]
+mod hw;
+#[cfg(target_os = "linux")]
 mod log;
 #[cfg(target_os = "linux")]
 pub mod nv12;
@@ -30,5 +32,7 @@ pub mod nv12;
 pub use codec::Codec;
 #[cfg(target_os = "linux")]
 pub use error::Error;
+#[cfg(target_os = "linux")]
+pub use hw::{VaapiDevice, VAAPI_DEVICE_ENV};
 #[cfg(target_os = "linux")]
 pub use log::route_logs_to_tracing;
