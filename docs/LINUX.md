@@ -89,7 +89,14 @@ When the host starts, your desktop shows its own screen sharing dialog and asks 
 
 Depending on the desktop, the dialog may offer to remember your choice. When you accept, the portal gives Renderd a restore token. Renderd keeps it in `$XDG_STATE_HOME/renderd/` (usually `~/.local/state/renderd/`), in `portal-restore-token` for a monitor and `portal-restore-token-virtual` for a virtual screen, so the next start can reuse the same choice without asking again. If the saved choice no longer works (for example the monitor was unplugged) the dialog simply appears again. To forget a remembered choice, revoke it in your desktop's settings (on GNOME, Settings, Privacy, Screen Sharing; on KDE, System Settings, Permissions), or delete the token file. The prompt appears again after that.
 
-Sharing is mirror only on Linux: the viewer shows the screen you picked. There is no extend mode, because that needs a virtual display from the operating system.
+### Extend and mirror
+
+The host has the same two modes as on macOS, set with `--mode extend` or `--mode mirror` (or the Extend and Mirror switch in the desktop app).
+
+- **Extend** (the default) asks the portal for a virtual monitor sized to the viewer's screen, so the viewer works as an extra display. This needs a portal that offers virtual monitors, which recent GNOME and KDE Plasma do. When the portal has none, the host logs a warning and mirrors a monitor instead.
+- **Mirror** asks the portal for a monitor, and the portal's dialog lets you pick which one. `--display-id` does not apply on Linux because of this; it is a macOS option.
+
+An extend session on a desktop that offers a virtual monitor shows it as an extra screen in your display settings while it runs, where you can place it next to your real ones.
 
 ## Network and firewall
 
