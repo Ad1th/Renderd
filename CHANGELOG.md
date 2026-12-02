@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Linux releases.** Each release now carries `renderd-<version>-linux-<arch>.tar.gz`, a
+  `.deb` and an `.rpm` for x86_64 and aarch64, built on Ubuntu 22.04 so they run on glibc
+  2.35 or newer. The host and viewer link FFmpeg statically, so no FFmpeg package is needed.
+  The checksums join `SHA256SUMS.txt`. (`tools/package-linux`)
 - **Desktop app.** `renderd-desktop` is a small window for macOS and Windows that starts the
   host or viewer for you, so nobody has to open a terminal. It shows the address to type on
   the other machine, the frame rate, bitrate and ping while streaming, and explains common
