@@ -19,14 +19,16 @@ pub use videotoolbox_decode::VideoToolboxDecoder;
 /// H.264 decoder ships with every Windows 10 and later install, whereas HEVC decoding
 /// needs the HEVC Video Extensions from the Store and is absent on a stock machine.
 /// Offering HEVC first there produces a stream that connects and then shows nothing.
+/// On Linux H.264 leads too: without VA-API the stream is decoded in software, where
+/// HEVC costs several times the CPU of H.264 for the same picture.
 /// [`codecs_for`] puts HEVC first where it is known to decode on the GPU.
 #[must_use]
 pub fn preferred_codecs() -> Vec<String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
         vec!["h264".to_string(), "hevc".to_string()]
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         vec!["hevc".to_string(), "h264".to_string()]
     }
@@ -60,6 +62,12 @@ mod tests {
             assert_eq!(
                 codecs[0], "h264",
                 "Windows must lead with the codec that always has a decoder present"
+            );
+        }
+        if cfg!(target_os = "linux") {
+            assert_eq!(
+                codecs[0], "h264",
+                "Linux must lead with the codec that is cheapest to decode in software"
             );
         }
     }
