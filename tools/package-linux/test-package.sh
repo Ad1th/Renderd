@@ -72,6 +72,7 @@ for arch in x86_64 aarch64; do
   info="$(dpkg-deb --info "${deb}")"
   contains "${arch}: deb architecture" "${info}" "^ Architecture: ${deb_arch}\$"
   contains "${arch}: deb depends" "${info}" "Depends: libc6 (>= 2.35), libva2"
+  contains "${arch}: deb depends on the X11 keyboard library" "${info}" "libxkbcommon-x11-0"
   contains "${arch}: deb recommends" "${info}" "Recommends: xdg-desktop-portal"
   contents="$(dpkg-deb --contents "${deb}")"
   contains "${arch}: deb has the host" "${contents}" "/usr/bin/renderd-host"
@@ -79,7 +80,7 @@ for arch in x86_64 aarch64; do
 
   check "${arch}: rpm metadata reads" rpm -qpi "${rpm}"
   requires="$(rpm -qpR "${rpm}")"
-  for need in libva webkit2gtk4.1 gtk3 pipewire-libs; do
+  for need in libva webkit2gtk4.1 gtk3 pipewire-libs libxkbcommon-x11; do
     if grep -qx "${need}" <<< "${requires}"; then
       pass "${arch}: rpm requires ${need}"
     else

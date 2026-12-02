@@ -11,6 +11,7 @@ AutoReqProv:    no
 Requires:       libva
 Requires:       libdrm
 Requires:       pipewire-libs
+Requires:       libxkbcommon-x11
 Requires:       webkit2gtk4.1
 Requires:       gtk3
 Recommends:     xdg-desktop-portal
