@@ -21,6 +21,8 @@ pub mod annexb;
 mod codec;
 #[cfg(target_os = "linux")]
 mod error;
+#[cfg(target_os = "linux")]
+pub mod nv12;
 
 #[cfg(target_os = "linux")]
 pub use codec::Codec;
