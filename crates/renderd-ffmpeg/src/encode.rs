@@ -7,6 +7,7 @@ use std::ptr;
 use ff::AVPixelFormat;
 use ffmpeg_sys_next as ff;
 
+use crate::annexb;
 use crate::error::check;
 use crate::raw::{CodecContext, Frame, Packet};
 use crate::scale::{alloc_frame, Scaler};
@@ -59,6 +60,8 @@ pub struct Encoder {
     next_pts: i64,
     /// Encoder timestamp and caller timestamp of each frame in flight.
     in_flight: VecDeque<(i64, i64)>,
+    /// The parameter-set NAL units of the last keyframe that had them.
+    parameter_sets: Vec<Vec<u8>>,
 }
 
 impl std::fmt::Debug for Encoder {
@@ -163,6 +166,7 @@ impl Encoder {
             scaler: Scaler::new(),
             next_pts: 0,
             in_flight: VecDeque::new(),
+            parameter_sets: Vec::new(),
         })
     }
 
@@ -250,12 +254,13 @@ impl Encoder {
                 let p = &*self.packet.as_ptr();
                 (p.pts, p.flags)
             };
-            let packet = EncodedPacket {
+            let mut packet = EncodedPacket {
                 data: self.packet.data().to_vec(),
                 keyframe: flags & ff::AV_PKT_FLAG_KEY != 0,
                 pts: self.caller_pts(encoder_pts),
             };
             self.packet.unref();
+            ensure_parameter_sets(&mut packet, self.config.codec, &mut self.parameter_sets);
             out.push(packet);
         }
     }
@@ -270,6 +275,31 @@ impl Encoder {
             }
         }
         encoder_pts
+    }
+}
+
+/// Makes sure a keyframe carries the parameter sets a decoder needs to start
+/// from it, adding the last ones seen if the encoder left them out.
+///
+/// The viewer joins and recovers at keyframes, and rebuilds its decoder
+/// when the parameter sets change, so every keyframe must have them. The
+/// encoders used here repeat them on every IDR when asked to; this catches
+/// one that does not.
+fn ensure_parameter_sets(packet: &mut EncodedPacket, codec: Codec, last: &mut Vec<Vec<u8>>) {
+    if !packet.keyframe {
+        return;
+    }
+    let sets: Vec<Vec<u8>> = annexb::nal_units(&packet.data)
+        .into_iter()
+        .filter(|nal| annexb::is_parameter_set(nal, codec))
+        .map(<[u8]>::to_vec)
+        .collect();
+    if !sets.is_empty() {
+        *last = sets;
+    } else if last.is_empty() {
+        tracing::warn!(%codec, "Keyframe without parameter sets, and none seen before");
+    } else {
+        packet.data = annexb::with_parameter_sets(&packet.data, last, codec);
     }
 }
 
@@ -415,10 +445,39 @@ mod tests {
             .iter()
             .any(is_idr));
 
+        assert!(annexb::has_parameter_sets(&packets[3].data, Codec::H264));
+
         let mut decoder = Decoder::new(Codec::H264).unwrap();
         for packet in &packets[3..] {
             assert_eq!(decoder.decode(&packet.data, 0).unwrap().len(), 1);
         }
+    }
+
+    #[test]
+    fn keyframes_missing_parameter_sets_get_the_last_ones() {
+        let packet = |data: &[u8], keyframe| EncodedPacket {
+            data: data.to_vec(),
+            keyframe,
+            pts: 0,
+        };
+        let mut last = Vec::new();
+        let mut first = packet(
+            &[0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3],
+            true,
+        );
+        ensure_parameter_sets(&mut first, Codec::H264, &mut last);
+        assert_eq!(last, [vec![0x67, 1], vec![0x68, 2]]);
+
+        let mut bare = packet(&[0, 0, 1, 0x65, 4], true);
+        ensure_parameter_sets(&mut bare, Codec::H264, &mut last);
+        assert_eq!(
+            bare.data,
+            [0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 4]
+        );
+
+        let mut predicted = packet(&[0, 0, 1, 0x41, 5], false);
+        ensure_parameter_sets(&mut predicted, Codec::H264, &mut last);
+        assert_eq!(predicted.data, [0, 0, 1, 0x41, 5]);
     }
 
     #[test]

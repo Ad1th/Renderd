@@ -44,13 +44,36 @@ const fn nal_type(nal: &[u8], codec: Codec) -> u8 {
 }
 
 /// Whether `nal` is a VPS, SPS or PPS.
-const fn is_parameter_set(nal: &[u8], codec: Codec) -> bool {
+pub(crate) const fn is_parameter_set(nal: &[u8], codec: Codec) -> bool {
     match codec {
         // SPS (7) and PPS (8).
         Codec::H264 => matches!(nal_type(nal, codec), 7 | 8),
         // VPS (32), SPS (33) and PPS (34).
         Codec::Hevc => matches!(nal_type(nal, codec), 32..=34),
     }
+}
+
+/// Whether `nal` is an access unit delimiter, which must come first.
+const fn is_delimiter(nal: &[u8], codec: Codec) -> bool {
+    match codec {
+        Codec::H264 => nal_type(nal, codec) == 9,
+        Codec::Hevc => nal_type(nal, codec) == 35,
+    }
+}
+
+/// `packet` with the NAL units in `sets` added in front of its first unit
+/// after any access unit delimiter, every unit with a four-byte start code.
+pub(crate) fn with_parameter_sets(packet: &[u8], sets: &[Vec<u8>], codec: Codec) -> Vec<u8> {
+    let units = nal_units(packet);
+    let lead = usize::from(units.first().is_some_and(|nal| is_delimiter(nal, codec)));
+    let added: Vec<&[u8]> = sets.iter().map(Vec::as_slice).collect();
+    let mut out =
+        Vec::with_capacity(packet.len() + sets.iter().map(|s| s.len() + 4).sum::<usize>());
+    for nal in units[..lead].iter().chain(&added).chain(&units[lead..]) {
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(nal);
+    }
+    out
 }
 
 /// The parameter-set NAL units in `packet`, concatenated without start
@@ -114,6 +137,18 @@ mod tests {
         );
         assert!(has_parameter_sets(&HEVC_IDR, Codec::Hevc));
         assert!(has_parameter_sets(&H264_IDR, Codec::H264));
+    }
+
+    #[test]
+    fn parameter_sets_go_after_the_delimiter_and_before_the_slice() {
+        let sets = [vec![0x67, 0x11], vec![0x68, 0x22]];
+        let idr = [0, 0, 1, 0x65, 0x33];
+        assert_eq!(with_parameter_sets(&idr, &sets, Codec::H264), H264_IDR);
+
+        let delimited = [0, 0, 0, 1, 0x09, 0xF0, 0, 0, 0, 1, 0x65, 0x33];
+        let out = with_parameter_sets(&delimited, &sets, Codec::H264);
+        assert_eq!(nal_units(&out)[0], [0x09, 0xF0]);
+        assert_eq!(out[6..], H264_IDR);
     }
 
     #[test]
