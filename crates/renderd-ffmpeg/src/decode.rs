@@ -109,7 +109,25 @@ impl Decoder {
     /// Decodes one access unit and returns every picture that came out.
     ///
     /// `pts` comes back on the picture decoded from this packet.
+    ///
+    /// If VA-API fails mid-stream the decoder switches to software for good
+    /// and returns the error: the new software context has no reference
+    /// pictures, so the caller must get a keyframe to it, exactly as after
+    /// any other decode error.
     pub fn decode(&mut self, packet: &[u8], pts: i64) -> Result<Vec<Picture>, Error> {
+        match self.decode_packet(packet, pts) {
+            Err(e) if self.device.is_some() && is_hardware_failure(&e) => {
+                tracing::warn!(codec = %self.codec, "VA-API decode failed ({e}); switching to software");
+                self.device = None;
+                self.hardware = false;
+                self.ctx = open_context(self.codec, None)?;
+                Err(e)
+            }
+            result => result,
+        }
+    }
+
+    fn decode_packet(&mut self, packet: &[u8], pts: i64) -> Result<Vec<Picture>, Error> {
         let mut pictures = Vec::new();
         if packet.is_empty() {
             return Ok(pictures);
@@ -181,6 +199,19 @@ impl Decoder {
         // SAFETY: the transfer filled `self.transfer` in system memory.
         unsafe { pack(&*self.transfer.as_ptr(), pts, true) }
     }
+}
+
+/// Whether `error`, from a decoder running on VA-API, means the hardware
+/// path broke rather than the stream.
+///
+/// Corrupt input is `AVERROR_INVALIDDATA` whichever path decodes it, and a
+/// software decoder would fail on it too. Anything else from FFmpeg while
+/// the GPU decodes (an I/O error from the driver, a failed surface copy, an
+/// allocation failure in the surface pool) is the hardware path's.
+fn is_hardware_failure(error: &Error) -> bool {
+    error
+        .code()
+        .is_some_and(|code| code != ff::AVERROR_INVALIDDATA)
 }
 
 /// `get_format` callback: VA-API surfaces when the context has a VA-API
@@ -333,4 +364,26 @@ unsafe fn pack(frame: &ff::AVFrame, pts: i64, hardware: bool) -> Result<Picture,
         data,
         hardware,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_non_bitstream_errors_count_as_hardware_failures() {
+        assert!(is_hardware_failure(&Error::ffmpeg(
+            "avcodec_send_packet",
+            ff::AVERROR(ff::EIO)
+        )));
+        assert!(is_hardware_failure(&Error::ffmpeg(
+            "av_hwframe_transfer_data",
+            ff::AVERROR(ff::ENOMEM)
+        )));
+        assert!(!is_hardware_failure(&Error::ffmpeg(
+            "avcodec_send_packet",
+            ff::AVERROR_INVALIDDATA
+        )));
+        assert!(!is_hardware_failure(&Error::InvalidInput("format".into())));
+    }
 }
