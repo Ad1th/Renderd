@@ -37,7 +37,8 @@ Releases are driven by GitHub Actions when a version tag (`v*`) is pushed to the
 2. **Release Notes Extraction:** Automatically extracts the release notes section matching `## [vX.Y.Z]` from `CHANGELOG.md`.
 3. **macOS Host Build:** Builds `renderd-host` for `aarch64-apple-darwin`, packages tarball archive, and generates SHA256 checksum.
 4. **Windows Viewer Build:** Builds `renderd-viewer` for `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`, packages zip archives, and generates SHA256 checksums.
-5. **GitHub Release Publication:** Aggregates `SHA256SUMS.txt`, creates the GitHub Release, attaches all binary archives, and publishes release notes.
+5. **Linux Build:** The `build-linux` job calls `.github/workflows/linux-packages.yml`, which runs on Ubuntu 22.04 (x86_64) and Ubuntu 22.04 ARM (aarch64) so the binaries need only glibc 2.35. For each architecture it builds static FFmpeg, builds `renderd-viewer`, `renderd-host` and the desktop app `renderd`, and runs `tools/package-linux/package.sh` to make `renderd-<version>-linux-<arch>.tar.gz`, `renderd_<version>_<arch>.deb` and `renderd-<version>-1.<arch>.rpm`, each with a `.sha256` file. It then installs the `.deb`, runs `renderd-viewer --version` and `renderd-host --version`, and fails if either binary loads FFmpeg dynamically.
+6. **GitHub Release Publication:** Aggregates `SHA256SUMS.txt`, creates the GitHub Release, attaches all binary archives (`*.tar.gz`, `*.zip`, `*.deb`, `*.rpm`), and publishes release notes.
 
 ---
 
