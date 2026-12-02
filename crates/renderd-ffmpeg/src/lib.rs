@@ -35,7 +35,7 @@ mod raw;
 #[cfg(target_os = "linux")]
 pub use codec::Codec;
 #[cfg(target_os = "linux")]
-pub use decode::{Decoder, Picture};
+pub use decode::{hevc_decodes_in_hardware, Decoder, Picture};
 #[cfg(target_os = "linux")]
 pub use error::Error;
 #[cfg(target_os = "linux")]

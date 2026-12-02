@@ -2,6 +2,7 @@
 //! when it can.
 
 use std::ptr;
+use std::sync::OnceLock;
 
 use ff::AVPixelFormat;
 use ffmpeg_sys_next as ff;
@@ -204,6 +205,37 @@ impl Decoder {
     }
 }
 
+/// One HEVC Main keyframe, 264x152, used to find out whether the GPU
+/// decodes HEVC. It is the first frame of the HEVC test fixture.
+const HEVC_PROBE: &[u8] = include_bytes!("hevc_probe.h265");
+
+/// Whether this machine decodes HEVC on its GPU through VA-API.
+///
+/// HEVC needs roughly a quarter fewer bits than H.264 for the same desktop
+/// picture, but decoded in software it can swamp a weak CPU, so the viewer
+/// only prefers it when this is true. Answered by actually decoding a
+/// keyframe on the device [`Decoder::with_hardware`] would use, which also
+/// catches a driver that lists the profile but cannot decode it. The answer
+/// is worked out once per process.
+pub fn hevc_decodes_in_hardware() -> bool {
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    *ANSWER.get_or_init(|| decodes_on(VaapiDevice::open(), Codec::Hevc, HEVC_PROBE))
+}
+
+/// Whether `sample`, one keyframe of `codec`, decodes on `device`.
+fn decodes_on(device: Result<VaapiDevice, Error>, codec: Codec, sample: &[u8]) -> bool {
+    let result = device
+        .and_then(|device| Decoder::open(codec, Some(device)))
+        .and_then(|mut decoder| decoder.decode(sample, 0));
+    match result {
+        Ok(pictures) => pictures.iter().any(|p| p.hardware),
+        Err(e) => {
+            tracing::debug!(%codec, "No hardware decode: {e}");
+            false
+        }
+    }
+}
+
 /// Whether the decoder papered over damage in `frame`.
 ///
 /// Such a picture differs from the one the host encoded, and every picture
@@ -381,6 +413,22 @@ unsafe fn pack(frame: &ff::AVFrame, pts: i64, hardware: bool) -> Result<Picture,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hevc_probe_sample_is_one_keyframe() {
+        let mut decoder = Decoder::new(Codec::Hevc).unwrap();
+        let pictures = decoder.decode(HEVC_PROBE, 0).unwrap();
+        assert_eq!(pictures.len(), 1);
+        assert_eq!((pictures[0].width, pictures[0].height), (264, 152));
+    }
+
+    #[test]
+    fn no_device_means_no_hardware_decode() {
+        let missing = VaapiDevice::open_at(Some(std::ffi::OsStr::new("/nonexistent/renderD9")));
+        assert!(!decodes_on(missing, Codec::Hevc, HEVC_PROBE));
+        // Whatever the machine, the cached answer is stable.
+        assert_eq!(hevc_decodes_in_hardware(), hevc_decodes_in_hardware());
+    }
 
     #[test]
     fn damaged_pictures_are_recognised() {
