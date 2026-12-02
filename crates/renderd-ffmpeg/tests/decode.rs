@@ -96,6 +96,30 @@ fn hevc_decodes_with_strides_removed() {
     check_pattern(&decode_all(HEVC, Codec::Hevc), 264, 152);
 }
 
+/// Asking for hardware decode must still decode correctly when there is no
+/// usable VA-API device (as in CI), and report where the pictures came from.
+#[test]
+fn hardware_requested_decodes_the_same_picture() {
+    for (stream, codec, size) in [
+        (H264, Codec::H264, (200, 120)),
+        (HEVC, Codec::Hevc, (264, 152)),
+    ] {
+        let mut decoder = Decoder::with_hardware(codec).unwrap();
+        let mut pictures = Vec::new();
+        for (pts, unit) in (0_i64..).zip(access_units(stream, codec)) {
+            pictures.extend(decoder.decode(unit, pts).unwrap());
+        }
+        check_pattern(&pictures, size.0, size.1);
+        assert!(pictures.iter().all(|p| p.hardware == decoder.is_hardware()));
+    }
+}
+
+#[test]
+fn software_pictures_say_so() {
+    let pictures = decode_all(H264, Codec::H264);
+    assert!(pictures.iter().all(|p| !p.hardware));
+}
+
 #[test]
 fn empty_packets_are_ignored() {
     let mut decoder = Decoder::new(Codec::H264).unwrap();

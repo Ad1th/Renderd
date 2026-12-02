@@ -70,6 +70,17 @@ impl VaapiDevice {
         check("av_hwdevice_ctx_create", ret)?;
         Ok(Self { buf })
     }
+
+    /// A new reference to the device, for a codec context to own.
+    pub(crate) fn new_ref(&self) -> Result<*mut ff::AVBufferRef, Error> {
+        // SAFETY: `self.buf` is a valid reference for as long as `self` lives.
+        let r = unsafe { ff::av_buffer_ref(self.buf) };
+        if r.is_null() {
+            Err(Error::ffmpeg("av_buffer_ref", ff::AVERROR(ff::ENOMEM)))
+        } else {
+            Ok(r)
+        }
+    }
 }
 
 impl Drop for VaapiDevice {

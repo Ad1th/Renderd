@@ -1,4 +1,5 @@
-//! H.264 and HEVC decoding into packed NV12.
+//! H.264 and HEVC decoding into packed NV12, on the GPU through VA-API
+//! when it can.
 
 use std::ptr;
 
@@ -8,7 +9,7 @@ use ffmpeg_sys_next as ff;
 use crate::error::check;
 use crate::nv12::{self, Plane};
 use crate::raw::{CodecContext, Frame, Packet};
-use crate::{Codec, Error};
+use crate::{Codec, Error, VaapiDevice};
 
 /// One decoded picture, in the packed NV12 layout of [`crate::nv12`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct Picture {
     pub pts: i64,
     /// Packed NV12 bytes.
     pub data: Vec<u8>,
+    /// Whether the GPU decoded it.
+    pub hardware: bool,
 }
 
 /// A low-latency H.264 or HEVC decoder.
@@ -32,31 +35,69 @@ pub struct Decoder {
     ctx: CodecContext,
     packet: Packet,
     frame: Frame,
+    /// Receives a GPU picture copied back to system memory.
+    transfer: Frame,
+    /// The VA-API device the context decodes on, if any.
+    device: Option<VaapiDevice>,
+    /// Whether the last picture came off the GPU.
+    hardware: bool,
 }
 
 impl std::fmt::Debug for Decoder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Decoder")
             .field("codec", &self.codec)
+            .field("vaapi", &self.device.is_some())
+            .field("hardware", &self.hardware)
             .finish_non_exhaustive()
     }
 }
 
 // SAFETY: every method that touches FFmpeg state takes `&mut self`, so a
-// shared `&Decoder` only reads `codec`. The viewer's decoder trait needs
+// shared `&Decoder` only reads plain fields. The viewer's decoder trait needs
 // `Sync` for that reason alone.
 unsafe impl Sync for Decoder {}
 
 impl Decoder {
     /// Opens a software decoder for `codec`.
     pub fn new(codec: Codec) -> Result<Self, Error> {
+        Self::open(codec, None)
+    }
+
+    /// Opens a decoder for `codec` that decodes on the GPU through VA-API
+    /// when a VA-API device opens and handles the stream, and in software
+    /// otherwise.
+    pub fn with_hardware(codec: Codec) -> Result<Self, Error> {
+        crate::route_logs_to_tracing();
+        match VaapiDevice::open() {
+            Ok(device) => Self::open(codec, Some(device)),
+            Err(e) => {
+                tracing::info!(%codec, "No VA-API device ({e}); decoding in software");
+                Self::new(codec)
+            }
+        }
+    }
+
+    fn open(codec: Codec, device: Option<VaapiDevice>) -> Result<Self, Error> {
         crate::route_logs_to_tracing();
         Ok(Self {
             codec,
-            ctx: open_context(codec)?,
+            ctx: open_context(codec, device.as_ref())?,
             packet: Packet::alloc()?,
             frame: Frame::alloc()?,
+            transfer: Frame::alloc()?,
+            device,
+            hardware: false,
         })
+    }
+
+    /// Whether the last picture was decoded on the GPU.
+    ///
+    /// A VA-API device does not guarantee it: FFmpeg falls back to software
+    /// by itself when the GPU has no decoder for the stream's profile.
+    #[must_use]
+    pub const fn is_hardware(&self) -> bool {
+        self.hardware
     }
 
     /// The codec this decoder was opened for.
@@ -109,13 +150,75 @@ impl Decoder {
                 return Ok(());
             }
             check("avcodec_receive_frame", ret)?;
-            // SAFETY: avcodec_receive_frame succeeded, so the frame holds a
-            // decoded picture until the unref below.
-            let picture = unsafe { pack(&*self.frame.as_ptr()) };
+            let picture = self.download();
             self.frame.unref();
+            self.transfer.unref();
             out.push(picture?);
         }
     }
+
+    /// Packs the received frame, first copying it back from the GPU if it
+    /// was decoded there.
+    fn download(&mut self) -> Result<Picture, Error> {
+        // SAFETY: avcodec_receive_frame just filled `self.frame`.
+        let frame = unsafe { &*self.frame.as_ptr() };
+        self.hardware = frame.format == AVPixelFormat::AV_PIX_FMT_VAAPI as i32;
+        let pts = if frame.pts == ff::AV_NOPTS_VALUE {
+            frame.best_effort_timestamp
+        } else {
+            frame.pts
+        };
+        if !self.hardware {
+            // SAFETY: a software frame's planes are in system memory.
+            return unsafe { pack(frame, pts, false) };
+        }
+        // SAFETY: both frames are owned here; the destination is empty, so
+        // FFmpeg allocates it in the surface's software format (NV12 for
+        // 8-bit streams) and copies the surface into it.
+        check("av_hwframe_transfer_data", unsafe {
+            ff::av_hwframe_transfer_data(self.transfer.as_ptr(), self.frame.as_ptr(), 0)
+        })?;
+        // SAFETY: the transfer filled `self.transfer` in system memory.
+        unsafe { pack(&*self.transfer.as_ptr(), pts, true) }
+    }
+}
+
+/// `get_format` callback: VA-API surfaces when the context has a VA-API
+/// device and FFmpeg offers them, the stream's software format otherwise.
+///
+/// FFmpeg only offers the VA-API format while it can set the hardware up
+/// for the stream; when that fails it calls back without it, and software
+/// decode takes over from there.
+unsafe extern "C" fn pick_format(
+    ctx: *mut ff::AVCodecContext,
+    formats: *const AVPixelFormat,
+) -> AVPixelFormat {
+    // SAFETY: FFmpeg passes its own live context.
+    let has_device = unsafe { !(*ctx).hw_device_ctx.is_null() };
+    let mut software = AVPixelFormat::AV_PIX_FMT_NONE;
+    for i in 0.. {
+        // SAFETY: `formats` is terminated by AV_PIX_FMT_NONE, which ends the
+        // loop before reading past it.
+        let format = unsafe { *formats.add(i) };
+        if format == AVPixelFormat::AV_PIX_FMT_NONE {
+            break;
+        }
+        if format == AVPixelFormat::AV_PIX_FMT_VAAPI && has_device {
+            return format;
+        }
+        // SAFETY: av_pix_fmt_desc_get accepts any format value.
+        let desc = unsafe { ff::av_pix_fmt_desc_get(format) };
+        // SAFETY: a non-null descriptor is static data.
+        let is_hw =
+            !desc.is_null() && unsafe { (*desc).flags } & (ff::AV_PIX_FMT_FLAG_HWACCEL as u64) != 0;
+        if software == AVPixelFormat::AV_PIX_FMT_NONE && !is_hw {
+            software = format;
+        }
+    }
+    if has_device {
+        tracing::info!("VA-API cannot decode this stream; decoding in software");
+    }
+    software
 }
 
 /// An `AV_CODEC_FLAG_*` bit as the signed `flags` field stores it.
@@ -124,8 +227,9 @@ const fn flag(bit: u32) -> i32 {
     bit as i32
 }
 
-/// Opens a decoder context for `codec`, tuned for latency.
-fn open_context(codec: Codec) -> Result<CodecContext, Error> {
+/// Opens a decoder context for `codec`, tuned for latency, decoding on
+/// `device` when one is given.
+fn open_context(codec: Codec, device: Option<&VaapiDevice>) -> Result<CodecContext, Error> {
     // SAFETY: looking up a decoder descriptor has no preconditions.
     let decoder = unsafe { ff::avcodec_find_decoder(codec.id()) };
     if decoder.is_null() {
@@ -147,6 +251,10 @@ fn open_context(codec: Codec) -> Result<CodecContext, Error> {
         // parallel and so hold each picture back by a frame per thread.
         c.thread_type = ff::FF_THREAD_SLICE;
         c.thread_count = 0;
+        if let Some(device) = device {
+            c.hw_device_ctx = device.new_ref()?;
+            c.get_format = Some(pick_format);
+        }
     }
     let mut opts = ptr::null_mut();
     ctx.open(decoder, &mut opts)?;
@@ -177,7 +285,7 @@ unsafe fn plane<'a>(data: *const u8, stride: i32, rows: usize, row_len: usize) -
 ///
 /// # Safety
 /// `frame` must hold a decoded picture in system memory.
-unsafe fn pack(frame: &ff::AVFrame) -> Result<Picture, Error> {
+unsafe fn pack(frame: &ff::AVFrame, pts: i64, hardware: bool) -> Result<Picture, Error> {
     let width = u32::try_from(frame.width).unwrap_or(0);
     let height = u32::try_from(frame.height).unwrap_or(0);
     let (w, h) = (width as usize, height as usize);
@@ -218,15 +326,11 @@ unsafe fn pack(frame: &ff::AVFrame) -> Result<Picture, Error> {
             "decoded picture has unsupported pixel format {format}"
         )));
     }
-    let pts = if frame.pts == ff::AV_NOPTS_VALUE {
-        frame.best_effort_timestamp
-    } else {
-        frame.pts
-    };
     Ok(Picture {
         width,
         height,
         pts,
         data,
+        hardware,
     })
 }
