@@ -235,6 +235,11 @@ pub struct EncodePipeline {
     resizing: std::sync::Mutex<()>,
     #[cfg(target_os = "macos")]
     session: std::sync::Mutex<Option<renderd_vt_sys::CompressionSession>>,
+    /// The `FFmpeg` encoder. Encoding runs on the submitting thread, and the
+    /// lock is held until the frame's packets are in the ring, so frame ids
+    /// follow submission order however many threads submit.
+    #[cfg(target_os = "linux")]
+    session: std::sync::Mutex<Option<renderd_ffmpeg::Encoder>>,
 }
 
 impl std::fmt::Debug for EncodePipeline {
@@ -274,7 +279,7 @@ impl EncodePipeline {
             params: std::sync::Mutex::new(None),
             base_size: std::sync::Mutex::new(None),
             resizing: std::sync::Mutex::new(()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             session: std::sync::Mutex::new(None),
         }
     }
@@ -477,15 +482,6 @@ impl EncodePipeline {
 
     /// Creates a hardware session for `params` and swaps it in. Dropping the
     /// old session waits for its in-flight frames to come out first.
-    // Off macOS there is no hardware session to start yet.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        allow(
-            clippy::unused_self,
-            clippy::missing_const_for_fn,
-            clippy::unnecessary_wraps
-        )
-    )]
     fn start_session(&self, params: &EncoderParams, bitrate_kbps: u32) -> Result<(), HostError> {
         #[cfg(target_os = "macos")]
         {
@@ -535,11 +531,81 @@ impl EncodePipeline {
             drop(guard);
         }
 
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            let codec = renderd_ffmpeg::Codec::from_name(&params.codec).ok_or_else(|| {
+                HostError::Initialization(format!("Unsupported codec '{}'", params.codec))
+            })?;
+            let encoder = renderd_ffmpeg::Encoder::new(renderd_ffmpeg::EncoderConfig {
+                codec,
+                width: params.width,
+                height: params.height,
+                frame_rate: params.frame_rate,
+                bitrate_kbps,
+            })
+            .map_err(|e| HostError::Initialization(format!("FFmpeg encoder init failed: {e}")))?;
+            tracing::info!(encoder = encoder.name(), %codec, "Linux encoder session started");
+
+            let mut guard = self
+                .session
+                .lock()
+                .map_err(|_| HostError::Initialization("EncodePipeline mutex poisoned".into()))?;
+            // As on macOS: the old encoder's last frames go out before the
+            // new one encodes anything, so their ids come before its first
+            // keyframe's.
+            if let Some(old) = guard.take() {
+                match old.finish() {
+                    Ok(packets) => packets.into_iter().for_each(|p| self.deliver(p)),
+                    Err(e) => tracing::warn!("Draining the old encoder failed: {e}"),
+                }
+            }
+            *guard = Some(encoder);
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = (params, bitrate_kbps);
         }
         Ok(())
+    }
+
+    /// Puts one packet from the `FFmpeg` encoder into the ring, doing what the
+    /// `VideoToolbox` output handler does on macOS: frame ids are handed out
+    /// here, keyframes are recorded with the gate, and a full ring drops the
+    /// frame and asks for a keyframe.
+    #[cfg(target_os = "linux")]
+    fn deliver(&self, packet: renderd_ffmpeg::EncodedPacket) {
+        if packet.data.is_empty() {
+            return;
+        }
+        let size = packet.data.len();
+        // The size first: a reader that sees the new count sees its size.
+        self.last_output_bytes.store(size, Ordering::Relaxed);
+        let frame_id = self.output_frames.fetch_add(1, Ordering::Release) + 1;
+        if frame_id <= 3 || packet.keyframe {
+            tracing::info!(
+                frame_id,
+                is_keyframe = packet.keyframe,
+                pts_ns = packet.pts,
+                data_len = size,
+                "Host Encoder: FFmpeg packet"
+            );
+        }
+        if packet.keyframe {
+            self.keyframes.record_keyframe(size);
+        }
+        let frame = EncodedFrame {
+            frame_id,
+            is_keyframe: packet.keyframe,
+            data: Bytes::from(packet.data),
+            pts_ns: packet.pts,
+        };
+        if self.tx.try_send(frame).is_err() {
+            // The sender is behind; resynchronise with an IDR rather than
+            // ship P-frames that reference the dropped one.
+            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+            self.keyframes.request();
+        }
     }
 
     /// Builds the `VideoToolbox` output callback that feeds encoded frames into
@@ -632,7 +698,7 @@ impl EncodePipeline {
         if let Ok(mut params) = self.params.lock() {
             *params = None;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Ok(mut guard) = self.session.lock() {
             *guard = None;
         }
@@ -958,6 +1024,24 @@ mod tests {
         assert!(!pipeline.restore_size().unwrap());
         assert_eq!(pipeline.encoded_size(), Some((1280, 720)));
         pipeline.shutdown();
+    }
+
+    /// On Linux a resize swaps in a new FFmpeg encoder session, and a codec
+    /// with no encoder on this machine fails to start rather than streaming
+    /// nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_session_starts_and_resizes() {
+        let pipeline = EncodePipeline::new();
+        if renderd_ffmpeg::encodable_codecs().contains(&renderd_ffmpeg::Codec::H264) {
+            pipeline.init(320, 192, 2_000, "h264", 60).unwrap();
+            assert!(pipeline.reconfigure(256, 144).unwrap());
+            assert_eq!(pipeline.encoded_size(), Some((256, 144)));
+            pipeline.shutdown();
+        }
+        if !renderd_ffmpeg::encodable_codecs().contains(&renderd_ffmpeg::Codec::Hevc) {
+            assert!(pipeline.init(320, 192, 2_000, "hevc", 60).is_err());
+        }
     }
 
     #[test]

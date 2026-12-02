@@ -40,6 +40,7 @@ renderd-sc-sys   = { workspace = true }
 ashpd    = { workspace = true }
 nix      = { workspace = true, features = ["time"] }
 pipewire = { workspace = true }
+renderd-ffmpeg = { workspace = true }
 
 [lints.rust]
 unsafe_code = "warn"
