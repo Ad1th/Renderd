@@ -132,3 +132,45 @@ renderd-viewer --host 192.168.1.20:4433
 A bare IP address uses port 4433. In the desktop app, type the address into the field above the **Find a computer** button. Connecting by address always works if the two machines can reach each other, and discovery is only a convenience on top of it.
 
 If `avahi-daemon` is not running or you use `systemd-resolved` with mDNS turned off, discovery can still work, because Renderd does its own mDNS rather than going through those services. A firewall on either machine that drops UDP 5353 is the usual cause when it does not.
+
+## Troubleshooting
+
+### Get more detail
+
+Both programs read the standard `RUST_LOG` variable. It overrides `--log-level`.
+
+```bash
+RUST_LOG=debug renderd-host
+RUST_LOG=debug renderd-viewer --host 192.168.1.20:4433
+RUST_LOG=renderd_viewer=trace,renderd_net=debug renderd-viewer
+```
+
+The desktop app shows the same log under **Settings, Activity**, and has a Copy button for pasting it into a bug report. Please include it, the output of `vainfo`, and your distribution and desktop.
+
+### Common problems
+
+| What you see | Likely cause and fix |
+|---|---|
+| `error while loading shared libraries: libva.so.2` (or `libva-drm.so.2`, `libdrm.so.2`, `libpipewire-0.3.so.0`) | A runtime library is missing. Install `libva2 libva-drm2 libdrm2 libpipewire-0.3-0` on Debian and Ubuntu, `libva libdrm pipewire-libs` on Fedora, `libva libdrm libpipewire` on Arch. |
+| The desktop app does not start, with a message about `libwebkit2gtk-4.1` or GTK | Install `libwebkit2gtk-4.1-0` and `libgtk-3-0` (Debian, Ubuntu), `webkit2gtk4.1 gtk3` (Fedora) or `webkit2gtk-4.1 gtk3` (Arch). `renderd-host` and `renderd-viewer` do not need them. |
+| `vainfo` reports `failed to initialize display` or no driver | Install the driver for your GPU (see above) and make sure you can open `/dev/dri/renderD128`. |
+| The picture is smooth but the CPU is busy | Decoding or encoding is in software. Check `vainfo`, and look for a line about falling back to software in the log (`RUST_LOG=debug`). |
+| The host never shows a screen picker | The desktop portal is not running or has no backend for your desktop. See the Wayland and X11 section. Look at `journalctl --user -u xdg-desktop-portal -b`. |
+| The picker appears but the viewer shows nothing | PipeWire may not be running (`systemctl --user status pipewire wireplumber`). |
+| `Address already in use` on start | Another program holds UDP 4433, often an old `renderd-host`. Stop it, or choose another port with `--port`. |
+| The viewer stays at "Looking for a computer" | mDNS is blocked or the machines are on different subnets. Use `--host`, see above. |
+| Connects, then drops after a few seconds | The network blocks or rate limits UDP. Try a wired connection, or check that UDP 4433 is open on the host. |
+
+### Checking a headless machine
+
+A host can run without a screen to check that the pipeline works end to end, for example in CI or on a server:
+
+```bash
+renderd-host --source test-pattern
+```
+
+It streams a generated picture instead of capturing a screen, so no portal or display is needed.
+
+### Reporting a bug
+
+Open an issue at <https://github.com/Ad1th/Renderd/issues> with the version (`renderd-host --version`), your distribution, desktop and GPU, whether you are on Wayland or X11, and a debug log.
