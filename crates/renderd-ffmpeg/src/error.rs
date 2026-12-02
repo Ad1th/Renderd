@@ -26,6 +26,11 @@ pub enum Error {
     #[error("invalid input: {0}")]
     InvalidInput(String),
 
+    /// The decoder had to conceal damage in a picture, so it no longer
+    /// matches what was encoded; it was dropped.
+    #[error("decoded picture had concealed errors and was dropped")]
+    Concealed,
+
     /// No encoder for the codec could be opened on this machine.
     #[error("no {codec} encoder could be opened (tried: {tried})")]
     NoEncoder {

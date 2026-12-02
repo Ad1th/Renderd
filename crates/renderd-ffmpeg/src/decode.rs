@@ -181,6 +181,9 @@ impl Decoder {
         // SAFETY: avcodec_receive_frame just filled `self.frame`.
         let frame = unsafe { &*self.frame.as_ptr() };
         self.hardware = frame.format == AVPixelFormat::AV_PIX_FMT_VAAPI as i32;
+        if is_concealed(frame) {
+            return Err(Error::Concealed);
+        }
         let pts = if frame.pts == ff::AV_NOPTS_VALUE {
             frame.best_effort_timestamp
         } else {
@@ -199,6 +202,15 @@ impl Decoder {
         // SAFETY: the transfer filled `self.transfer` in system memory.
         unsafe { pack(&*self.transfer.as_ptr(), pts, true) }
     }
+}
+
+/// Whether the decoder papered over damage in `frame`.
+///
+/// Such a picture differs from the one the host encoded, and every picture
+/// predicted from it inherits the difference, so it is better dropped and a
+/// keyframe asked for than shown.
+const fn is_concealed(frame: &ff::AVFrame) -> bool {
+    frame.decode_error_flags != 0 || frame.flags & ff::AV_FRAME_FLAG_CORRUPT != 0
 }
 
 /// Whether `error`, from a decoder running on VA-API, means the hardware
@@ -369,6 +381,20 @@ unsafe fn pack(frame: &ff::AVFrame, pts: i64, hardware: bool) -> Result<Picture,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damaged_pictures_are_recognised() {
+        let frame = Frame::alloc().unwrap();
+        // SAFETY: the frame is owned here and only plain fields are set.
+        let f = unsafe { &mut *frame.as_ptr() };
+        assert!(!is_concealed(f));
+        f.decode_error_flags = ff::FF_DECODE_ERROR_CONCEALMENT_ACTIVE;
+        assert!(is_concealed(f));
+        f.decode_error_flags = 0;
+        f.flags = ff::AV_FRAME_FLAG_CORRUPT;
+        assert!(is_concealed(f));
+        assert!(!is_hardware_failure(&Error::Concealed));
+    }
 
     #[test]
     fn only_non_bitstream_errors_count_as_hardware_failures() {
