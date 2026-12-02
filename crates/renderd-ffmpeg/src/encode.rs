@@ -9,9 +9,10 @@ use ffmpeg_sys_next as ff;
 
 use crate::annexb;
 use crate::error::check;
+use crate::hw::VaapiFrames;
 use crate::raw::{CodecContext, Frame, Packet};
 use crate::scale::{alloc_frame, Scaler};
-use crate::{Codec, Error, Input};
+use crate::{Codec, Error, Input, VaapiDevice};
 
 /// How an encoder is set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +65,9 @@ pub struct Encoder {
     ctx: CodecContext,
     /// The picture in the encoder's input format, rewritten every frame.
     frame: Frame,
+    /// For a VA-API encoder: the surface pool and the surface `frame` is
+    /// copied to before it is encoded.
+    upload: Option<(VaapiFrames, Frame)>,
     packet: Packet,
     scaler: Scaler,
     /// The encoder's own timestamp for the next frame. Encoders run on a
@@ -134,6 +138,12 @@ impl Encoder {
             return Err(Error::Missing(name.to_string()));
         }
         let format = input_format(name);
+        let upload = if name.ends_with("_vaapi") {
+            let frames = VaapiFrames::new(&VaapiDevice::open()?, width, height)?;
+            Some((frames, Frame::alloc()?))
+        } else {
+            None
+        };
         let mut ctx = CodecContext::alloc(codec)?;
         // SAFETY: the context is freshly allocated and not yet opened, which
         // is when these fields may be set.
@@ -142,6 +152,10 @@ impl Encoder {
             c.width = width;
             c.height = height;
             c.pix_fmt = format;
+            if let Some((frames, _)) = &upload {
+                c.pix_fmt = ff::AVPixelFormat::AV_PIX_FMT_VAAPI;
+                c.hw_frames_ctx = frames.new_ref()?;
+            }
             c.time_base = ff::AVRational { num: 1, den: fps };
             c.framerate = ff::AVRational { num: fps, den: 1 };
             // No B-frames: each frame goes out as soon as it is encoded.
@@ -175,6 +189,7 @@ impl Encoder {
             name,
             ctx,
             frame,
+            upload,
             packet: Packet::alloc()?,
             scaler: Scaler::new(),
             next_pts: 0,
@@ -284,11 +299,18 @@ impl Encoder {
         }
         self.in_flight.push_back((encoder_pts, pts));
 
-        let mut ret = self.send(self.frame.as_ptr());
+        let source = match &mut self.upload {
+            Some((frames, surface)) => {
+                frames.upload(&self.frame, surface)?;
+                surface.as_ptr()
+            }
+            None => self.frame.as_ptr(),
+        };
+        let mut ret = self.send(source);
         if ret == ff::AVERROR(ff::EAGAIN) {
             // Output is waiting; take it and offer the frame again.
             self.drain(&mut packets)?;
-            ret = self.send(self.frame.as_ptr());
+            ret = self.send(source);
         }
         check("avcodec_send_frame", ret)?;
         self.drain(&mut packets)?;
@@ -420,23 +442,26 @@ fn ensure_parameter_sets(packet: &mut EncodedPacket, codec: Codec, last: &mut Ve
 
 /// The encoders to try for `codec`, best first.
 ///
-/// NVENC goes first where it opens, which needs an NVIDIA GPU and driver.
+/// VA-API goes first where it opens, which needs an Intel or AMD GPU with a
+/// VA-API driver that encodes the codec, then NVENC, which needs an NVIDIA
+/// GPU and driver.
 /// Of the software encoders, libopenh264 is BSD licensed and goes in the
 /// static LGPL build; libx264 is GPL and only found in a distribution's
 /// FFmpeg. No software HEVC encoder is fast enough for live use, so HEVC
 /// is only offered with a hardware encoder.
 const fn candidates(codec: Codec) -> &'static [&'static str] {
     match codec {
-        Codec::H264 => &["h264_nvenc", "libopenh264", "libx264"],
-        Codec::Hevc => &["hevc_nvenc"],
+        Codec::H264 => &["h264_vaapi", "h264_nvenc", "libopenh264", "libx264"],
+        Codec::Hevc => &["hevc_vaapi", "hevc_nvenc"],
     }
 }
 
 /// The pixel format the encoder called `name` is fed.
 fn input_format(name: &str) -> AVPixelFormat {
-    if name.ends_with("_nvenc") {
+    if name.ends_with("_nvenc") || name.ends_with("_vaapi") {
         // NVENC takes NV12 natively; it would convert anything else on the
-        // GPU with its own idea of the colour matrix.
+        // GPU with its own idea of the colour matrix. VA-API surfaces are
+        // uploaded from NV12.
         AVPixelFormat::AV_PIX_FMT_NV12
     } else {
         // OpenH264 accepts nothing else.
@@ -457,6 +482,11 @@ fn options(name: &str) -> &'static [(&'static CStr, &'static str)] {
         ],
         // Rate control on the bitrate rather than a quality target.
         "libopenh264" => &[(c"rc_mode", "bitrate")],
+        "h264_vaapi" | "hevc_vaapi" => &[
+            // Wait for each frame's packet before taking the next frame,
+            // rather than queueing frames on the GPU.
+            (c"async_depth", "1"),
+        ],
         "h264_nvenc" | "hevc_nvenc" => &[
             // The fastest preset with the ultra-low-latency tuning.
             (c"preset", "p1"),
@@ -703,14 +733,15 @@ mod tests {
     }
 
     #[test]
-    fn nvenc_is_fed_nv12_and_software_planar_yuv() {
+    fn hardware_is_fed_nv12_and_software_planar_yuv() {
         assert_eq!(input_format("h264_nvenc"), AVPixelFormat::AV_PIX_FMT_NV12);
         assert_eq!(input_format("hevc_nvenc"), AVPixelFormat::AV_PIX_FMT_NV12);
         assert_eq!(
             input_format("libopenh264"),
             AVPixelFormat::AV_PIX_FMT_YUV420P
         );
-        assert_eq!(candidates(Codec::H264)[0], "h264_nvenc");
+        assert_eq!(input_format("h264_vaapi"), AVPixelFormat::AV_PIX_FMT_NV12);
+        assert_eq!(&candidates(Codec::H264)[..2], ["h264_vaapi", "h264_nvenc"]);
     }
 
     #[test]
@@ -719,7 +750,7 @@ mod tests {
             codec: Codec::Hevc,
             ..config()
         };
-        assert_eq!(candidates(Codec::Hevc), ["hevc_nvenc"]);
+        assert_eq!(candidates(Codec::Hevc), ["hevc_vaapi", "hevc_nvenc"]);
         if let Err(e) = Encoder::new(config) {
             assert!(matches!(e, Error::NoEncoder { codec: "hevc", .. }), "{e}");
         }
