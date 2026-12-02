@@ -348,8 +348,9 @@ traffic.
 
 **On Linux**, open Renderd from the application menu (or run `renderd`). It starts as a
 viewer; switch to **Shares its screen** in settings to share instead. The desktop asks
-which screen to share when sharing starts, so there is nothing to allow beforehand. Linux
-shares in Mirror mode.
+which screen to share when sharing starts, so there is nothing to allow beforehand. Extend
+asks the desktop for a virtual screen (recent GNOME and KDE Plasma offer one) and mirrors a
+screen when it does not; Mirror lets you pick the screen in the desktop's dialog.
 
 The two switches at the bottom cover the options most people change: Extend or Mirror,
 Sharp or Smooth on the Mac, and Window or Fullscreen plus the codec on the PC. The port,
