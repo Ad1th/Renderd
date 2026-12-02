@@ -174,3 +174,7 @@ It streams a generated picture instead of capturing a screen, so no portal or di
 ### Reporting a bug
 
 Open an issue at <https://github.com/Ad1th/Renderd/issues> with the version (`renderd-host --version`), your distribution, desktop and GPU, whether you are on Wayland or X11, and a debug log.
+
+## Building from source
+
+The README has the package lists and commands for [building on Linux](../README.md#build-from-source-on-linux). In short: install the development packages, run `cargo build --release -p renderd-desktop -p renderd-host -p renderd-viewer`, and for binaries that carry their own FFmpeg build it first with `tools/ffmpeg-linux/build.sh` and add `--features static-ffmpeg` to the host and viewer builds.
