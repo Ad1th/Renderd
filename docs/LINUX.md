@@ -96,8 +96,6 @@ The host has the same two modes as on macOS, set with `--mode extend` or `--mode
 - **Extend** (the default) asks the portal for a virtual monitor sized to the viewer's screen, so the viewer works as an extra display. This needs a portal that offers virtual monitors, which recent GNOME and KDE Plasma do. When the portal has none, the host logs a warning and mirrors a monitor instead.
 - **Mirror** asks the portal for a monitor, and the portal's dialog lets you pick which one. `--display-id` does not apply on Linux because of this; it is a macOS option.
 
-An extend session on a desktop that offers a virtual monitor shows it as an extra screen in your display settings while it runs, where you can place it next to your real ones.
-
 ## Network and firewall
 
 Renderd uses two UDP ports:
@@ -176,7 +174,7 @@ A host can run without a screen to check that the pipeline works end to end, for
 renderd-host --source test-pattern
 ```
 
-It streams a generated picture instead of capturing a screen, so no portal or display is needed.
+It streams a generated picture instead of capturing a screen, so no portal or display is needed. Setting `RENDERD_HOST_SOURCE=test-pattern` does the same, and the default source is `screen`.
 
 ### Reporting a bug
 
