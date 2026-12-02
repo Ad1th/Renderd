@@ -40,6 +40,17 @@ pub struct EncodedPacket {
     pub pts: i64,
 }
 
+/// How a new bitrate takes effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitrateChange {
+    /// The encoder follows it from the next frame.
+    Live,
+    /// The encoder cannot change bitrate mid-stream, so it is re-created at
+    /// the new one at the next requested keyframe and keeps the old one
+    /// until then.
+    AtNextKeyframe,
+}
+
 /// Frames submitted but not yet out of the encoder. With no B-frames and no
 /// lookahead every encoder used here returns a frame's packet before taking
 /// many more, so this is generous.
@@ -62,6 +73,8 @@ pub struct Encoder {
     in_flight: VecDeque<(i64, i64)>,
     /// The parameter-set NAL units of the last keyframe that had them.
     parameter_sets: Vec<Vec<u8>>,
+    /// A bitrate waiting for the next keyframe (see [`BitrateChange`]).
+    pending_bitrate: Option<u32>,
 }
 
 impl std::fmt::Debug for Encoder {
@@ -167,6 +180,7 @@ impl Encoder {
             next_pts: 0,
             in_flight: VecDeque::new(),
             parameter_sets: Vec::new(),
+            pending_bitrate: None,
         })
     }
 
@@ -176,10 +190,54 @@ impl Encoder {
         self.name
     }
 
-    /// The settings the encoder was opened with.
+    /// The settings the encoder runs with. The bitrate is the one in
+    /// effect, not one waiting for a keyframe.
     #[must_use]
     pub const fn config(&self) -> &EncoderConfig {
         &self.config
+    }
+
+    /// Changes the target bitrate, live where the encoder supports it and
+    /// at the next requested keyframe otherwise.
+    pub fn set_bitrate(&mut self, kbps: u32) -> BitrateChange {
+        if !changes_bitrate_live(self.name) {
+            self.pending_bitrate = Some(kbps).filter(|&k| k != self.config.bitrate_kbps);
+            return BitrateChange::AtNextKeyframe;
+        }
+        // SAFETY: the context is open and owned here. libx264 and NVENC
+        // compare these fields with their own before every frame and
+        // reconfigure when they differ.
+        rate_control(kbps).apply(unsafe { &mut *self.ctx.as_ptr() });
+        self.config.bitrate_kbps = kbps;
+        self.pending_bitrate = None;
+        BitrateChange::Live
+    }
+
+    /// Re-creates the encoder at a bitrate that was waiting for a keyframe,
+    /// returning what the old one still held. The old encoder carries on
+    /// if a new one cannot be opened.
+    fn apply_pending_bitrate(&mut self) -> Result<Vec<EncodedPacket>, Error> {
+        let Some(kbps) = self.pending_bitrate.take() else {
+            return Ok(Vec::new());
+        };
+        let config = EncoderConfig {
+            bitrate_kbps: kbps,
+            ..self.config
+        };
+        match Self::open(self.name, config) {
+            Ok(fresh) => {
+                tracing::debug!(
+                    encoder = self.name,
+                    kbps,
+                    "Encoder re-created at a new bitrate"
+                );
+                std::mem::replace(self, fresh).finish()
+            }
+            Err(e) => {
+                tracing::warn!(encoder = self.name, kbps, "Keeping the old bitrate: {e}");
+                Ok(Vec::new())
+            }
+        }
     }
 
     /// Encodes one captured picture, scaling it to the encoder's size if it
@@ -193,6 +251,11 @@ impl Encoder {
         keyframe: bool,
     ) -> Result<Vec<EncodedPacket>, Error> {
         let image = input.image()?;
+        let mut packets = if keyframe {
+            self.apply_pending_bitrate()?
+        } else {
+            Vec::new()
+        };
         // SAFETY: the frame is owned here. The encoder may still hold a
         // reference to the previous picture's buffers; this copies them
         // away first if so.
@@ -221,7 +284,6 @@ impl Encoder {
         }
         self.in_flight.push_back((encoder_pts, pts));
 
-        let mut packets = Vec::new();
         let mut ret = self.send(self.frame.as_ptr());
         if ret == ff::AVERROR(ff::EAGAIN) {
             // Output is waiting; take it and offer the frame again.
@@ -285,6 +347,14 @@ impl Encoder {
         }
         encoder_pts
     }
+}
+
+/// Whether the encoder called `name` follows a bitrate change mid-stream.
+/// libx264 and NVENC reconfigure in place (NVENC where the GPU supports it,
+/// keeping the old rate otherwise); FFmpeg's VA-API and OpenH264 wrappers
+/// read the bitrate only when opened.
+fn changes_bitrate_live(name: &str) -> bool {
+    matches!(name, "libx264" | "h264_nvenc" | "hevc_nvenc")
 }
 
 /// Rate control settings for one target bitrate.
@@ -496,6 +566,55 @@ mod tests {
         for packet in &packets[3..] {
             assert_eq!(decoder.decode(&packet.data, 0).unwrap().len(), 1);
         }
+    }
+
+    #[test]
+    fn libx264_changes_bitrate_live() {
+        let Some(mut encoder) = software_encoder() else {
+            return;
+        };
+        if encoder.name() != "libx264" {
+            return;
+        }
+        assert_eq!(encoder.set_bitrate(500), BitrateChange::Live);
+        assert_eq!(encoder.config().bitrate_kbps, 500);
+        let packets = encoder.encode(&input(&picture(0)), 0, false).unwrap();
+        assert!(packets[0].keyframe, "the first frame is always a keyframe");
+        let packets = encoder.encode(&input(&picture(16)), 1, false).unwrap();
+        assert!(!packets[0].keyframe, "a live change needs no keyframe");
+    }
+
+    #[test]
+    fn a_deferred_bitrate_recreates_the_encoder_at_the_next_keyframe() {
+        let Some(mut encoder) = software_encoder() else {
+            return;
+        };
+        let mut decoder = Decoder::new(Codec::H264).unwrap();
+        let mut decode = |packets: Vec<EncodedPacket>| {
+            for packet in packets {
+                assert_eq!(decoder.decode(&packet.data, packet.pts).unwrap().len(), 1);
+            }
+        };
+        decode(encoder.encode(&input(&picture(0)), 0, false).unwrap());
+        // Take the path an encoder without live changes takes.
+        encoder.pending_bitrate = Some(800);
+        decode(encoder.encode(&input(&picture(16)), 1, false).unwrap());
+        assert_eq!(encoder.config().bitrate_kbps, 2_000, "no keyframe yet");
+
+        let packets = encoder.encode(&input(&picture(32)), 2, true).unwrap();
+        assert_eq!(encoder.config().bitrate_kbps, 800);
+        assert!(packets[0].keyframe);
+        assert_eq!(packets[0].pts, 2);
+        decode(packets);
+        decode(encoder.encode(&input(&picture(48)), 3, false).unwrap());
+    }
+
+    #[test]
+    fn only_libx264_and_nvenc_change_bitrate_live() {
+        assert!(changes_bitrate_live("libx264"));
+        assert!(changes_bitrate_live("hevc_nvenc"));
+        assert!(!changes_bitrate_live("libopenh264"));
+        assert!(!changes_bitrate_live("h264_vaapi"));
     }
 
     #[test]

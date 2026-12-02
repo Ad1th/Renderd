@@ -43,7 +43,7 @@ pub use codec::Codec;
 #[cfg(target_os = "linux")]
 pub use decode::{hevc_decodes_in_hardware, Decoder, Picture};
 #[cfg(target_os = "linux")]
-pub use encode::{EncodedPacket, Encoder, EncoderConfig};
+pub use encode::{BitrateChange, EncodedPacket, Encoder, EncoderConfig};
 #[cfg(target_os = "linux")]
 pub use error::Error;
 #[cfg(target_os = "linux")]
