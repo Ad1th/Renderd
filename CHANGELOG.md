@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Linux release under `~/.local` (or `/usr/local` with `--system`) after checking its
   SHA-256, and `--uninstall` removes exactly the files it wrote. It prints the package
   manager command for any missing library and never installs packages itself.
+- **Linux CI.** Pull requests are built, linted (`clippy -D warnings`) and tested on
+  Ubuntu 24.04 for x86_64 and aarch64, the Linux packages are built and smoke-tested on
+  every pull request, and `cargo-deny` now checks the Linux dependency tree.
+- **Desktop app on Linux.** The app can share a screen on Linux as well as view one. It
+  starts as a viewer, shares in mirror mode, and its wording no longer assumes a Mac and
+  a PC. The desktop portal asks which screen to share, so there is no permission step in
+  the app. ([`renderd-desktop`](crates/renderd-desktop))
+- **Linux guide.** [`docs/LINUX.md`](docs/LINUX.md) covers supported distributions and
+  desktops, VA-API and NVIDIA setup, the screen sharing prompt, firewall rules for UDP
+  4433 and 5353, connecting by address when mDNS is blocked, and troubleshooting.
 - **Desktop app.** `renderd-desktop` is a small window for macOS and Windows that starts the
   host or viewer for you, so nobody has to open a terminal. It shows the address to type on
   the other machine, the frame rate, bitrate and ping while streaming, and explains common
