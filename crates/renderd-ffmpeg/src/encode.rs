@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString};
 use std::ptr;
+use std::sync::OnceLock;
 
 use ff::AVPixelFormat;
 use ffmpeg_sys_next as ff;
@@ -12,7 +13,7 @@ use crate::error::check;
 use crate::hw::VaapiFrames;
 use crate::raw::{CodecContext, Frame, Packet};
 use crate::scale::{alloc_frame, Scaler};
-use crate::{Codec, Error, Input, VaapiDevice};
+use crate::{Codec, Error, Input, InputFormat, VaapiDevice};
 
 /// How an encoder is set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -368,6 +369,60 @@ impl Encoder {
             }
         }
         encoder_pts
+    }
+}
+
+/// The codecs this machine can encode, in [`Codec::ALL`] order.
+///
+/// Worked out once per process by encoding a frame of each codec with the
+/// encoder [`Encoder::new`] would pick, which also catches a GPU driver
+/// that lists a codec but fails to encode it.
+pub fn encodable_codecs() -> &'static [Codec] {
+    static CODECS: OnceLock<Vec<Codec>> = OnceLock::new();
+    CODECS.get_or_init(|| {
+        Codec::ALL
+            .into_iter()
+            .filter(|&codec| match encodes_a_frame(codec) {
+                Ok(name) => {
+                    tracing::info!(%codec, encoder = name, "Can encode");
+                    true
+                }
+                Err(e) => {
+                    tracing::info!(%codec, "Cannot encode: {e}");
+                    false
+                }
+            })
+            .collect()
+    })
+}
+
+/// Encodes one black frame of `codec`, returning the encoder's name if a
+/// keyframe came out.
+fn encodes_a_frame(codec: Codec) -> Result<&'static str, Error> {
+    // Larger than every hardware encoder's minimum size.
+    let (width, height) = (320, 192);
+    let mut encoder = Encoder::new(EncoderConfig {
+        codec,
+        width,
+        height,
+        frame_rate: 30,
+        bitrate_kbps: 1_000,
+    })?;
+    let data = vec![0; width as usize * height as usize * 4];
+    let input = Input {
+        data: &data,
+        width,
+        height,
+        stride: width as usize * 4,
+        format: InputFormat::Bgrx,
+    };
+    let mut packets = encoder.encode(&input, 0, true)?;
+    let name = encoder.name();
+    packets.extend(encoder.finish()?);
+    if packets.first().is_some_and(|p| p.keyframe) {
+        Ok(name)
+    } else {
+        Err(Error::InvalidInput(format!("{name} produced no keyframe")))
     }
 }
 
@@ -742,6 +797,21 @@ mod tests {
         );
         assert_eq!(input_format("h264_vaapi"), AVPixelFormat::AV_PIX_FMT_NV12);
         assert_eq!(&candidates(Codec::H264)[..2], ["h264_vaapi", "h264_nvenc"]);
+    }
+
+    #[test]
+    fn encodable_codecs_are_the_ones_an_encoder_opens_for() {
+        let codecs = encodable_codecs();
+        assert_eq!(
+            codecs.contains(&Codec::H264),
+            Encoder::new(config()).is_ok()
+        );
+        let order: Vec<Codec> = Codec::ALL
+            .into_iter()
+            .filter(|c| codecs.contains(c))
+            .collect();
+        assert_eq!(codecs, order);
+        assert!(std::ptr::eq(codecs, encodable_codecs()), "worked out once");
     }
 
     #[test]
