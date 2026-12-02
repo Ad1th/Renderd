@@ -16,6 +16,8 @@
 #![allow(clippy::doc_markdown)]
 
 #[cfg(target_os = "linux")]
+pub mod annexb;
+#[cfg(target_os = "linux")]
 mod codec;
 #[cfg(target_os = "linux")]
 mod error;
