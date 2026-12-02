@@ -22,6 +22,11 @@ use crate::error::ViewerError;
 /// cover a decoder that holds one back.
 const MAX_PENDING: usize = 16;
 
+/// Decoded frames kept for [`Decoder::receive_frame`]. The receive loop
+/// drains after every packet, so this only bounds memory when it does not:
+/// the oldest frame is dropped, as it is the one least worth showing.
+const MAX_OUTPUT: usize = 4;
+
 /// A packet handed to FFmpeg whose picture has not come out yet.
 #[derive(Debug, Clone, Copy)]
 struct Pending {
@@ -141,6 +146,9 @@ impl Decoder for FfmpegDecoder {
                 tracing::debug!(pts = picture.pts, "Decoded picture with no matching packet");
                 continue;
             };
+            if self.output.len() == MAX_OUTPUT {
+                self.output.pop_front();
+            }
             self.output.push_back(DecodedFrame {
                 frame_id: pending.frame_id,
                 pts_ns: pending.pts_ns,
@@ -253,6 +261,17 @@ mod tests {
 
         decoder.reset().unwrap();
         assert!(decoder.decode_packet(&units[2], 3, 0).is_err());
+    }
+
+    #[test]
+    fn undrained_output_keeps_the_newest_frames() {
+        let mut decoder = FfmpegDecoder::new(false);
+        decoder.initialize("h264", 200, 120).unwrap();
+        for (id, unit) in (1_u64..).zip(access_units(H264)) {
+            decoder.decode_packet(&unit, id, 0).unwrap();
+        }
+        let ids: Vec<u64> = drain(&mut decoder).iter().map(|f| f.frame_id).collect();
+        assert_eq!(ids, [3, 4, 5, 6]);
     }
 
     #[test]
