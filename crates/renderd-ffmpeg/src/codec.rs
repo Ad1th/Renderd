@@ -1,5 +1,7 @@
 //! The video codecs Renderd streams.
 
+use ffmpeg_sys_next::AVCodecID;
+
 /// A video codec the host and viewer can negotiate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Codec {
@@ -30,6 +32,14 @@ impl Codec {
         match self {
             Self::H264 => "h264",
             Self::Hevc => "hevc",
+        }
+    }
+
+    /// FFmpeg's identifier for this codec.
+    pub(crate) const fn id(self) -> AVCodecID {
+        match self {
+            Self::H264 => AVCodecID::AV_CODEC_ID_H264,
+            Self::Hevc => AVCodecID::AV_CODEC_ID_HEVC,
         }
     }
 }

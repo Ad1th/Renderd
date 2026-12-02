@@ -20,6 +20,8 @@ pub mod annexb;
 #[cfg(target_os = "linux")]
 mod codec;
 #[cfg(target_os = "linux")]
+mod decode;
+#[cfg(target_os = "linux")]
 mod error;
 #[cfg(target_os = "linux")]
 mod hw;
@@ -27,9 +29,13 @@ mod hw;
 mod log;
 #[cfg(target_os = "linux")]
 pub mod nv12;
+#[cfg(target_os = "linux")]
+mod raw;
 
 #[cfg(target_os = "linux")]
 pub use codec::Codec;
+#[cfg(target_os = "linux")]
+pub use decode::{Decoder, Picture};
 #[cfg(target_os = "linux")]
 pub use error::Error;
 #[cfg(target_os = "linux")]

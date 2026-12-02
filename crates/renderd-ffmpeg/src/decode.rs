@@ -1,0 +1,232 @@
+//! H.264 and HEVC decoding into packed NV12.
+
+use std::ptr;
+
+use ff::AVPixelFormat;
+use ffmpeg_sys_next as ff;
+
+use crate::error::check;
+use crate::nv12::{self, Plane};
+use crate::raw::{CodecContext, Frame, Packet};
+use crate::{Codec, Error};
+
+/// One decoded picture, in the packed NV12 layout of [`crate::nv12`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// Width in pixels, after the stream's cropping.
+    pub width: u32,
+    /// Height in pixels, after the stream's cropping.
+    pub height: u32,
+    /// The timestamp handed in with the packet this picture came from.
+    pub pts: i64,
+    /// Packed NV12 bytes.
+    pub data: Vec<u8>,
+}
+
+/// A low-latency H.264 or HEVC decoder.
+///
+/// Every packet is one complete access unit, and the stream has no
+/// reordering, so each packet normally yields its picture straight away.
+pub struct Decoder {
+    codec: Codec,
+    ctx: CodecContext,
+    packet: Packet,
+    frame: Frame,
+}
+
+impl std::fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Decoder")
+            .field("codec", &self.codec)
+            .finish_non_exhaustive()
+    }
+}
+
+// SAFETY: every method that touches FFmpeg state takes `&mut self`, so a
+// shared `&Decoder` only reads `codec`. The viewer's decoder trait needs
+// `Sync` for that reason alone.
+unsafe impl Sync for Decoder {}
+
+impl Decoder {
+    /// Opens a software decoder for `codec`.
+    pub fn new(codec: Codec) -> Result<Self, Error> {
+        crate::route_logs_to_tracing();
+        Ok(Self {
+            codec,
+            ctx: open_context(codec)?,
+            packet: Packet::alloc()?,
+            frame: Frame::alloc()?,
+        })
+    }
+
+    /// The codec this decoder was opened for.
+    #[must_use]
+    pub const fn codec(&self) -> Codec {
+        self.codec
+    }
+
+    /// Decodes one access unit and returns every picture that came out.
+    ///
+    /// `pts` comes back on the picture decoded from this packet.
+    pub fn decode(&mut self, packet: &[u8], pts: i64) -> Result<Vec<Picture>, Error> {
+        let mut pictures = Vec::new();
+        if packet.is_empty() {
+            return Ok(pictures);
+        }
+        self.packet.fill(packet)?;
+        // SAFETY: the packet was just filled; the context is open.
+        unsafe { (*self.packet.as_ptr()).pts = pts };
+        let mut ret = self.send();
+        if ret == ff::AVERROR(ff::EAGAIN) {
+            // Output is waiting; take it and offer the packet again.
+            self.drain(&mut pictures)?;
+            ret = self.send();
+        }
+        self.packet.unref();
+        check("avcodec_send_packet", ret)?;
+        self.drain(&mut pictures)?;
+        Ok(pictures)
+    }
+
+    /// Drops every reference picture and anything buffered, so the next
+    /// packet must be a keyframe.
+    pub fn flush(&mut self) {
+        // SAFETY: the context is open.
+        unsafe { ff::avcodec_flush_buffers(self.ctx.as_ptr()) };
+    }
+
+    fn send(&self) -> i32 {
+        // SAFETY: the context is open and the packet is filled.
+        unsafe { ff::avcodec_send_packet(self.ctx.as_ptr(), self.packet.as_ptr()) }
+    }
+
+    /// Moves every finished picture into `out`.
+    fn drain(&mut self, out: &mut Vec<Picture>) -> Result<(), Error> {
+        loop {
+            // SAFETY: the context is open and the frame is owned here.
+            let ret = unsafe { ff::avcodec_receive_frame(self.ctx.as_ptr(), self.frame.as_ptr()) };
+            if ret == ff::AVERROR(ff::EAGAIN) || ret == ff::AVERROR_EOF {
+                return Ok(());
+            }
+            check("avcodec_receive_frame", ret)?;
+            // SAFETY: avcodec_receive_frame succeeded, so the frame holds a
+            // decoded picture until the unref below.
+            let picture = unsafe { pack(&*self.frame.as_ptr()) };
+            self.frame.unref();
+            out.push(picture?);
+        }
+    }
+}
+
+/// An `AV_CODEC_FLAG_*` bit as the signed `flags` field stores it.
+#[allow(clippy::cast_possible_wrap)] // every such flag is a bit below bit 31
+const fn flag(bit: u32) -> i32 {
+    bit as i32
+}
+
+/// Opens a decoder context for `codec`, tuned for latency.
+fn open_context(codec: Codec) -> Result<CodecContext, Error> {
+    // SAFETY: looking up a decoder descriptor has no preconditions.
+    let decoder = unsafe { ff::avcodec_find_decoder(codec.id()) };
+    if decoder.is_null() {
+        return Err(Error::Missing(format!("{codec} decoder")));
+    }
+    let mut ctx = CodecContext::alloc(decoder)?;
+    // SAFETY: the context is freshly allocated and not yet opened, which is
+    // when these fields may be set.
+    unsafe {
+        let c = &mut *ctx.as_ptr();
+        // Output each picture as soon as it is decoded rather than holding
+        // frames back for a reorder the host never does.
+        c.flags |= flag(ff::AV_CODEC_FLAG_LOW_DELAY);
+        // Never show a picture decoded against missing references: the
+        // viewer asks for a keyframe instead.
+        c.flags &= !flag(ff::AV_CODEC_FLAG_OUTPUT_CORRUPT);
+        c.flags2 |= ff::AV_CODEC_FLAG2_FAST;
+        // Slice threads only. Frame threads decode several frames in
+        // parallel and so hold each picture back by a frame per thread.
+        c.thread_type = ff::FF_THREAD_SLICE;
+        c.thread_count = 0;
+    }
+    let mut opts = ptr::null_mut();
+    ctx.open(decoder, &mut opts)?;
+    Ok(ctx)
+}
+
+/// The rows of a plane starting at `data` with stride `stride`, long enough
+/// for `rows` rows of `row_len` bytes.
+///
+/// # Safety
+/// `data` must point at a plane of at least that many readable rows, which
+/// holds for the planes of a decoded frame within its width and height.
+unsafe fn plane<'a>(data: *const u8, stride: i32, rows: usize, row_len: usize) -> Plane<'a> {
+    let stride = usize::try_from(stride).unwrap_or(0);
+    let len = if rows == 0 {
+        0
+    } else {
+        stride * (rows - 1) + row_len
+    };
+    Plane {
+        // SAFETY: per the function's contract.
+        data: unsafe { std::slice::from_raw_parts(data, len) },
+        stride,
+    }
+}
+
+/// Copies a decoded frame into a packed NV12 [`Picture`].
+///
+/// # Safety
+/// `frame` must hold a decoded picture in system memory.
+unsafe fn pack(frame: &ff::AVFrame) -> Result<Picture, Error> {
+    let width = u32::try_from(frame.width).unwrap_or(0);
+    let height = u32::try_from(frame.height).unwrap_or(0);
+    let (w, h) = (width as usize, height as usize);
+    let rows = nv12::chroma_rows(h);
+    let mut data = Vec::new();
+    let format = frame.format;
+    if format == AVPixelFormat::AV_PIX_FMT_NV12 as i32 {
+        // SAFETY: an NV12 frame has a luma plane and an interleaved chroma
+        // plane covering its width and height.
+        let (luma, chroma) = unsafe {
+            (
+                plane(frame.data[0], frame.linesize[0], h, w),
+                plane(
+                    frame.data[1],
+                    frame.linesize[1],
+                    rows,
+                    nv12::chroma_row_len(w),
+                ),
+            )
+        };
+        nv12::pack_nv12(luma, chroma, w, h, &mut data)?;
+    } else if format == AVPixelFormat::AV_PIX_FMT_YUV420P as i32
+        || format == AVPixelFormat::AV_PIX_FMT_YUVJ420P as i32
+    {
+        let samples = w.div_ceil(2);
+        // SAFETY: a 4:2:0 planar frame has a luma plane and two chroma
+        // planes of half its size, rounded up.
+        let (luma, cb, cr) = unsafe {
+            (
+                plane(frame.data[0], frame.linesize[0], h, w),
+                plane(frame.data[1], frame.linesize[1], rows, samples),
+                plane(frame.data[2], frame.linesize[2], rows, samples),
+            )
+        };
+        nv12::pack_yuv420p(luma, cb, cr, w, h, &mut data)?;
+    } else {
+        return Err(Error::InvalidInput(format!(
+            "decoded picture has unsupported pixel format {format}"
+        )));
+    }
+    let pts = if frame.pts == ff::AV_NOPTS_VALUE {
+        frame.best_effort_timestamp
+    } else {
+        frame.pts
+    };
+    Ok(Picture {
+        width,
+        height,
+        pts,
+        data,
+    })
+}
