@@ -136,7 +136,7 @@ impl Encoder {
             // Keyframes come when the viewer asks for one; a periodic one
             // every 20 seconds, as on macOS, bounds how long damage can last.
             c.gop_size = fps.saturating_mul(20);
-            c.bit_rate = i64::from(config.bitrate_kbps) * 1000;
+            rate_control(config.bitrate_kbps).apply(c);
             // Slice threads only, which encode one frame in parallel; frame
             // threads add a frame of delay per thread.
             c.thread_type = ff::FF_THREAD_SLICE;
@@ -275,6 +275,42 @@ impl Encoder {
             }
         }
         encoder_pts
+    }
+}
+
+/// Rate control settings for one target bitrate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RateControl {
+    /// Average bits per second.
+    bit_rate: i64,
+    /// Highest bits per second over the buffer's span.
+    max_rate: i64,
+    /// Size of the rate control buffer (VBV) in bits.
+    buffer_size: i32,
+}
+
+impl RateControl {
+    fn apply(self, c: &mut ff::AVCodecContext) {
+        c.bit_rate = self.bit_rate;
+        c.rc_max_rate = self.max_rate;
+        c.rc_buffer_size = self.buffer_size;
+    }
+}
+
+/// Rate control for a target of `kbps`.
+///
+/// Peaks of up to 1.6 times the target are allowed, as on the macOS host,
+/// so a keyframe or a burst of motion is not starved. The buffer holds a
+/// quarter second at that peak: room for a keyframe several frames' budget
+/// in size, while no frame can put more than about 250 ms of link time in
+/// front of the frames after it.
+fn rate_control(kbps: u32) -> RateControl {
+    let bit_rate = i64::from(kbps) * 1000;
+    let max_rate = bit_rate * 8 / 5;
+    RateControl {
+        bit_rate,
+        max_rate,
+        buffer_size: i32::try_from(max_rate / 4).unwrap_or(i32::MAX),
     }
 }
 
@@ -451,6 +487,19 @@ mod tests {
         for packet in &packets[3..] {
             assert_eq!(decoder.decode(&packet.data, 0).unwrap().len(), 1);
         }
+    }
+
+    #[test]
+    fn rate_control_allows_short_peaks_in_a_small_buffer() {
+        assert_eq!(
+            rate_control(6_000),
+            RateControl {
+                bit_rate: 6_000_000,
+                max_rate: 9_600_000,
+                buffer_size: 2_400_000,
+            }
+        );
+        assert_eq!(rate_control(u32::MAX).buffer_size, i32::MAX);
     }
 
     #[test]
