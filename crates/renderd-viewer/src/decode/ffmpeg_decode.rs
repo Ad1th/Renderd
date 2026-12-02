@@ -36,6 +36,9 @@ pub struct FfmpegDecoder {
     /// Whether to try VA-API before software.
     hardware: bool,
     decoder: Option<renderd_ffmpeg::Decoder>,
+    /// Whether a packet with parameter sets has arrived since the decoder
+    /// was opened, reset or last failed. Until then nothing can decode.
+    keyframe_seen: bool,
     pending: VecDeque<Pending>,
     output: VecDeque<DecodedFrame>,
 }
@@ -48,6 +51,7 @@ impl FfmpegDecoder {
         Self {
             hardware,
             decoder: None,
+            keyframe_seen: false,
             pending: VecDeque::new(),
             output: VecDeque::new(),
         }
@@ -88,6 +92,7 @@ impl Decoder for FfmpegDecoder {
             "FFmpeg decoder initialized"
         );
         self.decoder = Some(decoder);
+        self.keyframe_seen = false;
         self.pending.clear();
         self.output.clear();
         Ok(())
@@ -107,9 +112,21 @@ impl Decoder for FfmpegDecoder {
         // frame id is used so the picture can be matched to its packet.
         let pts = i64::try_from(frame_id)
             .map_err(|_| ViewerError::Decoder(format!("Frame id {frame_id} out of range")))?;
-        let pictures = decoder
-            .decode(packet, pts)
-            .map_err(|e| ViewerError::Decoder(format!("Frame {frame_id}: {e}")))?;
+        // FFmpeg drops or conceals a frame it has no references for without
+        // always saying so. Refusing it here makes the receive loop ask the
+        // host for a keyframe instead of waiting for one.
+        if !self.keyframe_seen {
+            if !renderd_ffmpeg::annexb::has_parameter_sets(packet, decoder.codec()) {
+                return Err(ViewerError::Decoder(format!(
+                    "Frame {frame_id}: waiting for a keyframe with parameter sets"
+                )));
+            }
+            self.keyframe_seen = true;
+        }
+        let pictures = decoder.decode(packet, pts).map_err(|e| {
+            self.keyframe_seen = false;
+            ViewerError::Decoder(format!("Frame {frame_id}: {e}"))
+        })?;
 
         if self.pending.len() == MAX_PENDING {
             self.pending.pop_front();
@@ -149,6 +166,7 @@ impl Decoder for FfmpegDecoder {
         if let Some(decoder) = self.decoder.as_mut() {
             decoder.flush();
         }
+        self.keyframe_seen = false;
         self.pending.clear();
         self.output.clear();
         Ok(())
@@ -220,6 +238,21 @@ mod tests {
         let mut decoder = FfmpegDecoder::new(false);
         assert!(decoder.decode_packet(&access_units(H264)[0], 1, 0).is_err());
         assert!(decoder.receive_frame().is_err());
+    }
+
+    #[test]
+    fn frames_before_a_keyframe_are_refused() {
+        let units = access_units(H264);
+        let mut decoder = FfmpegDecoder::new(false);
+        decoder.initialize("h264", 200, 120).unwrap();
+        let err = decoder.decode_packet(&units[1], 2, 0).unwrap_err();
+        assert!(err.to_string().contains("keyframe"), "{err}");
+        decoder.decode_packet(&units[0], 1, 0).unwrap();
+        decoder.decode_packet(&units[1], 2, 0).unwrap();
+        assert_eq!(drain(&mut decoder).len(), 2);
+
+        decoder.reset().unwrap();
+        assert!(decoder.decode_packet(&units[2], 3, 0).is_err());
     }
 
     #[test]
