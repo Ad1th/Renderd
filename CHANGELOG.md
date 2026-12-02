@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ubuntu 24.04 for x86_64 and aarch64, the Linux packages are built and smoke-tested on
   every pull request, and `cargo-deny` now checks the Linux dependency tree.
 - **Desktop app on Linux.** The app can share a screen on Linux as well as view one. It
-  starts as a viewer, shares in mirror mode, and its wording no longer assumes a Mac and
+  starts as a viewer, offers Extend and Mirror when sharing, and its wording no longer assumes a Mac and
   a PC. The desktop portal asks which screen to share, so there is no permission step in
   the app. ([`renderd-desktop`](crates/renderd-desktop))
 - **Linux guide.** [`docs/LINUX.md`](docs/LINUX.md) covers supported distributions and
