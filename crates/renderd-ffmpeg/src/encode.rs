@@ -233,6 +233,15 @@ impl Encoder {
         Ok(packets)
     }
 
+    /// Ends the stream and returns the packets of any frames still inside
+    /// the encoder, so none is lost when the encoder is replaced.
+    pub fn finish(mut self) -> Result<Vec<EncodedPacket>, Error> {
+        let mut packets = Vec::new();
+        check("avcodec_send_frame", self.send(ptr::null()))?;
+        self.drain(&mut packets)?;
+        Ok(packets)
+    }
+
     fn send(&self, frame: *const ff::AVFrame) -> i32 {
         // SAFETY: the context is open; `frame` is null or a frame of the
         // encoder's size and input format.
@@ -487,6 +496,21 @@ mod tests {
         for packet in &packets[3..] {
             assert_eq!(decoder.decode(&packet.data, 0).unwrap().len(), 1);
         }
+    }
+
+    #[test]
+    fn finishing_returns_every_frame_still_inside() {
+        let Some(mut encoder) = software_encoder() else {
+            return;
+        };
+        let mut pts = Vec::new();
+        for i in 0..3_u8 {
+            let data = picture(16 * usize::from(i));
+            let packets = encoder.encode(&input(&data), i64::from(i), false).unwrap();
+            pts.extend(packets.iter().map(|p| p.pts));
+        }
+        pts.extend(encoder.finish().unwrap().iter().map(|p| p.pts));
+        assert_eq!(pts, [0, 1, 2]);
     }
 
     #[test]
