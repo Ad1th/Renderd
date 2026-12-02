@@ -180,8 +180,14 @@ impl Encoder {
 
     /// Encodes one captured picture, scaling it to the encoder's size if it
     /// differs, and returns every packet that came out. `pts` comes back on
-    /// this picture's packet.
-    pub fn encode(&mut self, input: &Input<'_>, pts: i64) -> Result<Vec<EncodedPacket>, Error> {
+    /// this picture's packet. With `keyframe` the picture is encoded as an
+    /// IDR, which a decoder can start from.
+    pub fn encode(
+        &mut self,
+        input: &Input<'_>,
+        pts: i64,
+        keyframe: bool,
+    ) -> Result<Vec<EncodedPacket>, Error> {
         let image = input.image()?;
         // SAFETY: the frame is owned here. The encoder may still hold a
         // reference to the previous picture's buffers; this copies them
@@ -193,7 +199,19 @@ impl Encoder {
         let encoder_pts = self.next_pts;
         self.next_pts += 1;
         // SAFETY: the frame is owned here and holds the converted picture.
-        unsafe { (*self.frame.as_ptr()).pts = encoder_pts };
+        unsafe {
+            let f = &mut *self.frame.as_ptr();
+            f.pts = encoder_pts;
+            // Encoders turn an I picture type into an IDR (libx264 only with
+            // forced-idr set); the key flag says the same to newer FFmpeg.
+            if keyframe {
+                f.pict_type = ff::AVPictureType::AV_PICTURE_TYPE_I;
+                f.flags |= ff::AV_FRAME_FLAG_KEY;
+            } else {
+                f.pict_type = ff::AVPictureType::AV_PICTURE_TYPE_NONE;
+                f.flags &= !ff::AV_FRAME_FLAG_KEY;
+            }
+        }
         if self.in_flight.len() == MAX_IN_FLIGHT {
             self.in_flight.pop_front();
         }
@@ -273,6 +291,9 @@ fn options(name: &str) -> &'static [(&'static CStr, &'static str)] {
             (c"preset", "veryfast"),
             // No lookahead, no frame threads, no B-frames.
             (c"tune", "zerolatency"),
+            // A requested keyframe is an IDR, not just an I-frame that
+            // later frames may still reference across.
+            (c"forced-idr", "1"),
         ],
         // Rate control on the bitrate rather than a quality target.
         "libopenh264" => &[(c"rc_mode", "bitrate")],
@@ -378,6 +399,29 @@ mod tests {
     }
 
     #[test]
+    fn a_requested_keyframe_is_an_idr_a_new_decoder_can_start_from() {
+        let Some(mut encoder) = software_encoder() else {
+            return;
+        };
+        let mut packets = Vec::new();
+        for i in 0..6 {
+            let data = picture(16 + 16 * i);
+            packets.extend(encoder.encode(&input(&data), 0, i == 3).unwrap());
+        }
+        let keyframes: Vec<bool> = packets.iter().map(|p| p.keyframe).collect();
+        assert_eq!(keyframes, [true, false, false, true, false, false]);
+        let is_idr = |nal: &&[u8]| nal[0] & 0x1F == 5;
+        assert!(crate::annexb::nal_units(&packets[3].data)
+            .iter()
+            .any(is_idr));
+
+        let mut decoder = Decoder::new(Codec::H264).unwrap();
+        for packet in &packets[3..] {
+            assert_eq!(decoder.decode(&packet.data, 0).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
     fn hevc_has_no_software_encoder() {
         let config = EncoderConfig {
             codec: Codec::Hevc,
@@ -399,7 +443,7 @@ mod tests {
         for i in 0..5 {
             let data = picture(16 + 16 * i);
             let pts = 1_000 + i64::try_from(i).unwrap();
-            for packet in encoder.encode(&input(&data), pts).unwrap() {
+            for packet in encoder.encode(&input(&data), pts, false).unwrap() {
                 assert_eq!(packet.pts, pts, "packet comes back with its timestamp");
                 pictures.extend(decoder.decode(&packet.data, packet.pts).unwrap());
             }
