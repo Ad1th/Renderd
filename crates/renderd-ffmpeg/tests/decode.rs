@@ -7,6 +7,7 @@ use renderd_ffmpeg::{nv12, Codec, Decoder, Picture};
 
 const H264: &[u8] = include_bytes!("fixtures/pattern_200x120.h264");
 const HEVC: &[u8] = include_bytes!("fixtures/pattern_264x152.h265");
+const HEVC_MAIN10: &[u8] = include_bytes!("fixtures/pattern_264x152_main10.h265");
 
 /// Background and block colours, as (Y, Cb, Cr).
 const BACKGROUND: (u8, u8, u8) = (60, 90, 170);
@@ -94,6 +95,13 @@ fn h264_decodes_with_cropping_and_strides_removed() {
 fn hevc_decodes_with_strides_removed() {
     assert_eq!(access_units(HEVC, Codec::Hevc).len(), 6);
     check_pattern(&decode_all(HEVC, Codec::Hevc), 264, 152);
+}
+
+/// A 10-bit stream decodes to a layout the renderer cannot read, so it is
+/// converted down to 8-bit NV12 with the same picture.
+#[test]
+fn hevc_main10_is_converted_to_eight_bit_nv12() {
+    check_pattern(&decode_all(HEVC_MAIN10, Codec::Hevc), 264, 152);
 }
 
 /// Asking for hardware decode must still decode correctly when there is no

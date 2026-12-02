@@ -10,6 +10,7 @@ use ffmpeg_sys_next as ff;
 use crate::error::check;
 use crate::nv12::{self, Plane};
 use crate::raw::{CodecContext, Frame, Packet};
+use crate::scale::{alloc_frame, Image, Scaler};
 use crate::{Codec, Error, VaapiDevice};
 
 /// One decoded picture, in the packed NV12 layout of [`crate::nv12`].
@@ -38,6 +39,10 @@ pub struct Decoder {
     frame: Frame,
     /// Receives a GPU picture copied back to system memory.
     transfer: Frame,
+    /// Converts pictures in any other layout (10-bit, 4:4:4) to NV12.
+    scaler: Scaler,
+    /// Receives such a converted picture.
+    converted: Frame,
     /// The VA-API device the context decodes on, if any.
     device: Option<VaapiDevice>,
     /// Whether the last picture came off the GPU.
@@ -87,6 +92,8 @@ impl Decoder {
             packet: Packet::alloc()?,
             frame: Frame::alloc()?,
             transfer: Frame::alloc()?,
+            scaler: Scaler::new(),
+            converted: Frame::alloc()?,
             device,
             hardware: false,
         })
@@ -190,18 +197,35 @@ impl Decoder {
         } else {
             frame.pts
         };
-        if !self.hardware {
-            // SAFETY: a software frame's planes are in system memory.
-            return unsafe { pack(frame, pts, false) };
+        let mut source = if self.hardware {
+            // SAFETY: both frames are owned here; the destination is empty,
+            // so FFmpeg allocates it in the surface's software format (NV12
+            // for 8-bit streams, P010 for 10-bit) and copies the surface in.
+            check("av_hwframe_transfer_data", unsafe {
+                ff::av_hwframe_transfer_data(self.transfer.as_ptr(), self.frame.as_ptr(), 0)
+            })?;
+            self.transfer.as_ptr().cast_const()
+        } else {
+            self.frame.as_ptr().cast_const()
+        };
+        // SAFETY: `source` is one of this decoder's frames, holding a picture
+        // in system memory.
+        let picture = unsafe { &*source };
+        if !is_packable(picture.format) {
+            // SAFETY: as above; the description is used before any unref.
+            let image = unsafe { Image::of_frame(picture)? };
+            alloc_frame(
+                &mut self.converted,
+                AVPixelFormat::AV_PIX_FMT_NV12,
+                image.width,
+                image.height,
+            )?;
+            self.scaler.convert(&image, &mut self.converted)?;
+            source = self.converted.as_ptr();
         }
-        // SAFETY: both frames are owned here; the destination is empty, so
-        // FFmpeg allocates it in the surface's software format (NV12 for
-        // 8-bit streams) and copies the surface into it.
-        check("av_hwframe_transfer_data", unsafe {
-            ff::av_hwframe_transfer_data(self.transfer.as_ptr(), self.frame.as_ptr(), 0)
-        })?;
-        // SAFETY: the transfer filled `self.transfer` in system memory.
-        unsafe { pack(&*self.transfer.as_ptr(), pts, true) }
+        // SAFETY: `source` now holds an NV12 or 4:2:0 planar picture in
+        // system memory.
+        unsafe { pack(&*source, pts, self.hardware) }
     }
 }
 
@@ -334,6 +358,18 @@ fn open_context(codec: Codec, device: Option<&VaapiDevice>) -> Result<CodecConte
     let mut opts = ptr::null_mut();
     ctx.open(decoder, &mut opts)?;
     Ok(ctx)
+}
+
+/// Whether [`pack`] copies `format` directly; anything else is converted to
+/// NV12 first.
+fn is_packable(format: i32) -> bool {
+    [
+        AVPixelFormat::AV_PIX_FMT_NV12,
+        AVPixelFormat::AV_PIX_FMT_YUV420P,
+        AVPixelFormat::AV_PIX_FMT_YUVJ420P,
+    ]
+    .iter()
+    .any(|&f| f as i32 == format)
 }
 
 /// The rows of a plane starting at `data` with stride `stride`, long enough

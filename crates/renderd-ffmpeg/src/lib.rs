@@ -31,6 +31,8 @@ mod log;
 pub mod nv12;
 #[cfg(target_os = "linux")]
 mod raw;
+#[cfg(target_os = "linux")]
+mod scale;
 
 #[cfg(target_os = "linux")]
 pub use codec::Codec;
