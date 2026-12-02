@@ -16,7 +16,11 @@
 #![allow(clippy::doc_markdown)]
 
 #[cfg(target_os = "linux")]
+mod codec;
+#[cfg(target_os = "linux")]
 mod error;
 
+#[cfg(target_os = "linux")]
+pub use codec::Codec;
 #[cfg(target_os = "linux")]
 pub use error::Error;
