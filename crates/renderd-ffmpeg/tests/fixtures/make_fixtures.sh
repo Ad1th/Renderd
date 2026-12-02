@@ -43,6 +43,13 @@ ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt yuv420p -s 200x120 -
     -x264-params repeat-headers=1 -bsf:v h264_metadata=aud=insert,filter_units=remove_types=6 \
     -f h264 pattern_200x120.h264
 
+# A second, smaller H.264 stream, for following a resolution change.
+pattern 136 72 2 small
+ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt yuv420p -s 136x72 -r 60 \
+    -i "$work/small.yuv" -c:v libx264 -preset medium -tune zerolatency -qp 12 -bf 0 -g 250 \
+    -x264-params repeat-headers=1 -bsf:v h264_metadata=aud=insert,filter_units=remove_types=6 \
+    -f h264 pattern_136x72.h264
+
 pattern 264 152 6 hevc
 ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt yuv420p -s 264x152 -r 60 \
     -i "$work/hevc.yuv" -c:v libx265 -preset medium -tune zerolatency \

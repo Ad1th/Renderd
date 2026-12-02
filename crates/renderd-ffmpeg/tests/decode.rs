@@ -6,6 +6,7 @@
 use renderd_ffmpeg::{nv12, Codec, Decoder, Picture};
 
 const H264: &[u8] = include_bytes!("fixtures/pattern_200x120.h264");
+const H264_SMALL: &[u8] = include_bytes!("fixtures/pattern_136x72.h264");
 const HEVC: &[u8] = include_bytes!("fixtures/pattern_264x152.h265");
 const HEVC_MAIN10: &[u8] = include_bytes!("fixtures/pattern_264x152_main10.h265");
 
@@ -126,6 +127,22 @@ fn hardware_requested_decodes_the_same_picture() {
 fn software_pictures_say_so() {
     let pictures = decode_all(H264, Codec::H264);
     assert!(pictures.iter().all(|p| !p.hardware));
+}
+
+/// The host changes resolution by sending a keyframe with new parameter
+/// sets; the same decoder must follow it.
+#[test]
+fn a_keyframe_with_new_parameter_sets_changes_the_size() {
+    let big = access_units(H264, Codec::H264);
+    let small = access_units(H264_SMALL, Codec::H264);
+    let mut decoder = Decoder::new(Codec::H264).unwrap();
+    let mut sizes = Vec::new();
+    for (pts, unit) in (0_i64..).zip([big[0], big[1], small[0], small[1]]) {
+        for picture in decoder.decode(unit, pts).unwrap() {
+            sizes.push((picture.width, picture.height));
+        }
+    }
+    assert_eq!(sizes, [(200, 120), (200, 120), (136, 72), (136, 72)]);
 }
 
 #[test]
