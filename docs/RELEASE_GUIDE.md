@@ -103,3 +103,15 @@ git push origin v0.3.0
 ```
 
 Once pushed, GitHub Actions will automatically compile binaries, generate checksums, and publish the GitHub Release.
+
+### Step 5: Check the Linux assets
+
+After the release is published, confirm that it lists the tarball, `.deb` and `.rpm` for both `x86_64` and `aarch64`, and that `SHA256SUMS.txt` has a line for each. Then try the installer against it on a Linux machine:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ad1th/Renderd/main/install.sh | sh -s -- --version vX.Y.Z
+renderd-host --version
+sh install.sh --uninstall
+```
+
+`install.sh` reads the latest non-prerelease release unless `--version` is given, so a pre-release tag is installed only by naming it. If a Linux build fails, fix it and re-run the `Release` workflow from the Actions tab with the tag name; `publish-release` waits for all builds.
