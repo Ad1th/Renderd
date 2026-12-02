@@ -59,6 +59,17 @@ cargo nextest run --workspace
 cargo deny check
 ```
 
+Linux checks you can run locally (they are also run on every pull request):
+
+```bash
+shellcheck -s sh install.sh
+shellcheck tools/package-linux/*.sh tools/install-tests/run.sh
+tools/package-linux/test-package.sh     # needs dpkg-deb and rpmbuild
+tools/install-tests/run.sh
+```
+
+To try a full Linux package by hand, build the binaries (see [LINUX.md](LINUX.md)) and run `tools/package-linux/package.sh <version> <x86_64|aarch64>`. The files land in `dist/`.
+
 ### Step 2: Update CHANGELOG.md
 
 Ensure all changes since the previous tag are listed under `## [vX.Y.Z] — YYYY-MM-DD` in `CHANGELOG.md`.
