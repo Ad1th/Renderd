@@ -130,6 +130,19 @@ impl Packet {
         Ok(())
     }
 
+    /// The packet's payload.
+    pub fn data(&self) -> &[u8] {
+        // SAFETY: `self.0` is a live packet; when it holds data, `data`
+        // points at `size` readable bytes that live until the next unref.
+        unsafe {
+            let p = &*self.0;
+            match usize::try_from(p.size) {
+                Ok(len) if !p.data.is_null() => std::slice::from_raw_parts(p.data, len),
+                _ => &[],
+            }
+        }
+    }
+
     /// Releases the data the packet references, keeping the packet itself.
     pub fn unref(&mut self) {
         // SAFETY: `self.0` is a live packet owned here.
@@ -162,7 +175,9 @@ mod tests {
         };
         assert_eq!(size, 5);
         assert_eq!(bytes, [0, 0, 1, 9, 0xF0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(packet.data(), [0, 0, 1, 9, 0xF0]);
         packet.unref();
+        assert_eq!(packet.data(), [0_u8; 0]);
         // SAFETY: an unreferenced packet is still a valid AVPacket.
         assert_eq!(unsafe { (*packet.as_ptr()).size }, 0);
     }

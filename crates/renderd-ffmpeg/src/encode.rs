@@ -1,0 +1,418 @@
+//! Low-latency H.264 and HEVC encoding of captured pictures.
+
+use std::collections::VecDeque;
+use std::ffi::{CStr, CString};
+use std::ptr;
+
+use ff::AVPixelFormat;
+use ffmpeg_sys_next as ff;
+
+use crate::error::check;
+use crate::raw::{CodecContext, Frame, Packet};
+use crate::scale::{alloc_frame, Scaler};
+use crate::{Codec, Error, Input};
+
+/// How an encoder is set up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncoderConfig {
+    /// The codec to produce.
+    pub codec: Codec,
+    /// Width of the encoded picture; input of another size is scaled.
+    pub width: u32,
+    /// Height of the encoded picture.
+    pub height: u32,
+    /// Frames per second the capture runs at, which rate control budgets
+    /// for.
+    pub frame_rate: u32,
+    /// Target bitrate in kilobits per second.
+    pub bitrate_kbps: u32,
+}
+
+/// One encoded frame: an Annex-B access unit with start codes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncodedPacket {
+    /// The NAL units.
+    pub data: Vec<u8>,
+    /// Whether this is a keyframe the decoder can start from.
+    pub keyframe: bool,
+    /// The timestamp the frame was submitted with.
+    pub pts: i64,
+}
+
+/// Frames submitted but not yet out of the encoder. With no B-frames and no
+/// lookahead every encoder used here returns a frame's packet before taking
+/// many more, so this is generous.
+const MAX_IN_FLIGHT: usize = 32;
+
+/// An open encoder.
+pub struct Encoder {
+    config: EncoderConfig,
+    /// FFmpeg's name for the encoder in use, such as `libx264`.
+    name: &'static str,
+    ctx: CodecContext,
+    /// The picture in the encoder's input format, rewritten every frame.
+    frame: Frame,
+    packet: Packet,
+    scaler: Scaler,
+    /// The encoder's own timestamp for the next frame. Encoders run on a
+    /// constant frame rate clock, whatever the capture timestamps do.
+    next_pts: i64,
+    /// Encoder timestamp and caller timestamp of each frame in flight.
+    in_flight: VecDeque<(i64, i64)>,
+}
+
+impl std::fmt::Debug for Encoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Encoder")
+            .field("name", &self.name)
+            .field("config", &self.config)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Encoder {
+    /// Opens the first encoder for `config.codec` that works on this
+    /// machine.
+    ///
+    /// Software H.264 comes from libopenh264, which the static release
+    /// build includes, or from libx264 in a distribution's FFmpeg.
+    pub fn new(config: EncoderConfig) -> Result<Self, Error> {
+        crate::route_logs_to_tracing();
+        let mut tried = Vec::new();
+        for &name in candidates(config.codec) {
+            match Self::open(name, config) {
+                Ok(encoder) => {
+                    tracing::info!(encoder = name, codec = %config.codec, "Encoder opened");
+                    return Ok(encoder);
+                }
+                Err(e) => {
+                    tracing::debug!(encoder = name, "Encoder unavailable: {e}");
+                    tried.push(format!("{name}: {e}"));
+                }
+            }
+        }
+        Err(Error::NoEncoder {
+            codec: config.codec.name(),
+            tried: if tried.is_empty() {
+                "none".to_string()
+            } else {
+                tried.join("; ")
+            },
+        })
+    }
+
+    fn open(name: &'static str, config: EncoderConfig) -> Result<Self, Error> {
+        let int = |v: u32| {
+            i32::try_from(v).map_err(|_| Error::InvalidInput(format!("{v} is out of range")))
+        };
+        let (width, height, fps) = (
+            int(config.width)?,
+            int(config.height)?,
+            int(config.frame_rate.max(1))?,
+        );
+        let c_name = CString::new(name).map_err(|_| Error::Missing(name.to_string()))?;
+        // SAFETY: the name is NUL-terminated; the descriptor returned lives
+        // for the whole program.
+        let codec = unsafe { ff::avcodec_find_encoder_by_name(c_name.as_ptr()) };
+        if codec.is_null() {
+            return Err(Error::Missing(name.to_string()));
+        }
+        let format = AVPixelFormat::AV_PIX_FMT_YUV420P;
+        let mut ctx = CodecContext::alloc(codec)?;
+        // SAFETY: the context is freshly allocated and not yet opened, which
+        // is when these fields may be set.
+        unsafe {
+            let c = &mut *ctx.as_ptr();
+            c.width = width;
+            c.height = height;
+            c.pix_fmt = format;
+            c.time_base = ff::AVRational { num: 1, den: fps };
+            c.framerate = ff::AVRational { num: fps, den: 1 };
+            // No B-frames: each frame goes out as soon as it is encoded.
+            c.max_b_frames = 0;
+            // Keyframes come when the viewer asks for one; a periodic one
+            // every 20 seconds, as on macOS, bounds how long damage can last.
+            c.gop_size = fps.saturating_mul(20);
+            c.bit_rate = i64::from(config.bitrate_kbps) * 1000;
+            // Slice threads only, which encode one frame in parallel; frame
+            // threads add a frame of delay per thread.
+            c.thread_type = ff::FF_THREAD_SLICE;
+            c.thread_count = 0;
+            // Tag the stream as what it is, BT.709 limited range, which is
+            // what the viewer's renderers assume.
+            c.color_primaries = ff::AVColorPrimaries::AVCOL_PRI_BT709;
+            c.color_trc = ff::AVColorTransferCharacteristic::AVCOL_TRC_BT709;
+            c.colorspace = ff::AVColorSpace::AVCOL_SPC_BT709;
+            c.color_range = ff::AVColorRange::AVCOL_RANGE_MPEG;
+        }
+        let mut opts = Options::new();
+        for &(key, value) in options(name) {
+            opts.set(key, value);
+        }
+        ctx.open(codec, &mut opts.0)?;
+        opts.warn_unused(name);
+
+        let mut frame = Frame::alloc()?;
+        alloc_frame(&mut frame, format, width, height)?;
+        Ok(Self {
+            config,
+            name,
+            ctx,
+            frame,
+            packet: Packet::alloc()?,
+            scaler: Scaler::new(),
+            next_pts: 0,
+            in_flight: VecDeque::new(),
+        })
+    }
+
+    /// FFmpeg's name for the encoder in use, such as `h264_vaapi`.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The settings the encoder was opened with.
+    #[must_use]
+    pub const fn config(&self) -> &EncoderConfig {
+        &self.config
+    }
+
+    /// Encodes one captured picture, scaling it to the encoder's size if it
+    /// differs, and returns every packet that came out. `pts` comes back on
+    /// this picture's packet.
+    pub fn encode(&mut self, input: &Input<'_>, pts: i64) -> Result<Vec<EncodedPacket>, Error> {
+        let image = input.image()?;
+        // SAFETY: the frame is owned here. The encoder may still hold a
+        // reference to the previous picture's buffers; this copies them
+        // away first if so.
+        check("av_frame_make_writable", unsafe {
+            ff::av_frame_make_writable(self.frame.as_ptr())
+        })?;
+        self.scaler.convert(&image, &mut self.frame)?;
+        let encoder_pts = self.next_pts;
+        self.next_pts += 1;
+        // SAFETY: the frame is owned here and holds the converted picture.
+        unsafe { (*self.frame.as_ptr()).pts = encoder_pts };
+        if self.in_flight.len() == MAX_IN_FLIGHT {
+            self.in_flight.pop_front();
+        }
+        self.in_flight.push_back((encoder_pts, pts));
+
+        let mut packets = Vec::new();
+        let mut ret = self.send(self.frame.as_ptr());
+        if ret == ff::AVERROR(ff::EAGAIN) {
+            // Output is waiting; take it and offer the frame again.
+            self.drain(&mut packets)?;
+            ret = self.send(self.frame.as_ptr());
+        }
+        check("avcodec_send_frame", ret)?;
+        self.drain(&mut packets)?;
+        Ok(packets)
+    }
+
+    fn send(&self, frame: *const ff::AVFrame) -> i32 {
+        // SAFETY: the context is open; `frame` is null or a frame of the
+        // encoder's size and input format.
+        unsafe { ff::avcodec_send_frame(self.ctx.as_ptr(), frame) }
+    }
+
+    /// Moves every finished packet into `out`.
+    fn drain(&mut self, out: &mut Vec<EncodedPacket>) -> Result<(), Error> {
+        loop {
+            // SAFETY: the context is open and the packet is owned here.
+            let ret =
+                unsafe { ff::avcodec_receive_packet(self.ctx.as_ptr(), self.packet.as_ptr()) };
+            if ret == ff::AVERROR(ff::EAGAIN) || ret == ff::AVERROR_EOF {
+                return Ok(());
+            }
+            check("avcodec_receive_packet", ret)?;
+            // SAFETY: avcodec_receive_packet just filled the packet.
+            let (encoder_pts, flags) = unsafe {
+                let p = &*self.packet.as_ptr();
+                (p.pts, p.flags)
+            };
+            let packet = EncodedPacket {
+                data: self.packet.data().to_vec(),
+                keyframe: flags & ff::AV_PKT_FLAG_KEY != 0,
+                pts: self.caller_pts(encoder_pts),
+            };
+            self.packet.unref();
+            out.push(packet);
+        }
+    }
+
+    /// The caller's timestamp for the frame the encoder stamped
+    /// `encoder_pts`, forgetting it and any older frame.
+    fn caller_pts(&mut self, encoder_pts: i64) -> i64 {
+        while let Some(&(ours, theirs)) = self.in_flight.front() {
+            self.in_flight.pop_front();
+            if ours == encoder_pts {
+                return theirs;
+            }
+        }
+        encoder_pts
+    }
+}
+
+/// The encoders to try for `codec`, best first.
+const fn candidates(codec: Codec) -> &'static [&'static str] {
+    match codec {
+        // libopenh264 is BSD licensed and goes in the static LGPL build;
+        // libx264 is GPL and only found in a distribution's FFmpeg.
+        Codec::H264 => &["libopenh264", "libx264"],
+        // No software HEVC encoder is fast enough for live use.
+        Codec::Hevc => &[],
+    }
+}
+
+/// Private options for the encoder called `name`, tuned for latency.
+fn options(name: &str) -> &'static [(&'static CStr, &'static str)] {
+    match name {
+        "libx264" => &[
+            (c"preset", "veryfast"),
+            // No lookahead, no frame threads, no B-frames.
+            (c"tune", "zerolatency"),
+        ],
+        // Rate control on the bitrate rather than a quality target.
+        "libopenh264" => &[(c"rc_mode", "bitrate")],
+        _ => &[],
+    }
+}
+
+/// An `AVDictionary` of encoder options, freed on drop.
+struct Options(*mut ff::AVDictionary);
+
+impl Options {
+    const fn new() -> Self {
+        Self(ptr::null_mut())
+    }
+
+    fn set(&mut self, key: &CStr, value: &str) {
+        let Ok(value) = CString::new(value) else {
+            return;
+        };
+        // SAFETY: both strings are NUL-terminated and copied by FFmpeg;
+        // `self.0` is null or a dictionary owned here.
+        unsafe { ff::av_dict_set(&mut self.0, key.as_ptr(), value.as_ptr(), 0) };
+    }
+
+    /// Logs options the encoder did not take, which avcodec_open2 leaves
+    /// behind. An older FFmpeg may lack one; the encoder still works.
+    fn warn_unused(&self, encoder: &str) {
+        let mut entry: *const ff::AVDictionaryEntry = ptr::null();
+        loop {
+            // SAFETY: `self.0` is null or a dictionary owned here; the empty
+            // key with IGNORE_SUFFIX walks every entry after `entry`.
+            entry =
+                unsafe { ff::av_dict_get(self.0, c"".as_ptr(), entry, ff::AV_DICT_IGNORE_SUFFIX) };
+            if entry.is_null() {
+                return;
+            }
+            // SAFETY: a returned entry has NUL-terminated key and value.
+            let key = unsafe { CStr::from_ptr((*entry).key) };
+            tracing::debug!(encoder, option = %key.to_string_lossy(), "Encoder ignored option");
+        }
+    }
+}
+
+impl Drop for Options {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is null or a dictionary owned here.
+        unsafe { ff::av_dict_free(&mut self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Decoder, InputFormat};
+
+    const WIDTH: u32 = 160;
+    const HEIGHT: u32 = 96;
+
+    /// A grey BGRx picture with a lighter 32x32 block at `x`.
+    fn picture(x: usize) -> Vec<u8> {
+        let (w, h) = (WIDTH as usize, HEIGHT as usize);
+        let mut data = vec![64; w * h * 4];
+        for row in 32..64 {
+            data[(row * w + x) * 4..(row * w + x + 32) * 4].fill(200);
+        }
+        data
+    }
+
+    fn input(data: &[u8]) -> Input<'_> {
+        Input {
+            data,
+            width: WIDTH,
+            height: HEIGHT,
+            stride: WIDTH as usize * 4,
+            format: InputFormat::Bgrx,
+        }
+    }
+
+    fn config() -> EncoderConfig {
+        EncoderConfig {
+            codec: Codec::H264,
+            width: WIDTH,
+            height: HEIGHT,
+            frame_rate: 60,
+            bitrate_kbps: 2_000,
+        }
+    }
+
+    /// A software H.264 encoder, or `None` where FFmpeg has none.
+    fn software_encoder() -> Option<Encoder> {
+        match Encoder::new(config()) {
+            Ok(encoder) => Some(encoder),
+            Err(e) => {
+                eprintln!("skipping: {e}");
+                None
+            }
+        }
+    }
+
+    /// The luma value at (`x`, `y`) of a packed NV12 picture.
+    fn luma(data: &[u8], x: usize, y: usize) -> u8 {
+        data[y * WIDTH as usize + x]
+    }
+
+    #[test]
+    fn hevc_has_no_software_encoder() {
+        let config = EncoderConfig {
+            codec: Codec::Hevc,
+            ..config()
+        };
+        assert_eq!(candidates(Codec::Hevc), [] as [&str; 0]);
+        if let Err(e) = Encoder::new(config) {
+            assert!(matches!(e, Error::NoEncoder { codec: "hevc", .. }), "{e}");
+        }
+    }
+
+    #[test]
+    fn software_h264_round_trips_through_the_decoder() {
+        let Some(mut encoder) = software_encoder() else {
+            return;
+        };
+        let mut decoder = Decoder::new(Codec::H264).unwrap();
+        let mut pictures = Vec::new();
+        for i in 0..5 {
+            let data = picture(16 + 16 * i);
+            let pts = 1_000 + i64::try_from(i).unwrap();
+            for packet in encoder.encode(&input(&data), pts).unwrap() {
+                assert_eq!(packet.pts, pts, "packet comes back with its timestamp");
+                pictures.extend(decoder.decode(&packet.data, packet.pts).unwrap());
+            }
+        }
+        assert_eq!(pictures.len(), 5);
+        for (i, picture) in pictures.iter().enumerate() {
+            assert_eq!((picture.width, picture.height), (WIDTH, HEIGHT));
+            // Full-range grey 64 and 200 in BT.709 limited range.
+            let block_x = 16 + 16 * i + 16;
+            let background = luma(&picture.data, 4, 4);
+            let block = luma(&picture.data, block_x, 48);
+            assert!(background.abs_diff(71) <= 6, "background {background}");
+            assert!(block.abs_diff(188) <= 6, "block {block}");
+        }
+    }
+}

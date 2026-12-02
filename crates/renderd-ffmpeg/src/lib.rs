@@ -22,9 +22,13 @@ mod codec;
 #[cfg(target_os = "linux")]
 mod decode;
 #[cfg(target_os = "linux")]
+mod encode;
+#[cfg(target_os = "linux")]
 mod error;
 #[cfg(target_os = "linux")]
 mod hw;
+#[cfg(target_os = "linux")]
+mod input;
 #[cfg(target_os = "linux")]
 mod log;
 #[cfg(target_os = "linux")]
@@ -39,8 +43,12 @@ pub use codec::Codec;
 #[cfg(target_os = "linux")]
 pub use decode::{hevc_decodes_in_hardware, Decoder, Picture};
 #[cfg(target_os = "linux")]
+pub use encode::{EncodedPacket, Encoder, EncoderConfig};
+#[cfg(target_os = "linux")]
 pub use error::Error;
 #[cfg(target_os = "linux")]
 pub use hw::{VaapiDevice, VAAPI_DEVICE_ENV};
+#[cfg(target_os = "linux")]
+pub use input::{Input, InputFormat};
 #[cfg(target_os = "linux")]
 pub use log::route_logs_to_tracing;
