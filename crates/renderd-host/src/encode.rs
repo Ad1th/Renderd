@@ -776,6 +776,77 @@ impl EncodePipeline {
         Ok(Submitted::Encoded)
     }
 
+    /// Submits a frame captured in system memory to the `FFmpeg` encoder,
+    /// reporting whether it was encoded or skipped because the send queue is
+    /// deep.
+    ///
+    /// A frame of another size than the session's, such as a mirrored
+    /// monitor at its native size, is scaled to the session's size. Its
+    /// packets go into the ring before this returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the frame is malformed, no
+    /// session is running, or the encoder fails.
+    #[cfg(target_os = "linux")]
+    pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
+        use crate::frame::RawFormat;
+        use renderd_ffmpeg::InputFormat;
+
+        frame.validate()?;
+        // As on macOS: shed a deep send queue before encoding, where a
+        // skipped frame costs nothing. A pending keyframe request stays.
+        if self.link.should_skip_frame(self.current_bitrate()) {
+            return Ok(Submitted::Skipped);
+        }
+        let pts_ns = self.monotonic_pts(frame.pts_ns);
+        let input = renderd_ffmpeg::Input {
+            data: &frame.data,
+            width: frame.width,
+            height: frame.height,
+            stride: frame.stride as usize,
+            format: match frame.format {
+                RawFormat::Bgrx => InputFormat::Bgrx,
+                RawFormat::Bgra => InputFormat::Bgra,
+                RawFormat::Rgbx => InputFormat::Rgbx,
+                RawFormat::Rgba => InputFormat::Rgba,
+                RawFormat::Nv12 => InputFormat::Nv12,
+            },
+        };
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| HostError::Initialization("EncodePipeline mutex poisoned".into()))?;
+        let Some(encoder) = guard.as_mut() else {
+            return Err(HostError::Initialization(
+                "no encoder session; the frame was not encoded".into(),
+            ));
+        };
+        let force_kf = self.keyframes.take(self.current_bitrate());
+        self.frame_counter.fetch_add(1, Ordering::SeqCst);
+        let packets = match encoder.encode(&input, pts_ns, force_kf) {
+            Ok(packets) => packets,
+            Err(e) => {
+                drop(guard);
+                if force_kf {
+                    // The IDR never reached the encoder; keep the request.
+                    self.keyframes.request();
+                }
+                return Err(HostError::Initialization(format!(
+                    "FFmpeg encode failed: {e}"
+                )));
+            }
+        };
+        for packet in packets {
+            self.deliver(packet);
+        }
+        // Released only now, so that frames from the two threads that submit
+        // (capture and the still-screen refiner) enter the ring in the order
+        // they were encoded.
+        drop(guard);
+        Ok(Submitted::Encoded)
+    }
+
     /// Submits a frame captured in system memory, reporting whether it was
     /// encoded or skipped because the send queue is deep.
     ///
@@ -786,7 +857,7 @@ impl EncodePipeline {
     /// # Errors
     ///
     /// Returns [`HostError::Initialization`] if the frame is malformed.
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
         frame.validate()?;
         if self.link.should_skip_frame(self.current_bitrate()) {
@@ -1026,7 +1097,7 @@ mod tests {
         pipeline.shutdown();
     }
 
-    /// On Linux a resize swaps in a new FFmpeg encoder session, and a codec
+    /// On Linux a resize swaps in a new `FFmpeg` encoder session, and a codec
     /// with no encoder on this machine fails to start rather than streaming
     /// nothing.
     #[cfg(target_os = "linux")]
@@ -1042,6 +1113,60 @@ mod tests {
         if !renderd_ffmpeg::encodable_codecs().contains(&renderd_ffmpeg::Codec::Hevc) {
             assert!(pipeline.init(320, 192, 2_000, "hevc", 60).is_err());
         }
+    }
+
+    /// A grey frame of `width` x `height`, blue, green, red and a spare byte per pixel.
+    #[cfg(target_os = "linux")]
+    fn grey_frame(width: u32, height: u32, pts_ns: i64) -> crate::frame::RawFrame {
+        crate::frame::RawFrame {
+            width,
+            height,
+            stride: width * 4,
+            format: crate::frame::RawFormat::Bgrx,
+            data: Bytes::from(vec![128; (width * height * 4) as usize]),
+            pts_ns,
+        }
+    }
+
+    /// Captured frames come out of the ring as encoded frames with ids in
+    /// order, the first a keyframe, and the counters the refiner reads move
+    /// with them. A frame at another size is scaled to the session's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_frames_are_encoded_into_the_ring() {
+        let pipeline = EncodePipeline::new();
+        if pipeline.init(320, 192, 2_000, "h264", 60).is_err() {
+            return; // no H.264 encoder in this FFmpeg
+        }
+        let receiver = pipeline.receiver();
+        let frames = [
+            grey_frame(320, 192, 1_000_000),
+            grey_frame(320, 192, 2_000_000),
+            // A monitor at its native size, larger than the stream.
+            grey_frame(640, 360, 3_000_000),
+        ];
+        let mut decoder = renderd_ffmpeg::Decoder::new(renderd_ffmpeg::Codec::H264).unwrap();
+        for (id, frame) in (1_u64..).zip(&frames) {
+            assert_eq!(pipeline.submit_frame(frame).unwrap(), Submitted::Encoded);
+            assert_eq!(pipeline.frames_output(), id);
+            let encoded = receiver.try_recv().expect("an encoded frame");
+            assert_eq!(encoded.frame_id, id);
+            assert_eq!(encoded.pts_ns, frame.pts_ns);
+            assert_eq!(encoded.is_keyframe, id == 1);
+            assert_eq!(pipeline.last_frame_bytes(), encoded.data.len());
+            let pictures = decoder.decode(&encoded.data, 0).unwrap();
+            assert_eq!((pictures[0].width, pictures[0].height), (320, 192));
+        }
+
+        // A request this soon after the first keyframe waits on the gate
+        // and stays pending, rather than being lost.
+        pipeline.force_keyframe();
+        pipeline.submit_frame(&frames[0]).unwrap();
+        assert!(!receiver.try_recv().unwrap().is_keyframe);
+        assert!(pipeline.keyframe_pending());
+
+        pipeline.shutdown();
+        assert!(pipeline.submit_frame(&frames[0]).is_err(), "no session");
     }
 
     #[test]
