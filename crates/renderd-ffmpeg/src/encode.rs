@@ -133,7 +133,7 @@ impl Encoder {
         if codec.is_null() {
             return Err(Error::Missing(name.to_string()));
         }
-        let format = AVPixelFormat::AV_PIX_FMT_YUV420P;
+        let format = input_format(name);
         let mut ctx = CodecContext::alloc(codec)?;
         // SAFETY: the context is freshly allocated and not yet opened, which
         // is when these fields may be set.
@@ -419,13 +419,28 @@ fn ensure_parameter_sets(packet: &mut EncodedPacket, codec: Codec, last: &mut Ve
 }
 
 /// The encoders to try for `codec`, best first.
+///
+/// NVENC goes first where it opens, which needs an NVIDIA GPU and driver.
+/// Of the software encoders, libopenh264 is BSD licensed and goes in the
+/// static LGPL build; libx264 is GPL and only found in a distribution's
+/// FFmpeg. No software HEVC encoder is fast enough for live use, so HEVC
+/// is only offered with a hardware encoder.
 const fn candidates(codec: Codec) -> &'static [&'static str] {
     match codec {
-        // libopenh264 is BSD licensed and goes in the static LGPL build;
-        // libx264 is GPL and only found in a distribution's FFmpeg.
-        Codec::H264 => &["libopenh264", "libx264"],
-        // No software HEVC encoder is fast enough for live use.
-        Codec::Hevc => &[],
+        Codec::H264 => &["h264_nvenc", "libopenh264", "libx264"],
+        Codec::Hevc => &["hevc_nvenc"],
+    }
+}
+
+/// The pixel format the encoder called `name` is fed.
+fn input_format(name: &str) -> AVPixelFormat {
+    if name.ends_with("_nvenc") {
+        // NVENC takes NV12 natively; it would convert anything else on the
+        // GPU with its own idea of the colour matrix.
+        AVPixelFormat::AV_PIX_FMT_NV12
+    } else {
+        // OpenH264 accepts nothing else.
+        AVPixelFormat::AV_PIX_FMT_YUV420P
     }
 }
 
@@ -442,6 +457,21 @@ fn options(name: &str) -> &'static [(&'static CStr, &'static str)] {
         ],
         // Rate control on the bitrate rather than a quality target.
         "libopenh264" => &[(c"rc_mode", "bitrate")],
+        "h264_nvenc" | "hevc_nvenc" => &[
+            // The fastest preset with the ultra-low-latency tuning.
+            (c"preset", "p1"),
+            (c"tune", "ull"),
+            (c"zerolatency", "1"),
+            // Hand each frame back as soon as it is encoded.
+            (c"delay", "0"),
+            (c"rc-lookahead", "0"),
+            // Constant bitrate within the small buffer set on the context.
+            (c"rc", "cbr"),
+            (c"forced-idr", "1"),
+            // An unrequested I-frame on a scene cut is a burst the link
+            // did not ask for.
+            (c"no-scenecut", "1"),
+        ],
         _ => &[],
     }
 }
@@ -673,12 +703,23 @@ mod tests {
     }
 
     #[test]
+    fn nvenc_is_fed_nv12_and_software_planar_yuv() {
+        assert_eq!(input_format("h264_nvenc"), AVPixelFormat::AV_PIX_FMT_NV12);
+        assert_eq!(input_format("hevc_nvenc"), AVPixelFormat::AV_PIX_FMT_NV12);
+        assert_eq!(
+            input_format("libopenh264"),
+            AVPixelFormat::AV_PIX_FMT_YUV420P
+        );
+        assert_eq!(candidates(Codec::H264)[0], "h264_nvenc");
+    }
+
+    #[test]
     fn hevc_has_no_software_encoder() {
         let config = EncoderConfig {
             codec: Codec::Hevc,
             ..config()
         };
-        assert_eq!(candidates(Codec::Hevc), [] as [&str; 0]);
+        assert_eq!(candidates(Codec::Hevc), ["hevc_nvenc"]);
         if let Err(e) = Encoder::new(config) {
             assert!(matches!(e, Error::NoEncoder { codec: "hevc", .. }), "{e}");
         }
