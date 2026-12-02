@@ -71,7 +71,7 @@ printf '{\n  "tag_name": "v9.9.9",\n  "name": "Renderd v9.9.9"\n}\n' > "${RELEAS
 export RENDERD_DOWNLOAD_BASE="file://${RELEASES}"
 export RENDERD_API_URL="file://${RELEASES}/latest.json"
 # Pretend every library is present unless a test says otherwise.
-export RENDERD_LDCONFIG_CMD="printf libva.so.2\nlibva-drm.so.2\nlibdrm.so.2\nlibpipewire-0.3.so.0\nlibgtk-3.so.0\nlibwebkit2gtk-4.1.so.0\n"
+export RENDERD_LDCONFIG_CMD="printf libva.so.2\nlibva-drm.so.2\nlibdrm.so.2\nlibpipewire-0.3.so.0\nlibxkbcommon-x11.so.0\nlibgtk-3.so.0\nlibwebkit2gtk-4.1.so.0\n"
 # A clean PATH entry list keeps the PATH advice predictable.
 export PATH="/usr/bin:/bin"
 
@@ -170,12 +170,12 @@ os_release() {
 HOME_D="$(new_home d)"
 export RENDERD_LDCONFIG_CMD="true"
 out="$(RENDERD_OS_RELEASE="$(os_release ubuntu debian)" HOME="${HOME_D}" sh "${INSTALL}" 2>&1)"
-contains "missing libraries get an apt command on Ubuntu" "${out}" "sudo apt install libdrm2 libgtk-3-0 libpipewire-0.3-0 libva-drm2 libva2 libwebkit2gtk-4.1-0"
+contains "missing libraries get an apt command on Ubuntu" "${out}" "sudo apt install libdrm2 libgtk-3-0 libpipewire-0.3-0 libva-drm2 libva2 libwebkit2gtk-4.1-0 libxkbcommon-x11-0"
 check "the install still finishes without the libraries" test -x "${HOME_D}/.local/bin/renderd"
 out="$(RENDERD_OS_RELEASE="$(os_release fedora '')" HOME="${HOME_D}" sh "${INSTALL}" 2>&1)"
-contains "missing libraries get a dnf command on Fedora" "${out}" "sudo dnf install gtk3 libdrm libva pipewire-libs webkit2gtk4.1"
+contains "missing libraries get a dnf command on Fedora" "${out}" "sudo dnf install gtk3 libdrm libva libxkbcommon-x11 pipewire-libs webkit2gtk4.1"
 out="$(RENDERD_OS_RELEASE="$(os_release arch '')" HOME="${HOME_D}" sh "${INSTALL}" 2>&1)"
-contains "missing libraries get a pacman command on Arch" "${out}" "sudo pacman -S gtk3 libdrm libpipewire libva webkit2gtk-4.1"
+contains "missing libraries get a pacman command on Arch" "${out}" "sudo pacman -S gtk3 libdrm libpipewire libva libxkbcommon-x11 webkit2gtk-4.1"
 out="$(RENDERD_OS_RELEASE="$(os_release plan9 '')" HOME="${HOME_D}" sh "${INSTALL}" 2>&1)"
 contains "an unknown distro gets all three commands" "${out}" "Arch:              sudo pacman -S"
 check "cleanup for the library tests" env HOME="${HOME_D}" sh "${INSTALL}" --uninstall
