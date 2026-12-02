@@ -114,7 +114,11 @@ impl App {
         };
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let renderer: Box<dyn Renderer> = Box::new(SoftRenderer::new());
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "linux")]
+        let decoder: Box<dyn Decoder> = Box::new(crate::decode::FfmpegDecoder::new(
+            config.config.viewer.hw_accel,
+        ));
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         let decoder: Box<dyn Decoder> = Box::new(NullDecoder::new());
 
         Self {
