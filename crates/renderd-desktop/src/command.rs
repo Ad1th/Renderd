@@ -62,7 +62,7 @@ mod tests {
     use crate::settings::Codec;
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn default_host_args_extend_on_the_standard_port() {
         assert_eq!(
             host_args(&HostSettings::default()),
@@ -79,7 +79,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     fn default_host_args_mirror_on_the_standard_port() {
         assert_eq!(
             host_args(&HostSettings::default()),
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     fn a_saved_extend_mode_is_not_passed_where_it_cannot_work() {
         let settings = HostSettings {
             mode: DisplayMode::Extend,
@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn extend_mode_does_not_pass_a_display() {
         let settings = HostSettings {
             display_id: 2,
