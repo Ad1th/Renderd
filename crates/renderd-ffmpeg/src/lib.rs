@@ -22,9 +22,13 @@ mod codec;
 #[cfg(target_os = "linux")]
 mod error;
 #[cfg(target_os = "linux")]
+mod log;
+#[cfg(target_os = "linux")]
 pub mod nv12;
 
 #[cfg(target_os = "linux")]
 pub use codec::Codec;
 #[cfg(target_os = "linux")]
 pub use error::Error;
+#[cfg(target_os = "linux")]
+pub use log::route_logs_to_tracing;

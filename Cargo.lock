@@ -4860,6 +4860,7 @@ version = "1.0.0"
 dependencies = [
  "ffmpeg-sys-next",
  "thiserror 2.0.19",
+ "tracing",
 ]
 
 [[package]]
