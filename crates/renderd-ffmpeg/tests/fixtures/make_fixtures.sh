@@ -49,4 +49,11 @@ ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt yuv420p -s 264x152 -
     -x265-params log-level=error:info=0:bframes=0:keyint=250:qp=12:repeat-headers=1:aud=1 \
     -f hevc pattern_264x152.h265
 
+# The same picture in HEVC Main 10, which decodes to a 10-bit layout the
+# decoder has to convert rather than copy.
+ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt yuv420p -s 264x152 -r 60 \
+    -i "$work/hevc.yuv" -pix_fmt yuv420p10le -c:v libx265 -preset medium -tune zerolatency \
+    -x265-params log-level=error:info=0:bframes=0:keyint=250:qp=12:repeat-headers=1:aud=1 \
+    -f hevc pattern_264x152_main10.h265
+
 ls -l pattern_*
