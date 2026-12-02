@@ -10,7 +10,7 @@ Renderd follows **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH[-PRERELEASE]`)
 
 ### Host Daemon & Viewer Client
 
-The macOS Host Daemon (`renderd-host`) and Windows Viewer Client (`renderd-viewer`) share a unified workspace version number and are released synchronously.
+The macOS Host Daemon (`renderd-host`), the Windows Viewer Client (`renderd-viewer`) and the Linux builds of both share a unified workspace version number and are released synchronously.
 
 - **MAJOR:** Incompatible protocol schema or wire-format changes (e.g. `renderd.proto` envelope changes requiring both sides to upgrade simultaneously).
 - **MINOR:** Backward-compatible new capabilities, new codecs, or additional control messages with fallback.
