@@ -32,7 +32,7 @@ jobs:
           --package renderd-config --package renderd-frame --package renderd-crypto
           --package renderd-abr --package renderd-clock --package renderd-net
           --package renderd-keychain --package renderd-discovery --package renderd-sc-sys
-          --package renderd-vt-sys --package renderd-desktop
+          --package renderd-vt-sys --package renderd-desktop --package latency-bench
           --profile ci
       - name: Upload test results
         if: always()
@@ -63,6 +63,8 @@ jobs:
           --package renderd-keychain --package renderd-discovery
           --package renderd-desktop
           --profile ci
+      - name: Test (viewer reconnect flow)
+        run: cargo nextest run --package renderd-viewer --test reconnect_flow --profile ci
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
