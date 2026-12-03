@@ -60,7 +60,16 @@ jobs:
       - name: Build the viewer
         run: cargo build --release -p renderd-viewer --features static-ffmpeg
 
+      - name: Install newer PipeWire headers
+        # The host's PipeWire bindings do not compile against 22.04's
+        # PipeWire 0.3.48 headers. It is built against newer headers and
+        # still links the system's libpipewire, so the link fails if the
+        # host needs anything that 0.3.48 lacks.
+        run: bash tools/pipewire-headers/install.sh "${{ runner.temp }}/pipewire-headers"
+
       - name: Build the host
+        env:
+          PKG_CONFIG_PATH: ${{ runner.temp }}/pipewire-headers/lib/pkgconfig
         run: cargo build --release -p renderd-host --features static-ffmpeg
 
       - name: Build the desktop app
