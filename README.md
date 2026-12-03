@@ -258,6 +258,13 @@ cargo build --release -p renderd-host --features static-ffmpeg
 cargo build --release -p renderd-desktop
 ```
 
+On Ubuntu 22.04 the host does not build against the system's PipeWire 0.3.48 headers. Install newer headers, which still link the system's PipeWire library, and point the host build at them:
+
+```bash
+bash tools/pipewire-headers/install.sh "$HOME/pipewire-headers"
+PKG_CONFIG_PATH="$HOME/pipewire-headers/lib/pkgconfig" cargo build --release -p renderd-host
+```
+
 `tools/package-linux/package.sh <version> <arch>` turns the three binaries in `target/release` into the tarball, `.deb` and `.rpm` that releases carry.
 
 ---
