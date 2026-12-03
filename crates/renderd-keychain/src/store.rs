@@ -55,6 +55,9 @@ mod tests {
     #[test]
     fn test_keychain_store_trait_compiles() {
         let store = DummyStore;
-        assert!(store.list_pairings().unwrap().is_empty());
+        assert_eq!(
+            store.list_pairings().unwrap(),
+            [] as [crate::entry::PairingEntry; 0]
+        );
     }
 }
