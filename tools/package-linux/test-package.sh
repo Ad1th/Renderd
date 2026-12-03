@@ -71,6 +71,7 @@ for arch in x86_64 aarch64; do
 
   info="$(dpkg-deb --info "${deb}")"
   contains "${arch}: deb package name" "${info}" "^ Package: renderd-stream\$"
+  contains "${arch}: deb conflicts with the unrelated renderd" "${info}" "^ Conflicts: renderd\$"
   contains "${arch}: deb architecture" "${info}" "^ Architecture: ${deb_arch}\$"
   contains "${arch}: deb depends" "${info}" "Depends: libc6 (>= 2.35), libva2"
   contains "${arch}: deb depends on the X11 keyboard library" "${info}" "libxkbcommon-x11-0"

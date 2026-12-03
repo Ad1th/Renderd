@@ -7,6 +7,7 @@ Installed-Size: @INSTALLED_SIZE@
 Maintainer: Renderd contributors <90973387+Ad1th@users.noreply.github.com>
 Homepage: https://github.com/Ad1th/Renderd
 Depends: libc6 (>= 2.35), libva2, libva-drm2, libdrm2, libpipewire-0.3-0, libxkbcommon-x11-0, libwebkit2gtk-4.1-0, libgtk-3-0
+Conflicts: renderd
 Recommends: xdg-desktop-portal, va-driver-all | mesa-va-drivers
 Description: Use another computer's screen as a display over your network
  Renderd streams a computer's screen to another computer on the same
