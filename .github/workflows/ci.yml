@@ -115,6 +115,18 @@ jobs:
           --package renderd-crypto --package renderd-net --package renderd-keychain
           --package renderd-discovery --package renderd-abr --package renderd-clock
           --profile ci
+      - name: Install the end-to-end test's tools
+        # Xvfb gives the viewer a screen; Mesa's software Vulkan and OpenGL
+        # drivers let the GPU presenter run without a GPU.
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri libxkbcommon-x11-0
+      - name: Build the host and viewer for the end-to-end test
+        run: cargo build --package renderd-host --package renderd-viewer
+      - name: End-to-end, software renderer
+        run: tools/e2e-linux/run.sh --codec h264 --renderer soft --seconds 15
+      - name: End-to-end, GPU presenter
+        run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 15
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
