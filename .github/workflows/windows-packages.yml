@@ -1,0 +1,171 @@
+name: Windows packages
+
+# Builds the Windows desktop app and viewer for x86_64 and aarch64 and packs
+# them three ways: an installer (renderd-setup-*.exe), a zip of the app with
+# the viewer, and the viewer-only zip older releases shipped. The x86_64
+# installer is then installed, checked and removed again on the runner.
+#
+# release.yml calls this for tags. Pull requests that touch the Windows
+# packaging run it too, so a release is built the way a pull request was
+# checked.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to put in the file names, like 1.2.0 or 0.0.0-pr.12"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/windows-packages.yml"
+      - "tools/package-windows/**"
+      - "crates/renderd-desktop/**"
+
+env:
+  # Link the C runtime statically, so the binaries run on a PC that does not
+  # have the Visual C++ redistributable.
+  RUSTFLAGS: -C target-feature=+crt-static
+
+jobs:
+  package:
+    name: Package (${{ matrix.target }})
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Work out the version
+        id: version
+        shell: pwsh
+        run: |
+          $Version = "${{ inputs.version }}"
+          if ($Version -eq "") { $Version = "0.0.0-pr.${{ github.event.number }}" }
+          $Version = $Version.TrimStart("v")
+          "version=$Version" >> $env:GITHUB_OUTPUT
+
+      - name: Build the desktop app and the viewer
+        run: cargo build --release --target ${{ matrix.target }} -p renderd-desktop -p renderd-viewer
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - name: Download the WebView2 bootstrapper
+        # Microsoft's small online installer for the WebView2 runtime. The
+        # installer only runs it on a PC that does not have WebView2.
+        shell: pwsh
+        run: |
+          $Path = "$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $Path
+          $Signature = Get-AuthenticodeSignature $Path
+          if ($Signature.Status -ne "Valid" -or $Signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            Write-Error "The WebView2 bootstrapper is not signed by Microsoft: $($Signature.Status) $($Signature.SignerCertificate.Subject)"
+            exit 1
+          }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $Version = "${{ steps.version.outputs.version }}"
+          $Target = "${{ matrix.target }}"
+          $BinDir = "target\$Target\release"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # The installer.
+          .\tools\package-windows\package.ps1 -Version $Version -Target $Target `
+            -WebView2 "$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe"
+          Move-Item "target\dist\renderd-setup-v$Version-$Target.exe" dist\
+
+          # The app and the viewer in one folder, for people who do not want
+          # to install anything.
+          $AppName = "renderd-windows-v$Version-$Target"
+          New-Item -ItemType Directory -Force -Path "stage\$AppName" | Out-Null
+          Copy-Item "$BinDir\renderd.exe", "$BinDir\renderd-viewer.exe" "stage\$AppName\"
+          Compress-Archive -Path "stage\$AppName" -DestinationPath "dist\$AppName.zip"
+
+          # The viewer on its own, as in earlier releases.
+          $ViewerName = "renderd-viewer-v$Version-$Target"
+          New-Item -ItemType Directory -Force -Path "stage\$ViewerName" | Out-Null
+          Copy-Item "$BinDir\renderd-viewer.exe" "stage\$ViewerName\"
+          Compress-Archive -Path "stage\$ViewerName\*" -DestinationPath "dist\$ViewerName.zip"
+
+          Get-ChildItem dist -File | ForEach-Object {
+            $Hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$Hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+          }
+          Get-ChildItem dist
+
+      - name: Install, run and remove (current user)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $Setup = (Get-ChildItem dist\renderd-setup-*.exe).FullName
+          $App = "$env:LOCALAPPDATA\Programs\Renderd"
+          $Process = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=$env:RUNNER_TEMP\install-user.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\install-user.log" -Tail 20
+          if ($Process.ExitCode -ne 0) { Write-Error "Setup exited with $($Process.ExitCode)"; exit 1 }
+
+          foreach ($File in @("renderd.exe", "renderd-viewer.exe", "unins000.exe")) {
+            if (-not (Test-Path "$App\$File")) { Write-Error "$App\$File is missing"; exit 1 }
+          }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Renderd.lnk")) {
+            Write-Error "The Start menu entry is missing"; exit 1
+          }
+          & "$App\renderd-viewer.exe" --version
+          if ($LASTEXITCODE -ne 0) { Write-Error "renderd-viewer --version failed"; exit 1 }
+
+          $Process = Start-Process "$App\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($Process.ExitCode -ne 0) { Write-Error "Uninstall exited with $($Process.ExitCode)"; exit 1 }
+          # The uninstaller finishes from a copy of itself in the temp folder,
+          # so give it a moment after the first process exits.
+          for ($i = 0; $i -lt 30 -and (Test-Path "$App\renderd.exe"); $i++) { Start-Sleep -Seconds 2 }
+          if (Test-Path "$App\renderd.exe") { Write-Error "Uninstall left renderd.exe behind"; exit 1 }
+
+      - name: Install, run and remove (all users)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $Setup = (Get-ChildItem dist\renderd-setup-*.exe).FullName
+          $App = "$env:ProgramFiles\Renderd"
+          $Process = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/LOG=$env:RUNNER_TEMP\install-all.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\install-all.log" -Tail 20
+          if ($Process.ExitCode -ne 0) { Write-Error "Setup exited with $($Process.ExitCode)"; exit 1 }
+
+          if (-not (Test-Path "$App\renderd.exe")) { Write-Error "$App\renderd.exe is missing"; exit 1 }
+          & "$App\renderd-viewer.exe" --version
+          if ($LASTEXITCODE -ne 0) { Write-Error "renderd-viewer --version failed"; exit 1 }
+          if (-not (Get-NetFirewallRule -DisplayName "Renderd viewer" -ErrorAction SilentlyContinue)) {
+            Write-Error "The firewall rule for the viewer is missing"; exit 1
+          }
+
+          $Process = Start-Process "$App\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($Process.ExitCode -ne 0) { Write-Error "Uninstall exited with $($Process.ExitCode)"; exit 1 }
+          for ($i = 0; $i -lt 30 -and (Test-Path "$App\renderd.exe"); $i++) { Start-Sleep -Seconds 2 }
+          if (Test-Path "$App\renderd.exe") { Write-Error "Uninstall left renderd.exe behind"; exit 1 }
+          if (Get-NetFirewallRule -DisplayName "Renderd viewer" -ErrorAction SilentlyContinue) {
+            Write-Error "Uninstall left the firewall rule behind"; exit 1
+          }
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
