@@ -128,6 +128,10 @@ impl Decoder for FfmpegDecoder {
             }
             self.keyframe_seen = true;
         }
+        // Stamped before the decode call: with no frame delay the picture
+        // comes out of this same call, and stamping it afterwards reported
+        // every decode as taking no time at all.
+        let submitted = Instant::now();
         let pictures = decoder.decode(packet, pts).map_err(|e| {
             self.keyframe_seen = false;
             ViewerError::Decoder(format!("Frame {frame_id}: {e}"))
@@ -139,7 +143,7 @@ impl Decoder for FfmpegDecoder {
         self.pending.push_back(Pending {
             frame_id,
             pts_ns,
-            submitted: Instant::now(),
+            submitted,
         });
         for picture in pictures {
             let Some(pending) = self.take_pending(picture.pts) else {
