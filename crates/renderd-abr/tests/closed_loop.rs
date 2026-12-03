@@ -203,3 +203,153 @@ fn test_random_loss_does_not_sink_the_bitrate() {
     println!("4 Mbps with 1-3% random loss: bitrate {late:.0} kbps");
     assert!(late > 2_800.0, "sank to {late:.0} kbps under random loss");
 }
+
+/// Runs `ticks` reports on a `capacity`-kbps link that also drops a share of
+/// packets at random (`loss(tick)`), as the network fault runs in #133 do.
+fn run_lossy(
+    engine: &mut AbrEngine,
+    ticks: usize,
+    capacity: impl Fn(usize) -> f64,
+    loss: impl Fn(usize) -> f64,
+) -> Vec<Tick> {
+    let mut link = Link { queue_kbit: 0.0 };
+    let mut out = Vec::with_capacity(ticks);
+    let mut signals = Signals::default();
+    for t in 0..ticks {
+        let decision = engine.update_signals(&signals);
+        let tick = link.step(f64::from(decision.target_bitrate_kbps.0), capacity(t));
+        signals = Signals {
+            loss_rate: loss(t),
+            queue_delay_ms: tick.delay_ms,
+            receive_rate_kbps: tick.received_kbps * (1.0 - loss(t)),
+            ..Signals::default()
+        };
+        out.push(tick);
+    }
+    out
+}
+
+/// 15 % loss is past the panic threshold. The engine cuts at least by half
+/// at once and does not probe up while the loss goes on (#133). It cuts once
+/// per episode, not every report: random loss is resent, so it is the link
+/// speed, not the loss alone, that decides how far down it goes.
+#[test]
+fn test_heavy_loss_cuts_at_once_and_recovers() {
+    let mut engine = engine(8_000);
+    let ticks = run_lossy(
+        &mut engine,
+        1_200,
+        |_| 10_000.0,
+        |t| if (100..400).contains(&t) { 0.15 } else { 0.0 },
+    );
+
+    let before = ticks[99].bitrate_kbps;
+    let cut = ticks[102].bitrate_kbps;
+    let peak_during = ticks[102..400]
+        .iter()
+        .map(|t| t.bitrate_kbps)
+        .fold(0.0, f64::max);
+    let late = mean(ticks[1_100..].iter().map(|t| t.bitrate_kbps));
+    println!("15% loss: {before:.0} -> {cut:.0} kbps, at most {peak_during:.0} during; after: {late:.0} kbps");
+    assert!(cut <= before / 2.0, "only cut {before:.0} -> {cut:.0} kbps");
+    assert!(
+        peak_during <= cut,
+        "probed up to {peak_during:.0} kbps under 15% loss"
+    );
+    assert!(late > 7_000.0, "only climbed back to {late:.0} kbps");
+}
+
+/// Loss on a link slower than the floor: the bitrate must reach the floor
+/// and stay in bounds, then climb back to the 10 Mbps cap once it clears.
+#[test]
+fn test_lossy_collapsed_link_reaches_the_floor_and_recovers() {
+    let mut engine = engine(10_000);
+    let ticks = run_lossy(
+        &mut engine,
+        1_500,
+        |t| {
+            if (100..400).contains(&t) {
+                1_000.0
+            } else {
+                10_000.0
+            }
+        },
+        |t| if (100..400).contains(&t) { 0.15 } else { 0.0 },
+    );
+    for tick in &ticks {
+        assert!((1_500.0..=10_000.0).contains(&tick.bitrate_kbps));
+    }
+    let floor_at = ticks[100..400]
+        .iter()
+        .position(|t| t.bitrate_kbps <= 1_500.0)
+        .expect("bitrate never reached the floor");
+    let late = mean(ticks[1_400..].iter().map(|t| t.bitrate_kbps));
+    println!(
+        "1 Mbps + 15% loss: floor after {} ms; after it clears: {late:.0} kbps",
+        floor_at * 100
+    );
+    assert!(
+        floor_at <= 30,
+        "took {} ms to reach the floor",
+        floor_at * 100
+    );
+    assert!(late > 8_000.0, "only climbed back to {late:.0} kbps");
+}
+
+/// 5 % random loss under a 10 Mbps cap is below the cut threshold: lost
+/// packets are resent, so the bitrate holds instead of sinking, does not probe
+/// while the loss lasts, and climbs once it clears.
+#[test]
+fn test_moderate_loss_under_a_10_mbps_cap_holds() {
+    let mut engine = engine(6_000);
+    let ticks = run_lossy(
+        &mut engine,
+        1_200,
+        |_| 10_000.0,
+        |t| if t < 600 { 0.05 } else { 0.0 },
+    );
+    for tick in &ticks {
+        assert!((1_500.0..=10_000.0).contains(&tick.bitrate_kbps));
+    }
+    let lossy = mean(ticks[300..600].iter().map(|t| t.bitrate_kbps));
+    let late = mean(ticks[1_100..].iter().map(|t| t.bitrate_kbps));
+    println!("5% loss at 10 Mbps: {lossy:.0} kbps; after it clears: {late:.0} kbps");
+    assert!(
+        lossy >= 5_000.0,
+        "5% loss sank the bitrate to {lossy:.0} kbps"
+    );
+    assert!(
+        late > 9_000.0,
+        "only climbed to {late:.0} kbps after the loss cleared"
+    );
+}
+
+/// 0-50 ms of jitter on the measured delay. Delay over 40 ms reads as
+/// queuing, so the engine backs off; that is by design. What matters is that
+/// it stays in bounds and comes back once the jitter stops.
+#[test]
+fn test_jitter_stays_in_bounds_and_recovers() {
+    let mut engine = engine(8_000);
+    let mut link = Link { queue_kbit: 0.0 };
+    let mut signals = Signals::default();
+    let mut rates = Vec::new();
+    for t in 0..1_200u32 {
+        let decision = engine.update_signals(&signals);
+        let tick = link.step(f64::from(decision.target_bitrate_kbps.0), 10_000.0);
+        let jitter_ms = if t < 300 {
+            f64::from((t * 37) % 51)
+        } else {
+            0.0
+        };
+        signals = Signals {
+            queue_delay_ms: tick.delay_ms + jitter_ms,
+            receive_rate_kbps: tick.received_kbps,
+            ..Signals::default()
+        };
+        assert!((1_500.0..=10_000.0).contains(&tick.bitrate_kbps));
+        rates.push(tick.bitrate_kbps);
+    }
+    let late = mean(rates[1_100..].iter().copied());
+    println!("0-50 ms jitter for 30 s on 10 Mbps: {late:.0} kbps after it stops");
+    assert!(late > 7_000.0, "only climbed back to {late:.0} kbps");
+}

@@ -4,11 +4,15 @@
 //! including fragment header codec throughput, sliding-window reassembly
 //! throughput, and clock statistics calculation speed.
 
+use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use renderd_clock::RollingStats;
 use renderd_frame::{FragmentHeader, ReassemblyBuffer, FLAG_FIRST_FRAG, FLAG_LAST_FRAG};
+
+mod report;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -38,9 +42,18 @@ enum Commands {
     },
     /// Print pipeline target budget report.
     Budget,
+    /// Check measured per-frame stage times against the RFC-0002 §19 budget.
+    ///
+    /// Reads a CSV with one row per frame and the columns capture, encode,
+    /// transport, reassembly, decode and present, in milliseconds. Exits with
+    /// status 1 when any stage's p95, or the total's, is over budget.
+    Report {
+        /// CSV file of per-frame stage times.
+        file: PathBuf,
+    },
 }
 
-fn main() {
+fn main() -> ExitCode {
     let cli = Cli::parse();
 
     match cli.command {
@@ -119,6 +132,7 @@ fn main() {
             println!("Calculated Variance: {:.2}", stats.variance());
             println!("Calculated p99: {}", stats.percentile(99.0));
         }
+        Commands::Report { file } => return run_report(&file),
         Commands::Budget => {
             println!("============================================================");
             println!("        RENDERD PIPELINE LATENCY TARGET BUDGET (RFC-0002 §19)");
@@ -137,6 +151,33 @@ fn main() {
             println!(" TOTAL (1080p60):             ~16 ms         ~28 ms");
             println!(" TARGET: ≤ 30 ms glass-to-glass at 1080p60 on Gigabit LAN");
             println!("============================================================");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// Prints the latency report for `file`: exit 0 within budget, 1 over it,
+/// 2 when the file cannot be read.
+fn run_report(file: &std::path::Path) -> ExitCode {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("cannot read {}: {e}", file.display());
+            return ExitCode::from(2);
+        }
+    };
+    match report::from_csv(&text) {
+        Ok(report) => {
+            print!("{}", report.render());
+            if report.passes() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(e) => {
+            eprintln!("{}: {e}", file.display());
+            ExitCode::from(2)
         }
     }
 }

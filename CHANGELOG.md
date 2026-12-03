@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Acceptance test suite** for Milestone 9 ([TESTING-0001](docs/TESTING-0001-acceptance.md)):
+  network fault injection over real QUIC (loss, jitter, a 10 Mbps cap), an hour-long soak of
+  the receive path with a heap check, the reconnect flow after a host IP change, display
+  geometry across monitors, and `latency-bench report`, which checks per-frame stage times
+  against the latency budget. The guide also lists the hardware runs and the final smoke test.
+
 ### Fixed
 - **Capture cadence drift at 59.94 Hz and 144 Hz.** The capture interval was rounded to whole
   microseconds, so a 144 Hz rate, or a paced interval taken from a 59.94 Hz viewer's vsync,
