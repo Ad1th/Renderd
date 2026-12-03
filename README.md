@@ -219,13 +219,13 @@ Each release also carries packages for both architectures. Download one from the
 
 ```bash
 # Debian, Ubuntu and derivatives
-sudo apt install ./renderd_1.1.0_amd64.deb
+sudo apt install ./renderd-stream_1.1.0_amd64.deb
 
 # Fedora and derivatives
-sudo dnf install ./renderd-1.1.0-1.x86_64.rpm
+sudo dnf install ./renderd-stream-1.1.0-1.x86_64.rpm
 ```
 
-Use `arm64` (deb) or `aarch64` (rpm) on ARM machines. The package manager pulls in `libva`, PipeWire, GTK and WebKitGTK. Both packages put `renderd`, `renderd-host` and `renderd-viewer` in `/usr/bin` and add a menu entry.
+Use `arm64` (deb) or `aarch64` (rpm) on ARM machines. The package manager pulls in `libva`, PipeWire, GTK and WebKitGTK. Both packages put `renderd`, `renderd-host` and `renderd-viewer` in `/usr/bin` and add a menu entry. The package is named `renderd-stream` because Debian and Ubuntu already have an unrelated `renderd` package (a map tile server); the two cannot be installed together.
 
 ### Build from source on Linux
 
