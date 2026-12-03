@@ -356,9 +356,9 @@ slow:
 1. **Tell it the ceiling.** Set `abr.max_bitrate_kbps` to roughly what the link sustains,
    e.g. `3000` for a link that tops out around 3 Mbps. With `host.max_stream_height = 0`
    (the default) this sets the largest resolution the stream will use: 1080p60 of
-   desktop text needs about 8-10 Mbps. Set `host.max_bitrate_kbps` (the starting
-   bitrate) at or below that ceiling too, e.g. `3000`: the config is rejected when the
-   start is outside the ABR range, and a start near the link's speed makes the very first
+   desktop text needs about 8-10 Mbps. `host.max_bitrate_kbps` (the starting bitrate) is
+   kept inside the ABR range, so here the stream starts at 3000 and the host logs a warning
+   that it moved it. Setting the start near the link's speed yourself makes the very first
    picture arrive quickly.
 2. **Choose smooth over sharp.** By default the stream stays at full resolution while you
    scroll or drag. On a link too slow for that (a full-screen change of 1080p text is a

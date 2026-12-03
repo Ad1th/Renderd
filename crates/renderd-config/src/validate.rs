@@ -76,8 +76,6 @@ impl ValidateConfig for RenderdConfig {
             });
         }
 
-        validate_start_bitrate(&self.host, &self.abr)?;
-
         if self.abr.step_kbps == 0 {
             return Err(ConfigError::ValidationError {
                 field: "abr.step_kbps",
@@ -141,39 +139,6 @@ fn validate_host(host: &crate::schema::HostConfig) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// Cross-section check between `[host]` and `[abr]`.
-///
-/// `host.max_bitrate_kbps` is the bitrate the encoder starts at; the ABR
-/// controller then moves it within `[abr.min_bitrate_kbps, abr.max_bitrate_kbps]`.
-/// A start outside that range used to be clamped without a word, so a host set
-/// to 50 Mbps under a 10 Mbps ABR ceiling quietly streamed at 10 Mbps and told
-/// the viewer it had started at 50. Reject it so the conflict is seen.
-fn validate_start_bitrate(
-    host: &crate::schema::HostConfig,
-    abr: &crate::schema::AbrConfig,
-) -> Result<(), ConfigError> {
-    let start = host.max_bitrate_kbps;
-    if start > abr.max_bitrate_kbps {
-        return Err(ConfigError::ValidationError {
-            field: "host.max_bitrate_kbps",
-            reason: format!(
-                "starting bitrate ({start} kbps) cannot exceed abr.max_bitrate_kbps ({} kbps)",
-                abr.max_bitrate_kbps
-            ),
-        });
-    }
-    if start < abr.min_bitrate_kbps {
-        return Err(ConfigError::ValidationError {
-            field: "host.max_bitrate_kbps",
-            reason: format!(
-                "starting bitrate ({start} kbps) cannot be below abr.min_bitrate_kbps ({} kbps)",
-                abr.min_bitrate_kbps
-            ),
-        });
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -224,46 +189,5 @@ mod tests {
                 ..
             })
         ));
-    }
-
-    #[test]
-    fn test_default_start_bitrate_is_inside_abr_range() {
-        let config = RenderdConfig::default();
-        assert!(config.host.max_bitrate_kbps <= config.abr.max_bitrate_kbps);
-        assert!(config.host.max_bitrate_kbps >= config.abr.min_bitrate_kbps);
-    }
-
-    #[test]
-    fn test_start_bitrate_above_abr_ceiling_is_rejected() {
-        let mut config = RenderdConfig::default();
-        config.abr.max_bitrate_kbps = 10_000;
-        config.host.max_bitrate_kbps = 50_000;
-        assert!(matches!(
-            config.validate(),
-            Err(ConfigError::ValidationError {
-                field: "host.max_bitrate_kbps",
-                ..
-            })
-        ));
-
-        config.host.max_bitrate_kbps = 10_000;
-        assert!(config.validate().is_ok(), "equal to the ceiling is fine");
-    }
-
-    #[test]
-    fn test_start_bitrate_below_abr_floor_is_rejected() {
-        let mut config = RenderdConfig::default();
-        config.abr.min_bitrate_kbps = 5_000;
-        config.host.max_bitrate_kbps = 2_000;
-        assert!(matches!(
-            config.validate(),
-            Err(ConfigError::ValidationError {
-                field: "host.max_bitrate_kbps",
-                ..
-            })
-        ));
-
-        config.host.max_bitrate_kbps = 5_000;
-        assert!(config.validate().is_ok(), "equal to the floor is fine");
     }
 }
