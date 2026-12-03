@@ -10,6 +10,11 @@
 //! keep answering (no deadlock), and once the impairment is lifted video must
 //! flow again at close to the full frame rate.
 //!
+//! The video does not adapt its bitrate here (the ABR engine has its own
+//! closed-loop tests), so under the 10 Mbps cap few 12 Mbps frames complete.
+//! The sender skips a frame while the last one still waits to leave, as the
+//! host does, so the control stream is not starved behind it.
+//!
 //! `RENDERD_FAULT_SECS` sets how long each impairment lasts (default 3 s).
 //! Set it to 900 for the 15-minute run the issue asks for.
 
@@ -106,7 +111,12 @@ impl Proxy {
                     busy_until: Instant::now(),
                 };
                 let mut buf = vec![0u8; 65_536];
-                while let Ok((n, from)) = front.recv_from(&mut buf).await {
+                loop {
+                    // A UDP receive error (on Windows, WSAECONNRESET after an
+                    // ICMP port-unreachable) is not the end of the link.
+                    let Ok((n, from)) = front.recv_from(&mut buf).await else {
+                        continue;
+                    };
                     *client.lock().unwrap() = Some(from);
                     let packet = Bytes::copy_from_slice(&buf[..n]);
                     let back = Arc::clone(&back);
@@ -131,7 +141,10 @@ impl Proxy {
                     busy_until: Instant::now(),
                 };
                 let mut buf = vec![0u8; 65_536];
-                while let Ok(n) = back.recv(&mut buf).await {
+                loop {
+                    let Ok(n) = back.recv(&mut buf).await else {
+                        continue;
+                    };
                     let Some(to) = *client.lock().unwrap() else {
                         continue;
                     };
@@ -311,6 +324,11 @@ async fn run_fault(impairment: Impairment) {
             let Some(max) = FragmentBurst::max_datagram_size(&video_conn) else {
                 break;
             };
+            // Like the host, skip a capture while the previous frame still
+            // waits to leave, instead of piling frames onto a slow link.
+            if FragmentBurst::queued_bytes(&video_conn) > FRAME_BYTES {
+                continue;
+            }
             match FragmentBurst::send_all(&video_conn, &frame(frame_id, max)) {
                 Ok(_) => sent_count.store(frame_id, Ordering::Relaxed),
                 // The MTU shrank between reading it and sending: skip the frame.
@@ -354,6 +372,7 @@ async fn run_fault(impairment: Impairment) {
     ping(&mut ping_send, &mut ping_recv, &mut seq, "warm-up").await;
 
     // Impaired phase: keep pinging, as the viewer keeps sending reports.
+    let before_impairment = received.lock().unwrap().completed.len();
     proxy.set(impairment);
     let impaired_until = Instant::now() + impaired_for();
     let mut worst_rtt = Duration::ZERO;
@@ -361,7 +380,7 @@ async fn run_fault(impairment: Impairment) {
         worst_rtt = worst_rtt.max(ping(&mut ping_send, &mut ping_recv, &mut seq, "impaired").await);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let impaired_frames = received.lock().unwrap().completed.len();
+    let impaired_frames = received.lock().unwrap().completed.len() - before_impairment;
 
     // Clean again: video must come back.
     proxy.set(Impairment::default());
