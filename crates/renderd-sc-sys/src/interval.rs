@@ -56,20 +56,23 @@ impl FrameInterval {
         if nanos == 0 {
             return None;
         }
-        if let Some(exact) = Self::snap_whole_rate(nanos).or_else(|| Self::snap_ntsc_rate(nanos)) {
-            return Some(exact);
-        }
-        match i64::try_from(nanos) {
-            Ok(value) => Some(Self {
-                value,
-                timescale: NANOS_PER_SEC,
-            }),
-            // Longer than ~292 years: whole seconds are precise enough.
-            Err(_) => Some(Self {
+        Self::snap_whole_rate(nanos)
+            .or_else(|| Self::snap_ntsc_rate(nanos))
+            .or_else(|| Some(Self::in_nanoseconds(period)))
+    }
+
+    /// `period` on a nanosecond timescale, or in whole seconds past ~292 years.
+    fn in_nanoseconds(period: Duration) -> Self {
+        i64::try_from(period.as_nanos()).map_or_else(
+            |_| Self {
                 value: i64::try_from(period.as_secs()).unwrap_or(i64::MAX),
                 timescale: 1,
-            }),
-        }
+            },
+            |value| Self {
+                value,
+                timescale: NANOS_PER_SEC,
+            },
+        )
     }
 
     /// `1 / n` seconds, when `nanos` is that period rounded to the nanosecond.
@@ -173,7 +176,7 @@ mod tests {
         assert!((exact_ns - old_ns) * 3_596.0 > 1_000_000.0);
 
         let interval = FrameInterval::from_period(Duration::from_nanos(16_683_333)).unwrap();
-        assert!((interval.as_secs_f64() * 1e9 - exact_ns).abs() < 1e-3);
+        assert!(interval.as_secs_f64().mul_add(1e9, -exact_ns).abs() < 1e-3);
     }
 
     #[test]
