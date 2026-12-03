@@ -34,6 +34,12 @@ NV_CODEC_HEADERS_VERSION=12.1.14.0
 NV_CODEC_HEADERS_SHA256=0ca1a0c85b149646fa6ce4d600584507fdccf5a23d58e668d8701e89cee0c3fb
 NV_CODEC_HEADERS_URL="${NV_CODEC_HEADERS_URL:-https://archive.ubuntu.com/ubuntu/pool/universe/n/nv-codec-headers/nv-codec-headers_${NV_CODEC_HEADERS_VERSION}.orig.tar.xz}"
 
+# Ubuntu's "+dfsg" tarball is upstream's source without its prebuilt test
+# binaries, which this build does not use.
+OPENH264_VERSION=2.6.0
+OPENH264_SHA256=52fc65775e03abe70f3f453c3c57fa7b31c71fe240de84da53d75f2ddc7dd519
+OPENH264_URL="${OPENH264_URL:-https://archive.ubuntu.com/ubuntu/pool/universe/o/openh264/openh264_${OPENH264_VERSION}+dfsg.orig.tar.xz}"
+
 if [ "$#" -ne 1 ]; then
   echo "usage: $0 <prefix>" >&2
   exit 2
@@ -65,8 +71,18 @@ install_nv_codec_headers() {
   make -C "${WORK}/nv-codec-headers" PREFIX="${PREFIX}" install
 }
 
+# OpenH264, Cisco's BSD-licensed H.264 encoder, as a static library with a
+# pkg-config file that lists the C++ runtime it needs. Built from source,
+# it is not covered by Cisco's patent licence for its own binaries.
+build_openh264() {
+  fetch openh264 "${OPENH264_URL}" "${OPENH264_SHA256}"
+  echo "==> Building OpenH264 ${OPENH264_VERSION}"
+  make -C "${WORK}/openh264" -j"${JOBS}" OS=linux PREFIX="${PREFIX}" install-static
+}
+
 main() {
   install_nv_codec_headers
+  build_openh264
   echo "==> Done: ${PREFIX}"
 }
 
