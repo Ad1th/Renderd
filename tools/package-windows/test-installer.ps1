@@ -24,6 +24,7 @@ $Version = $Version.TrimStart("v")
 $AppId = "{6B3C2D1E-8F4A-4C7B-9E21-5A0D7F3B9C64}_is1"
 $RuleName = "Renderd viewer"
 $script:Failures = 0
+$script:CheckVersion = $CheckBinaryVersion.IsPresent
 
 function Assert-That([bool]$Condition, [string]$Message) {
     if ($Condition) {
@@ -86,7 +87,7 @@ function Test-Install([string]$Mode, [string]$App, [string]$UninstallKey, [strin
 
     $Output = & "$App\renderd-viewer.exe" --version
     Assert-That ($LASTEXITCODE -eq 0) "renderd-viewer --version exits with 0"
-    if ($CheckBinaryVersion) {
+    if ($script:CheckVersion) {
         Assert-That ("$Output" -match "\b$([regex]::Escape($Version))\b") "renderd-viewer --version prints $Version ($Output)"
     }
 
