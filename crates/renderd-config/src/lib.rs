@@ -43,6 +43,7 @@
 //! (`renderd-host`, `renderd-viewer`).
 
 pub mod error;
+pub mod identity;
 pub mod load;
 pub mod schema;
 pub mod validate;
