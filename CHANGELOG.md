@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [1.1.0] - 2026-12-03
+
+> **Linux.** Renderd now runs on Linux as both host and viewer, on x86_64 and aarch64. Releases carry a tarball, a `.deb` and an `.rpm`, and `install.sh` installs the latest one.
+
 ### Added
 - **Linux releases.** Each release now carries `renderd-stream-<version>-linux-<arch>.tar.gz`,
   a `.deb` and an `.rpm` (package `renderd-stream`, as Debian already has an unrelated
@@ -537,7 +543,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v0.9.0-integration...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Ad1th/renderd/compare/v1.0.0...v1.1.0
 [0.9.0-integration]: https://github.com/Ad1th/renderd/compare/v0.8.0-viewer...v0.9.0-integration
 [0.8.0-viewer]: https://github.com/Ad1th/renderd/compare/v0.7.0-host...v0.8.0-viewer
 [0.7.0-host]: https://github.com/Ad1th/renderd/compare/v0.6.0-algorithms...v0.7.0-host
