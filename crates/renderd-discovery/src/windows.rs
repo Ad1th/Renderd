@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use tokio::sync::mpsc::{channel, Receiver, Sender};
 use uuid::Uuid;
 use windows::core::PCWSTR;
@@ -120,25 +122,48 @@ fn pwstr_to_string(ptr: *const u16) -> Option<String> {
     }
 }
 
+/// Live browse sessions, keyed by the id passed to Windows as the query
+/// context.
+///
+/// `DnsServiceBrowseCancel` does not wait for callbacks already running on a
+/// Windows worker thread, so the context must never be a pointer that
+/// `stop_browse` frees (#142). It is a plain number instead: a callback that
+/// fires after `stop_browse` finds no entry and does nothing.
+fn browse_sessions() -> &'static Mutex<HashMap<usize, Sender<DiscoveryEvent>>> {
+    static SESSIONS: OnceLock<Mutex<HashMap<usize, Sender<DiscoveryEvent>>>> = OnceLock::new();
+    SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Source of browse session ids. Starts at 1 so no id is a null context.
+static NEXT_BROWSE_ID: AtomicUsize = AtomicUsize::new(1);
+
+/// The sender for browse session `id`, if that session is still live.
+fn browse_sender(id: usize) -> Option<Sender<DiscoveryEvent>> {
+    browse_sessions()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&id)
+        .cloned()
+}
+
 /// Asynchronous callback invoked by Windows `DnsServiceBrowse` when mDNS services appear/update.
 ///
 /// # SAFETY
-/// Called by Win32 DNS API runtime (`dnsapi.dll`). `pquerycontext` points to a valid heap-allocated
-/// `Sender<DiscoveryEvent>`. `pdnsrecord` points to a linked list of `DNS_RECORDW` structures.
+/// Called by Win32 DNS API runtime (`dnsapi.dll`). `pquerycontext` is a browse
+/// session id, not a pointer, and is never dereferenced. `pdnsrecord` points to
+/// a linked list of `DNS_RECORDW` structures.
 unsafe extern "system" fn browse_callback(
     status: u32,
     pquerycontext: *const std::ffi::c_void,
     pdnsrecord: *const DNS_RECORDW,
 ) {
-    if pquerycontext.is_null() {
-        return;
-    }
-
-    let tx = &*(pquerycontext.cast::<Sender<DiscoveryEvent>>());
-
     if status != 0 || pdnsrecord.is_null() {
         return;
     }
+    let Some(tx) = browse_sender(pquerycontext as usize) else {
+        // Browsing was stopped; this is a late callback.
+        return;
+    };
 
     let mut curr = pdnsrecord;
     let mut discovered_name: Option<String> = None;
@@ -275,10 +300,12 @@ impl Drop for WinDnsAdvertiser {
 #[derive(Debug, Default)]
 pub struct WinDnsBrowser {
     cancel: Option<DNS_SERVICE_CANCEL>,
-    context: Option<usize>,
+    session_id: Option<usize>,
     query_buf: Vec<u16>,
 }
 
+// SAFETY: DNS_SERVICE_CANCEL is an opaque handle Windows accepts from any
+// thread, and nothing else here is shared.
 unsafe impl Send for WinDnsBrowser {}
 unsafe impl Sync for WinDnsBrowser {}
 
@@ -288,7 +315,7 @@ impl WinDnsBrowser {
     pub const fn new() -> Self {
         Self {
             cancel: None,
-            context: None,
+            session_id: None,
             query_buf: Vec::new(),
         }
     }
@@ -299,9 +326,11 @@ impl Browser for WinDnsBrowser {
         self.stop_browse()?;
 
         let (tx, rx) = channel(32);
-        let tx_box = Box::new(tx);
-        let context_ptr = Box::into_raw(tx_box).cast::<std::ffi::c_void>();
-        let context_addr = context_ptr as usize;
+        let session_id = NEXT_BROWSE_ID.fetch_add(1, Ordering::Relaxed);
+        browse_sessions()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(session_id, tx);
 
         let query_u16 = to_utf16("_renderd._udp.local");
         let mut cancel_handle = DNS_SERVICE_CANCEL::default();
@@ -313,23 +342,24 @@ impl Browser for WinDnsBrowser {
             Anonymous: DNS_SERVICE_BROWSE_REQUEST_0 {
                 pBrowseCallback: Some(browse_callback),
             },
-            pQueryContext: context_ptr,
+            // An id, not a pointer: see `browse_sessions`.
+            pQueryContext: session_id as *mut std::ffi::c_void,
         };
 
         // SAFETY: DnsServiceBrowse initiates mDNS discovery using Win32 DNS API.
         let status = unsafe { DnsServiceBrowse(&request, &mut cancel_handle) };
-        if status != 0 && status != 9506 {
-            // SAFETY: Reclaim leaked context box on error.
-            unsafe {
-                let _ = Box::from_raw(context_ptr.cast::<Sender<DiscoveryEvent>>());
-            }
+        if status != 0 && u32::from_ne_bytes(status.to_ne_bytes()) != DNS_REQUEST_PENDING {
+            browse_sessions()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&session_id);
             return Err(DiscoveryError::BrowseFailed(format!(
                 "DnsServiceBrowse failed with error code {status}"
             )));
         }
 
         self.cancel = Some(cancel_handle);
-        self.context = Some(context_addr);
+        self.session_id = Some(session_id);
         self.query_buf = query_u16;
 
         Ok(rx)
@@ -342,13 +372,14 @@ impl Browser for WinDnsBrowser {
                 let _ = DnsServiceBrowseCancel(&cancel);
             }
         }
-        if let Some(context_addr) = self.context.take() {
-            // SAFETY: Reclaim context box after browse cancellation.
-            unsafe {
-                let _ = Box::from_raw(
-                    (context_addr as *mut std::ffi::c_void).cast::<Sender<DiscoveryEvent>>(),
-                );
-            }
+        if let Some(session_id) = self.session_id.take() {
+            // Dropping the sender closes the receiver. A callback still in
+            // flight already holds its own clone, so this frees nothing it
+            // can still touch.
+            browse_sessions()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&session_id);
         }
         self.query_buf.clear();
         Ok(())
@@ -387,6 +418,55 @@ mod tests {
         // The pointer is into `moved[0].instance_name`, still alive.
         let name = pwstr_to_string(name_ptr);
         assert_eq!(name.as_deref(), Some("renderd-x._renderd._udp.local"));
+    }
+
+    /// A callback that arrives after `stop_browse` finds no session and does
+    /// nothing, and a stopped browse closes its receiver (#142).
+    #[test]
+    fn test_late_browse_callback_is_ignored() {
+        let mut browser = WinDnsBrowser::new();
+        let Ok(mut rx) = browser.start_browse() else {
+            eprintln!("mDNS browsing unavailable on this machine");
+            return;
+        };
+        let id = browser.session_id.expect("live session");
+        assert!(browse_sender(id).is_some());
+
+        browser.stop_browse().unwrap();
+        assert!(browse_sender(id).is_none());
+        // Every clone of the sender is gone, so the channel reports closed.
+        assert!(matches!(
+            rx.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
+        ));
+
+        // A stale callback with real record data must be a no-op.
+        let mut name = to_utf16("renderd-late._renderd._udp.local");
+        let mut rec = DNS_RECORDW {
+            wType: 1,
+            pName: windows::core::PWSTR(name.as_mut_ptr()),
+            ..Default::default()
+        };
+        rec.Data.A.IpAddress = u32::from_ne_bytes([192, 168, 1, 9]);
+        // SAFETY: `rec` and `name` outlive the call; the context is an id.
+        unsafe { browse_callback(0, id as *const std::ffi::c_void, &rec) };
+    }
+
+    /// Rapid start and stop cycles leave no live sessions behind.
+    #[test]
+    fn test_rapid_start_stop_browse() {
+        let mut browser = WinDnsBrowser::new();
+        let mut ids = Vec::new();
+        for _ in 0..200 {
+            if browser.start_browse().is_err() {
+                eprintln!("mDNS browsing unavailable on this machine");
+                return;
+            }
+            ids.push(browser.session_id.unwrap());
+            browser.stop_browse().unwrap();
+        }
+        drop(browser);
+        assert!(ids.iter().all(|id| browse_sender(*id).is_none()));
     }
 
     /// Register, re-register, unregister and drop in a loop without faults.
