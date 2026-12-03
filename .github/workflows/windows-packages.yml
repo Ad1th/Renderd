@@ -16,11 +16,19 @@ on:
         description: "Version to put in the file names, like 1.2.0 or 0.0.0-pr.12"
         required: true
         type: string
+      ref:
+        description: "Git ref to build, like refs/tags/v1.2.0. Empty builds the ref that started the run."
+        required: false
+        default: ""
+        type: string
   pull_request:
     paths:
       - ".github/workflows/windows-packages.yml"
       - "tools/package-windows/**"
-      - "crates/renderd-desktop/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/release.yml"
 
 env:
   # Link the C runtime statically, so the binaries run on a PC that does not
@@ -39,6 +47,8 @@ jobs:
           - aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -51,9 +61,16 @@ jobs:
       - name: Work out the version
         id: version
         shell: pwsh
+        # Read through the environment, so a tag name is never run as code.
+        env:
+          VERSION: ${{ inputs.version }}
+          PR_NUMBER: ${{ github.event.number }}
         run: |
-          $Version = "${{ inputs.version }}"
-          if ($Version -eq "") { $Version = "0.0.0-pr.${{ github.event.number }}" }
+          $Version = "$env:VERSION"
+          if ($Version -eq "") { $Version = "0.0.0-pr.$env:PR_NUMBER" }
+          if ($Version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            Write-Error "Not a version: $Version"; exit 1
+          }
           $Version = $Version.TrimStart("v")
           "version=$Version" >> $env:GITHUB_OUTPUT
 
