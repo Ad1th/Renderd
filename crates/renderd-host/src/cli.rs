@@ -3,7 +3,7 @@
 use clap::Parser;
 use std::path::PathBuf;
 
-/// macOS host display mirroring agent daemon.
+/// Display mirroring host agent for macOS and Linux.
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 #[command(name = "renderd-host", author, version, about)]
 pub struct HostCli {
@@ -23,6 +23,9 @@ pub struct HostCli {
     pub log_format: LogFormat,
 
     /// Target display ID override.
+    ///
+    /// macOS only: on Linux the desktop's screen sharing dialog picks the
+    /// display.
     #[arg(long)]
     pub display_id: Option<u32>,
 
@@ -35,6 +38,10 @@ pub struct HostCli {
     /// `extend` (default) creates a virtual display sized to the viewer's monitor
     /// and streams that, so the viewer becomes an additional desktop. `mirror`
     /// streams the display selected by `--display-id` instead.
+    ///
+    /// On Linux the desktop asks which screen to share the first time and
+    /// remembers the answer. `extend` needs a desktop that can create
+    /// virtual monitors, and shares an existing monitor on one that cannot.
     #[arg(long, value_name = "MODE")]
     pub mode: Option<DisplayMode>,
 
@@ -46,6 +53,19 @@ pub struct HostCli {
     /// Same as `host.smooth_motion = true` in the config file.
     #[arg(long)]
     pub smooth: bool,
+
+    /// Where the picture comes from.
+    ///
+    /// `screen` (default) captures the desktop. On Linux, `test-pattern`
+    /// streams moving colour bars drawn by the host instead, for testing on a
+    /// machine with no display.
+    #[arg(
+        long,
+        value_name = "SOURCE",
+        default_value = "screen",
+        env = "RENDERD_HOST_SOURCE"
+    )]
+    pub source: CaptureSource,
 
     /// Stop when standard input closes.
     ///
@@ -64,6 +84,17 @@ pub enum DisplayMode {
     Extend,
     /// Stream an existing display.
     Mirror,
+}
+
+/// What the host captures for the viewer.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaptureSource {
+    /// The desktop.
+    #[default]
+    Screen,
+    /// A generated moving test pattern, for machines without a display.
+    #[cfg(target_os = "linux")]
+    TestPattern,
 }
 
 /// How log lines are rendered.

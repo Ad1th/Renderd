@@ -69,6 +69,8 @@ impl AutoStart {
 
     /// Query current auto-start registration status.
     #[must_use]
+    // Only macOS has a status to look up; elsewhere it is a constant.
+    #[cfg_attr(not(target_os = "macos"), allow(clippy::missing_const_for_fn))]
     pub fn status() -> AutoStartStatus {
         #[cfg(target_os = "macos")]
         {

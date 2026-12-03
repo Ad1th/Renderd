@@ -19,13 +19,14 @@ use std::sync::{Arc, Mutex};
 
 use rcgen::generate_simple_self_signed;
 use renderd_config::RenderdConfig;
-use renderd_discovery::{Advertiser, BonjourAdvertiser, ServiceRecord};
+use renderd_discovery::{Advertiser, ServiceRecord};
 use renderd_net::{QuicServer, ServerTlsConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use uuid::Uuid;
 
 use crate::abr::AbrManager;
 use crate::capture::{CapturePipeline, CaptureTarget};
+use crate::cli::CaptureSource;
 use crate::clock::ClockController;
 use crate::encode::EncodePipeline;
 use crate::error::HostError;
@@ -48,6 +49,8 @@ pub struct HostApp {
     ui: UiManager,
     /// Stop when standard input closes, not only on a signal.
     exit_with_parent: bool,
+    /// What each session captures.
+    capture_source: CaptureSource,
 }
 
 impl HostApp {
@@ -66,6 +69,7 @@ impl HostApp {
             network: NetworkManager::new(),
             ui: UiManager::new(),
             exit_with_parent: false,
+            capture_source: CaptureSource::Screen,
         }
     }
 
@@ -75,6 +79,12 @@ impl HostApp {
     /// daemon's life to theirs.
     pub const fn set_exit_with_parent(&mut self, enabled: bool) {
         self.exit_with_parent = enabled;
+    }
+
+    /// Sets what each session captures: the screen, or a generated test
+    /// pattern where that exists.
+    pub const fn set_capture_source(&mut self, source: CaptureSource) {
+        self.capture_source = source;
     }
 
     /// Runs the host application run loop.
@@ -212,8 +222,9 @@ impl HostApp {
             );
         } else {
             tracing::warn!(
-                "Could not determine this machine's LAN address; run `ipconfig getifaddr en0` \
+                "Could not determine this machine's LAN address; run `{}` \
                  and start the viewer with --host <that address>:{}",
+                LAN_ADDRESS_HINT,
                 actual_addr.port()
             );
         }
@@ -234,7 +245,7 @@ impl HostApp {
             txt,
         };
 
-        let mut advertiser = BonjourAdvertiser::new();
+        let mut advertiser = Self::platform_advertiser();
         advertiser.register(&service_record).map_err(|e| {
             HostError::Initialization(format!("mDNS service registration failed: {e}"))
         })?;
@@ -254,6 +265,7 @@ impl HostApp {
         let encode = self.encode.clone();
         let clock = self.clock.clone();
         let abr = self.abr.clone();
+        let capture_source = self.capture_source;
 
         let quic_server = Arc::new(quic_server);
         let quic_server_task = Arc::clone(&quic_server);
@@ -312,6 +324,7 @@ impl HostApp {
                                 .map_or((cfg.width, cfg.height), |d| (d.width, d.height));
                             let (target, _virtual_display) = Self::select_capture_target(
                                 &host_cfg,
+                                capture_source,
                                 display_width,
                                 display_height,
                                 target_fps,
@@ -624,10 +637,12 @@ impl HostApp {
     /// In extend mode this creates a virtual display and returns its handle, which the
     /// caller must keep alive for the session. Falls back to mirroring the main
     /// display if the virtual display cannot be created, so a viewer always gets
-    /// *something* rather than a black window.
+    /// *something* rather than a black window. The screen is the only source
+    /// here.
     #[cfg(target_os = "macos")]
     fn select_capture_target(
         host_cfg: &renderd_config::HostConfig,
+        _source: CaptureSource,
         width: u32,
         height: u32,
         fps: u32,
@@ -654,14 +669,57 @@ impl HostApp {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn select_capture_target(
+    /// Chooses what to capture: the test pattern when `source` asks for it,
+    /// otherwise a virtual monitor in extend mode or the display to mirror.
+    ///
+    /// The compositor creates the virtual monitor when capture starts and
+    /// removes it when capture stops, so there is no handle to hold here.
+    #[cfg(target_os = "linux")]
+    const fn select_capture_target(
         host_cfg: &renderd_config::HostConfig,
+        source: CaptureSource,
+        _width: u32,
+        _height: u32,
+        _fps: u32,
+    ) -> (CaptureTarget, Option<()>) {
+        match source {
+            CaptureSource::TestPattern => (CaptureTarget::TestPattern, None),
+            CaptureSource::Screen if host_cfg.extend_display => {
+                (CaptureTarget::VirtualMonitor, None)
+            }
+            CaptureSource::Screen => (Self::mirror_target(host_cfg), None),
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    const fn select_capture_target(
+        host_cfg: &renderd_config::HostConfig,
+        _source: CaptureSource,
         _width: u32,
         _height: u32,
         _fps: u32,
     ) -> (CaptureTarget, Option<()>) {
         (Self::mirror_target(host_cfg), None)
+    }
+
+    /// The mDNS advertiser for this operating system.
+    #[cfg(target_os = "macos")]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        Box::new(renderd_discovery::BonjourAdvertiser::new())
+    }
+
+    /// The mDNS advertiser for this operating system.
+    #[cfg(target_os = "linux")]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        Box::new(renderd_discovery::MdnsAdvertiser::new())
+    }
+
+    /// The mDNS advertiser for this operating system. None is built in here
+    /// yet, so viewers must connect with `--host`.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        tracing::warn!("No mDNS advertiser on this platform; viewers must use --host");
+        Box::new(NoAdvertiser)
     }
 
     /// The display to mirror: `display_id` from the config, or the main display when 0.
@@ -731,6 +789,32 @@ impl HostApp {
     }
 }
 
+/// Shell command that prints this machine's LAN address, for the `--host` hint.
+#[cfg(target_os = "linux")]
+const LAN_ADDRESS_HINT: &str = "hostname -I";
+
+/// Shell command that prints this machine's LAN address, for the `--host` hint.
+#[cfg(not(target_os = "linux"))]
+const LAN_ADDRESS_HINT: &str = "ipconfig getifaddr en0";
+
+/// Stands in for an mDNS advertiser where the platform has none.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+struct NoAdvertiser;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+impl Advertiser for NoAdvertiser {
+    fn register(
+        &mut self,
+        _record: &ServiceRecord,
+    ) -> Result<(), renderd_discovery::DiscoveryError> {
+        Ok(())
+    }
+
+    fn unregister(&mut self) -> Result<(), renderd_discovery::DiscoveryError> {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,5 +834,29 @@ mod tests {
         let config = RenderdConfig::default();
         let app = HostApp::new(config);
         assert!(app.session.is_idle());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_capture_target_follows_mode_and_source() {
+        let target = |extend_display, source| {
+            let cfg = renderd_config::HostConfig {
+                extend_display,
+                ..renderd_config::HostConfig::default()
+            };
+            HostApp::select_capture_target(&cfg, source, 1920, 1080, 60).0
+        };
+        assert_eq!(
+            target(false, CaptureSource::Screen),
+            CaptureTarget::MainDisplay
+        );
+        assert_eq!(
+            target(true, CaptureSource::Screen),
+            CaptureTarget::VirtualMonitor
+        );
+        assert_eq!(
+            target(true, CaptureSource::TestPattern),
+            CaptureTarget::TestPattern
+        );
     }
 }

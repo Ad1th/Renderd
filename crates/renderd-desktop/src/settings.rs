@@ -20,6 +20,31 @@ pub enum DisplayMode {
 }
 
 impl DisplayMode {
+    /// Whether this computer can add a virtual display for the viewer.
+    ///
+    /// The macOS and Linux hosts can. On Linux it takes a desktop whose
+    /// screen sharing portal offers a virtual monitor, and the host mirrors a
+    /// monitor instead (with a warning) when the portal does not.
+    #[must_use]
+    pub const fn extend_supported() -> bool {
+        cfg!(any(target_os = "macos", target_os = "linux"))
+    }
+
+    /// This mode, or mirror when this computer cannot extend.
+    #[must_use]
+    pub const fn effective(self) -> Self {
+        match self {
+            Self::Extend if !Self::extend_supported() => Self::Mirror,
+            other => other,
+        }
+    }
+
+    /// The mode a fresh install starts in.
+    #[must_use]
+    pub const fn platform_default() -> Self {
+        Self::Extend.effective()
+    }
+
     /// The value `renderd-host --mode` expects.
     #[must_use]
     pub const fn as_arg(self) -> &'static str {
@@ -75,7 +100,7 @@ pub struct HostSettings {
 impl Default for HostSettings {
     fn default() -> Self {
         Self {
-            mode: DisplayMode::default(),
+            mode: DisplayMode::platform_default(),
             smooth: false,
             port: DEFAULT_PORT,
             display_id: 0,
@@ -123,13 +148,15 @@ impl Settings {
     /// Returns a copy with anything unusable replaced by a default.
     ///
     /// A settings file can be edited by hand or come from another machine, so
-    /// a role this platform cannot run, a zero port, or an overlong recent
-    /// list are all repaired rather than rejected.
+    /// a role this platform cannot run, extend mode where it does not exist,
+    /// a zero port, or an overlong recent list are all repaired rather than
+    /// rejected.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         if !self.role.supported_here() {
             self.role = Role::default();
         }
+        self.host.mode = self.host.mode.effective();
         if self.host.port == 0 {
             self.host.port = DEFAULT_PORT;
         }
@@ -187,10 +214,17 @@ mod tests {
     }
 
     #[test]
-    fn defaults_use_the_standard_port_and_extend() {
+    fn defaults_use_the_standard_port_and_the_platform_mode() {
         let settings = Settings::default();
         assert_eq!(settings.host.port, DEFAULT_PORT);
-        assert_eq!(settings.host.mode, DisplayMode::Extend);
+        assert_eq!(
+            settings.host.mode,
+            if cfg!(any(target_os = "macos", target_os = "linux")) {
+                DisplayMode::Extend
+            } else {
+                DisplayMode::Mirror
+            }
+        );
         assert!(!settings.host.smooth);
         assert_eq!(settings.viewer.codec, Codec::Auto);
     }
@@ -265,5 +299,22 @@ mod tests {
         }
         .sanitized();
         assert!(settings.role.supported_here());
+    }
+
+    #[test]
+    fn extend_is_kept_where_the_host_supports_it_and_becomes_mirror_elsewhere() {
+        let mut settings = Settings::default();
+        settings.host.mode = DisplayMode::Extend;
+        let expected = if cfg!(any(target_os = "macos", target_os = "linux")) {
+            DisplayMode::Extend
+        } else {
+            DisplayMode::Mirror
+        };
+        assert_eq!(settings.sanitized().host.mode, expected);
+    }
+
+    #[test]
+    fn mirror_is_never_changed() {
+        assert_eq!(DisplayMode::Mirror.effective(), DisplayMode::Mirror);
     }
 }

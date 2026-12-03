@@ -168,7 +168,14 @@ impl DiscoveryManager {
         Ok(Box::new(WinDnsBrowser::new()))
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    #[allow(clippy::unnecessary_wraps)]
+    fn platform_browser_impl() -> Result<Box<dyn Browser>, String> {
+        use renderd_discovery::MdnsBrowser;
+        Ok(Box::new(MdnsBrowser::new()))
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     fn platform_browser_impl() -> Result<Box<dyn Browser>, String> {
         Err("No platform mDNS browser available on this OS".to_string())
     }

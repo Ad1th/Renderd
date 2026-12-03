@@ -1,8 +1,32 @@
 //! Screen capture dispatch pipeline for `renderd-host`.
 //!
-//! Directs high-performance macOS GPU-resident screen recording via `ScreenCaptureKit` (`renderd-sc-sys`)
+//! On macOS, directs high-performance GPU-resident screen recording via `ScreenCaptureKit` (`renderd-sc-sys`)
 //! and forwards captured `IOSurface` frames directly to the `VideoToolbox` encoder (`EncodePipeline`)
 //! on Apple's `QOS_CLASS_USER_INTERACTIVE` GCD dispatch queue without host CPU copies.
+//!
+//! On Linux, the xdg-desktop-portal grants the screen and `PipeWire` streams
+//! it. Each picture is copied out of the compositor's buffer into a raw
+//! frame for the encoder, at no more than the viewer's frame rate. A
+//! generated test pattern can stand in for the screen.
+
+#[cfg(target_os = "linux")]
+mod convert;
+#[cfg(target_os = "linux")]
+mod pacing;
+#[cfg(target_os = "linux")]
+mod pattern;
+#[cfg(target_os = "linux")]
+mod pool;
+#[cfg(target_os = "linux")]
+mod portal;
+#[cfg(target_os = "linux")]
+mod screen;
+#[cfg(target_os = "linux")]
+mod sink;
+#[cfg(target_os = "linux")]
+mod stream;
+#[cfg(target_os = "linux")]
+mod token;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -14,25 +38,64 @@ use crate::error::HostError;
 /// Which display the capture pipeline records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureTarget {
-    /// The display `CGMainDisplayID()` reports (mirror mode).
+    /// The display `CGMainDisplayID()` reports (mirror mode). On Linux, the
+    /// monitor the user picks in the desktop's sharing dialog.
     MainDisplay,
     /// A specific `CGDirectDisplayID`, such as a freshly created virtual display.
     ///
     /// Capture waits briefly for the display to become enumerable and never falls
-    /// back to another screen.
+    /// back to another screen. On Linux the sharing dialog picks the monitor
+    /// and the ID is not used.
     Display(u32),
+    /// A generated test pattern instead of a screen, for machines without one.
+    #[cfg(target_os = "linux")]
+    TestPattern,
+    /// A virtual monitor the compositor creates for the session (extend
+    /// mode), or an existing monitor on a desktop that cannot make one.
+    #[cfg(target_os = "linux")]
+    VirtualMonitor,
+}
+
+/// A running Linux capture source.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+enum Source {
+    /// The generated test pattern.
+    Pattern(pattern::TestPattern),
+    /// The screen, shared by the desktop through its portal.
+    Screen(screen::ScreenCapture),
+}
+
+#[cfg(target_os = "linux")]
+impl Source {
+    /// Stops producing frames; none is delivered after this returns.
+    fn stop(self) {
+        match self {
+            Self::Pattern(mut pattern) => pattern.stop(),
+            Self::Screen(mut screen) => screen.stop(),
+        }
+    }
 }
 
 /// Screen capture pipeline manager.
 ///
 /// Wraps macOS `ScreenStream` (from `renderd-sc-sys`) to capture display frames at
 /// user-interactive `QoS`, wiring the `IOSurface` callback directly to `EncodePipeline::encode_surface`.
+/// On Linux it runs a portal screencast or the test pattern and hands raw
+/// frames to `EncodePipeline::submit_frame`.
 pub struct CapturePipeline {
     is_running: Arc<AtomicBool>,
     #[cfg(target_os = "macos")]
     stream: Option<renderd_sc_sys::ScreenStream>,
+    /// The running source of frames.
+    #[cfg(target_os = "linux")]
+    source: Option<Source>,
+    /// Shortest time between frames handed to the encoder, shared with the
+    /// source's thread.
+    #[cfg(target_os = "linux")]
+    interval: pacing::FrameInterval,
     /// Re-encodes the newest frame once the screen goes still.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     refiner: Option<Arc<crate::refine::StaticRefiner>>,
 }
 
@@ -58,7 +121,11 @@ impl CapturePipeline {
             is_running: Arc::new(AtomicBool::new(false)),
             #[cfg(target_os = "macos")]
             stream: None,
-            #[cfg(target_os = "macos")]
+            #[cfg(target_os = "linux")]
+            source: None,
+            #[cfg(target_os = "linux")]
+            interval: pacing::FrameInterval::default(),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             refiner: None,
         }
     }
@@ -72,7 +139,10 @@ impl CapturePipeline {
     /// Starts screen capture of `target` and connects frame callbacks directly to `EncodePipeline`.
     ///
     /// Frames are delivered scaled to `width` × `height`; for a virtual display sized
-    /// to the viewer this is a 1:1 copy.
+    /// to the viewer this is a 1:1 copy. On Linux a monitor's frames come at
+    /// the size the compositor draws them, logged whenever it changes,
+    /// and are left to the encoder to scale; a virtual monitor is asked for
+    /// at `width` × `height`.
     ///
     /// # Errors
     ///
@@ -170,7 +240,10 @@ impl CapturePipeline {
             self.refiner = Some(refiner);
         }
 
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        self.start_linux(target, width, height, target_fps, encode_pipeline)?;
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = (target, width, height, target_fps, encode_pipeline);
         }
@@ -179,7 +252,63 @@ impl CapturePipeline {
         Ok(())
     }
 
+    /// Starts the Linux source for `target`, feeding `encode` through a
+    /// refiner at `target_fps` or whatever [`Self::set_target_interval`]
+    /// sets later.
+    #[cfg(target_os = "linux")]
+    fn start_linux(
+        &mut self,
+        target: CaptureTarget,
+        width: u32,
+        height: u32,
+        target_fps: u32,
+        encode: Arc<EncodePipeline>,
+    ) -> Result<(), HostError> {
+        // A fresh interval per session, so that nothing left of an earlier
+        // one can retime this one.
+        self.interval = pacing::FrameInterval::new(pacing::FrameInterval::for_fps(target_fps));
+        let refiner = Arc::new(crate::refine::StaticRefiner::start(
+            Arc::clone(&encode),
+            (width, height),
+        ));
+        let mut sink = sink::FrameSink::new(encode, Arc::clone(&refiner), self.interval.clone());
+        let deliver = move |frame: &crate::frame::RawFrame| sink.deliver(frame);
+
+        let source = match target {
+            CaptureTarget::TestPattern => {
+                pattern::TestPattern::start(width, height, self.interval.clone(), deliver)
+                    .map(Source::Pattern)
+            }
+            CaptureTarget::MainDisplay | CaptureTarget::Display(_) => {
+                if let CaptureTarget::Display(display_id) = target {
+                    tracing::info!(
+                        display_id,
+                        "On Linux the desktop's sharing dialog picks the monitor; display_id is not used"
+                    );
+                }
+                screen::ScreenCapture::start(false, width, height, target_fps, deliver)
+                    .map(Source::Screen)
+            }
+            CaptureTarget::VirtualMonitor => {
+                screen::ScreenCapture::start(true, width, height, target_fps, deliver)
+                    .map(Source::Screen)
+            }
+        };
+        match source {
+            Ok(source) => {
+                self.source = Some(source);
+                self.refiner = Some(refiner);
+                Ok(())
+            }
+            Err(e) => {
+                refiner.stop();
+                Err(e)
+            }
+        }
+    }
+
     /// Dynamic vsync phase pacing control: updates `minimumFrameInterval` on the active stream.
+    /// On Linux, frames that arrive sooner than the interval are dropped.
     ///
     /// # Errors
     ///
@@ -194,7 +323,11 @@ impl CapturePipeline {
             }
         }
 
-        #[cfg(not(target_os = "macos"))]
+        // The source's thread reads the interval before every frame.
+        #[cfg(target_os = "linux")]
+        self.interval.set(target_interval);
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = target_interval;
         }
@@ -223,6 +356,17 @@ impl CapturePipeline {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(source) = self.source.take() {
+                source.stop();
+            }
+            // After the source, so no frame can reach it again.
+            if let Some(refiner) = self.refiner.take() {
+                refiner.stop();
+            }
+        }
+
         self.is_running.store(false, Ordering::SeqCst);
         Ok(())
     }
@@ -234,6 +378,10 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    #[cfg_attr(
+        target_os = "linux",
+        ignore = "opens the desktop's screen sharing dialog and waits for an answer"
+    )]
     fn test_capture_pipeline_lifecycle() {
         let mut capture = CapturePipeline::new();
         assert!(!capture.is_running());
@@ -248,6 +396,27 @@ mod tests {
         let stop_res = capture.stop();
         assert!(stop_res.is_ok());
         assert!(!capture.is_running());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_test_pattern_capture_starts_retimes_and_stops() {
+        let mut capture = CapturePipeline::new();
+        let encoder = Arc::new(EncodePipeline::new());
+        capture
+            .start(CaptureTarget::TestPattern, 64, 48, 60, encoder)
+            .unwrap();
+        assert!(capture.is_running());
+        assert_eq!(capture.interval.get(), Duration::from_secs(1) / 60);
+
+        capture
+            .set_target_interval(Duration::from_millis(40))
+            .unwrap();
+        assert_eq!(capture.interval.get(), Duration::from_millis(40));
+
+        capture.stop().unwrap();
+        assert!(!capture.is_running());
+        assert!(capture.source.is_none() && capture.refiner.is_none());
     }
 
     #[test]
