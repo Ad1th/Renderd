@@ -1,0 +1,22 @@
+[package]
+name        = "renderd-ffmpeg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "FFmpeg video decode and encode for the Linux viewer and host."
+
+[features]
+# Link FFmpeg statically from the prefix in FFMPEG_DIR, as built by
+# tools/ffmpeg-linux/build.sh. Without it the system FFmpeg is linked
+# dynamically through pkg-config.
+static = ["ffmpeg-sys-next/static"]
+
+# Everything is Linux-only; elsewhere the crate is empty and needs nothing.
+[target.'cfg(target_os = "linux")'.dependencies]
+ffmpeg-sys-next = { workspace = true }
+thiserror       = { workspace = true }
+tracing         = { workspace = true }
+
+[lints]
+workspace = true

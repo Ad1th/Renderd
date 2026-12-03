@@ -235,6 +235,11 @@ pub struct EncodePipeline {
     resizing: std::sync::Mutex<()>,
     #[cfg(target_os = "macos")]
     session: std::sync::Mutex<Option<renderd_vt_sys::CompressionSession>>,
+    /// The `FFmpeg` encoder. Encoding runs on the submitting thread, and the
+    /// lock is held until the frame's packets are in the ring, so frame ids
+    /// follow submission order however many threads submit.
+    #[cfg(target_os = "linux")]
+    session: std::sync::Mutex<Option<renderd_ffmpeg::Encoder>>,
 }
 
 impl std::fmt::Debug for EncodePipeline {
@@ -274,7 +279,7 @@ impl EncodePipeline {
             params: std::sync::Mutex::new(None),
             base_size: std::sync::Mutex::new(None),
             resizing: std::sync::Mutex::new(()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             session: std::sync::Mutex::new(None),
         }
     }
@@ -526,11 +531,81 @@ impl EncodePipeline {
             drop(guard);
         }
 
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            let codec = renderd_ffmpeg::Codec::from_name(&params.codec).ok_or_else(|| {
+                HostError::Initialization(format!("Unsupported codec '{}'", params.codec))
+            })?;
+            let encoder = renderd_ffmpeg::Encoder::new(renderd_ffmpeg::EncoderConfig {
+                codec,
+                width: params.width,
+                height: params.height,
+                frame_rate: params.frame_rate,
+                bitrate_kbps,
+            })
+            .map_err(|e| HostError::Initialization(format!("FFmpeg encoder init failed: {e}")))?;
+            tracing::info!(encoder = encoder.name(), %codec, "Linux encoder session started");
+
+            let mut guard = self
+                .session
+                .lock()
+                .map_err(|_| HostError::Initialization("EncodePipeline mutex poisoned".into()))?;
+            // As on macOS: the old encoder's last frames go out before the
+            // new one encodes anything, so their ids come before its first
+            // keyframe's.
+            if let Some(old) = guard.take() {
+                match old.finish() {
+                    Ok(packets) => packets.into_iter().for_each(|p| self.deliver(p)),
+                    Err(e) => tracing::warn!("Draining the old encoder failed: {e}"),
+                }
+            }
+            *guard = Some(encoder);
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = (params, bitrate_kbps);
         }
         Ok(())
+    }
+
+    /// Puts one packet from the `FFmpeg` encoder into the ring, doing what the
+    /// `VideoToolbox` output handler does on macOS: frame ids are handed out
+    /// here, keyframes are recorded with the gate, and a full ring drops the
+    /// frame and asks for a keyframe.
+    #[cfg(target_os = "linux")]
+    fn deliver(&self, packet: renderd_ffmpeg::EncodedPacket) {
+        if packet.data.is_empty() {
+            return;
+        }
+        let size = packet.data.len();
+        // The size first: a reader that sees the new count sees its size.
+        self.last_output_bytes.store(size, Ordering::Relaxed);
+        let frame_id = self.output_frames.fetch_add(1, Ordering::Release) + 1;
+        if frame_id <= 3 || packet.keyframe {
+            tracing::info!(
+                frame_id,
+                is_keyframe = packet.keyframe,
+                pts_ns = packet.pts,
+                data_len = size,
+                "Host Encoder: FFmpeg packet"
+            );
+        }
+        if packet.keyframe {
+            self.keyframes.record_keyframe(size);
+        }
+        let frame = EncodedFrame {
+            frame_id,
+            is_keyframe: packet.keyframe,
+            data: Bytes::from(packet.data),
+            pts_ns: packet.pts,
+        };
+        if self.tx.try_send(frame).is_err() {
+            // The sender is behind; resynchronise with an IDR rather than
+            // ship P-frames that reference the dropped one.
+            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+            self.keyframes.request();
+        }
     }
 
     /// Builds the `VideoToolbox` output callback that feeds encoded frames into
@@ -623,7 +698,7 @@ impl EncodePipeline {
         if let Ok(mut params) = self.params.lock() {
             *params = None;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Ok(mut guard) = self.session.lock() {
             *guard = None;
         }
@@ -698,6 +773,109 @@ impl EncodePipeline {
             let _ = self.tx.try_send(frame);
         }
 
+        Ok(Submitted::Encoded)
+    }
+
+    /// Submits a frame captured in system memory to the `FFmpeg` encoder,
+    /// reporting whether it was encoded or skipped because the send queue is
+    /// deep.
+    ///
+    /// A frame of another size than the session's, such as a mirrored
+    /// monitor at its native size, is scaled to the session's size. Its
+    /// packets go into the ring before this returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the frame is malformed, no
+    /// session is running, or the encoder fails.
+    #[cfg(target_os = "linux")]
+    pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
+        use crate::frame::RawFormat;
+        use renderd_ffmpeg::InputFormat;
+
+        frame.validate()?;
+        // As on macOS: shed a deep send queue before encoding, where a
+        // skipped frame costs nothing. A pending keyframe request stays.
+        if self.link.should_skip_frame(self.current_bitrate()) {
+            return Ok(Submitted::Skipped);
+        }
+        let pts_ns = self.monotonic_pts(frame.pts_ns);
+        let input = renderd_ffmpeg::Input {
+            data: &frame.data,
+            width: frame.width,
+            height: frame.height,
+            stride: frame.stride as usize,
+            format: match frame.format {
+                RawFormat::Bgrx => InputFormat::Bgrx,
+                RawFormat::Bgra => InputFormat::Bgra,
+                RawFormat::Rgbx => InputFormat::Rgbx,
+                RawFormat::Rgba => InputFormat::Rgba,
+                RawFormat::Nv12 => InputFormat::Nv12,
+            },
+        };
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| HostError::Initialization("EncodePipeline mutex poisoned".into()))?;
+        let Some(encoder) = guard.as_mut() else {
+            return Err(HostError::Initialization(
+                "no encoder session; the frame was not encoded".into(),
+            ));
+        };
+        let force_kf = self.keyframes.take(self.current_bitrate());
+        self.frame_counter.fetch_add(1, Ordering::SeqCst);
+        let packets = match encoder.encode(&input, pts_ns, force_kf) {
+            Ok(packets) => packets,
+            Err(e) => {
+                drop(guard);
+                if force_kf {
+                    // The IDR never reached the encoder; keep the request.
+                    self.keyframes.request();
+                }
+                return Err(HostError::Initialization(format!(
+                    "FFmpeg encode failed: {e}"
+                )));
+            }
+        };
+        for packet in packets {
+            self.deliver(packet);
+        }
+        // Released only now, so that frames from the two threads that submit
+        // (capture and the still-screen refiner) enter the ring in the order
+        // they were encoded.
+        drop(guard);
+        Ok(Submitted::Encoded)
+    }
+
+    /// Submits a frame captured in system memory, reporting whether it was
+    /// encoded or skipped because the send queue is deep.
+    ///
+    /// With no encoder session for this platform yet, the frame takes the same
+    /// placeholder path as [`Self::push_frame`], so the rest of the pipeline
+    /// can run.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HostError::Initialization`] if the frame is malformed.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
+        frame.validate()?;
+        if self.link.should_skip_frame(self.current_bitrate()) {
+            return Ok(Submitted::Skipped);
+        }
+        let pts_ns = self.monotonic_pts(frame.pts_ns);
+        let force_kf = self.keyframes.take(self.current_bitrate());
+        let frame_id = self.frame_counter.fetch_add(1, Ordering::SeqCst);
+        let encoded = EncodedFrame {
+            frame_id,
+            is_keyframe: force_kf || frame_id == 1,
+            data: Bytes::from(vec![0u8; 128]),
+            pts_ns,
+        };
+        if self.tx.try_send(encoded).is_err() {
+            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+            self.keyframes.request();
+        }
         Ok(Submitted::Encoded)
     }
 
@@ -784,6 +962,29 @@ impl EncodePipeline {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            let mut guard = self
+                .session
+                .lock()
+                .map_err(|_| HostError::Initialization("EncodePipeline mutex poisoned".into()))?;
+            if let Some(encoder) = guard.as_mut() {
+                let applied = encoder.config().bitrate_kbps;
+                let change = encoder.set_bitrate(bitrate_kbps);
+                drop(guard);
+                if change == renderd_ffmpeg::BitrateChange::AtNextKeyframe
+                    && bitrate_change_needs_keyframe(applied, bitrate_kbps)
+                {
+                    tracing::debug!(
+                        applied,
+                        bitrate_kbps,
+                        "Asking for a keyframe to apply the new bitrate"
+                    );
+                    self.keyframes.request();
+                }
+            }
+        }
+
         tracing::info!(bitrate_kbps, "Encoder bitrate updated");
         Ok(())
     }
@@ -823,6 +1024,18 @@ impl EncodePipeline {
     pub fn dropped_frames(&self) -> u64 {
         self.dropped_frames.load(Ordering::Relaxed)
     }
+}
+
+/// Whether a bitrate change that the encoder only applies at a keyframe is
+/// large enough to ask for a keyframe now rather than wait for one.
+///
+/// A cut of a quarter or more means the link has narrowed and the old rate
+/// would overrun it; a rise that large is quality left unused. Smaller
+/// steps, which the rate control loop makes often, wait for the next
+/// keyframe, and the gate paces any requests this makes.
+#[cfg(target_os = "linux")]
+fn bitrate_change_needs_keyframe(applied_kbps: u32, new_kbps: u32) -> bool {
+    u64::from(applied_kbps.abs_diff(new_kbps)) * 4 >= u64::from(applied_kbps)
 }
 
 /// Reports which `VideoToolbox` rate controller `session` ended up with.
@@ -916,6 +1129,103 @@ mod tests {
         assert!(!pipeline.is_sharpened());
         assert!(!pipeline.restore_size().unwrap());
         assert_eq!(pipeline.encoded_size(), Some((1280, 720)));
+        pipeline.shutdown();
+    }
+
+    /// On Linux a resize swaps in a new `FFmpeg` encoder session, and a codec
+    /// with no encoder on this machine fails to start rather than streaming
+    /// nothing.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_session_starts_and_resizes() {
+        let pipeline = EncodePipeline::new();
+        if renderd_ffmpeg::encodable_codecs().contains(&renderd_ffmpeg::Codec::H264) {
+            pipeline.init(320, 192, 2_000, "h264", 60).unwrap();
+            assert!(pipeline.reconfigure(256, 144).unwrap());
+            assert_eq!(pipeline.encoded_size(), Some((256, 144)));
+            pipeline.shutdown();
+        }
+        if !renderd_ffmpeg::encodable_codecs().contains(&renderd_ffmpeg::Codec::Hevc) {
+            assert!(pipeline.init(320, 192, 2_000, "hevc", 60).is_err());
+        }
+    }
+
+    /// A grey frame of `width` x `height`, blue, green, red and a spare byte per pixel.
+    #[cfg(target_os = "linux")]
+    fn grey_frame(width: u32, height: u32, pts_ns: i64) -> crate::frame::RawFrame {
+        crate::frame::RawFrame {
+            width,
+            height,
+            stride: width * 4,
+            format: crate::frame::RawFormat::Bgrx,
+            data: Bytes::from(vec![128; (width * height * 4) as usize]),
+            pts_ns,
+        }
+    }
+
+    /// Captured frames come out of the ring as encoded frames with ids in
+    /// order, the first a keyframe, and the counters the refiner reads move
+    /// with them. A frame at another size is scaled to the session's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_frames_are_encoded_into_the_ring() {
+        let pipeline = EncodePipeline::new();
+        if pipeline.init(320, 192, 2_000, "h264", 60).is_err() {
+            return; // no H.264 encoder in this FFmpeg
+        }
+        let receiver = pipeline.receiver();
+        let frames = [
+            grey_frame(320, 192, 1_000_000),
+            grey_frame(320, 192, 2_000_000),
+            // A monitor at its native size, larger than the stream.
+            grey_frame(640, 360, 3_000_000),
+        ];
+        let mut decoder = renderd_ffmpeg::Decoder::new(renderd_ffmpeg::Codec::H264).unwrap();
+        for (id, frame) in (1_u64..).zip(&frames) {
+            assert_eq!(pipeline.submit_frame(frame).unwrap(), Submitted::Encoded);
+            assert_eq!(pipeline.frames_output(), id);
+            let encoded = receiver.try_recv().expect("an encoded frame");
+            assert_eq!(encoded.frame_id, id);
+            assert_eq!(encoded.pts_ns, frame.pts_ns);
+            assert_eq!(encoded.is_keyframe, id == 1);
+            assert_eq!(pipeline.last_frame_bytes(), encoded.data.len());
+            let pictures = decoder.decode(&encoded.data, 0).unwrap();
+            assert_eq!((pictures[0].width, pictures[0].height), (320, 192));
+        }
+
+        // A request this soon after the first keyframe waits on the gate
+        // and stays pending, rather than being lost.
+        pipeline.force_keyframe();
+        pipeline.submit_frame(&frames[0]).unwrap();
+        assert!(!receiver.try_recv().unwrap().is_keyframe);
+        assert!(pipeline.keyframe_pending());
+
+        pipeline.shutdown();
+        assert!(pipeline.submit_frame(&frames[0]).is_err(), "no session");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_only_large_deferred_bitrate_changes_ask_for_a_keyframe() {
+        assert!(bitrate_change_needs_keyframe(8_000, 6_000));
+        assert!(bitrate_change_needs_keyframe(8_000, 10_000));
+        assert!(!bitrate_change_needs_keyframe(8_000, 7_000));
+        assert!(!bitrate_change_needs_keyframe(8_000, 9_000));
+        assert!(bitrate_change_needs_keyframe(0, 1));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_bitrate_changes_reach_a_running_encoder() {
+        let pipeline = EncodePipeline::new();
+        if pipeline.init(320, 192, 4_000, "h264", 60).is_err() {
+            return; // no H.264 encoder in this FFmpeg
+        }
+        pipeline.submit_frame(&grey_frame(320, 192, 0)).unwrap();
+        assert!(!pipeline.keyframe_pending());
+        pipeline.set_bitrate(3_500).unwrap();
+        assert_eq!(pipeline.current_bitrate(), 3_500);
+        pipeline.submit_frame(&grey_frame(320, 192, 1)).unwrap();
         pipeline.shutdown();
     }
 

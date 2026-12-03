@@ -71,6 +71,100 @@ jobs:
           path: target/nextest/junit.xml
           if-no-files-found: ignore
 
+  build-and-test-linux:
+    name: build-and-test-linux (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        # The system FFmpeg dev packages are for these dev builds. Release
+        # builds link FFmpeg statically (see linux-packages.yml).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libclang-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libavcodec-dev libavutil-dev libavformat-dev libswscale-dev \
+            libva-dev libdrm-dev libpipewire-0.3-dev libdbus-1-dev \
+            libxkbcommon-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --check
+      - name: Clippy
+        run: >
+          cargo clippy --package renderd-viewer --package renderd-host
+          --package renderd-desktop --package renderd-ffmpeg
+          --package renderd-proto --package renderd-config --package renderd-frame
+          --package renderd-crypto --package renderd-net --package renderd-keychain
+          --package renderd-discovery --package renderd-abr --package renderd-clock
+          -- -D warnings
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+      - name: Test (Linux crates)
+        run: >
+          cargo nextest run --package renderd-viewer --package renderd-host
+          --package renderd-desktop --package renderd-ffmpeg
+          --package renderd-proto --package renderd-config --package renderd-frame
+          --package renderd-crypto --package renderd-net --package renderd-keychain
+          --package renderd-discovery --package renderd-abr --package renderd-clock
+          --profile ci
+      - name: Install the end-to-end test's tools
+        # Xvfb gives the viewer a screen; Mesa's software Vulkan and OpenGL
+        # drivers let the GPU presenter run without a GPU.
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri libxkbcommon-x11-0
+      - name: Build the host and viewer for the end-to-end test
+        run: cargo build --package renderd-host --package renderd-viewer
+      - name: End-to-end, software renderer
+        run: tools/e2e-linux/run.sh --codec h264 --renderer soft --seconds 15
+      - name: End-to-end, GPU presenter
+        run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 15
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nextest-results-linux-${{ matrix.runner }}
+          # nextest writes the report under the profile's own folder.
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  package-linux:
+    # Builds the same packages a release would, so a change that breaks them
+    # shows up on the pull request instead of on release day.
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/linux-packages.yml
+    with:
+      version: 0.0.0-pr.${{ github.event.number }}
+
+  linux-scripts:
+    # The install script and the package script, which only run for real on
+    # release day, get their own checks here.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm desktop-file-utils appstream
+      - name: Shellcheck
+        run: >
+          shellcheck -s sh install.sh &&
+          shellcheck tools/package-linux/package.sh tools/package-linux/test-package.sh
+          tools/install-tests/run.sh tools/e2e-linux/run.sh
+          tools/pipewire-headers/install.sh
+      - name: Test the package script
+        run: tools/package-linux/test-package.sh
+      - name: Test the install script
+        run: RENDERD_TEST_SYSTEM=1 tools/install-tests/run.sh
+
   desktop-ui:
     runs-on: ubuntu-latest
     steps:

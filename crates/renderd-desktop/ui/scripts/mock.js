@@ -1,6 +1,6 @@
 // A pretend backend for opening index.html straight in a browser.
 //
-//   index.html?role=viewer&phase=streaming&platform=windows
+//   index.html?role=viewer&phase=streaming&platform=windows (or macos, linux)
 //
 // Query parameters pick the starting state. Pressing start walks through a
 // session on a timer, so the motion can be looked at too.
@@ -110,7 +110,7 @@ export function createMock(query) {
   }
 
   const commands = {
-    app_info: () => ({ version: "1.0.0", platform, roles: platform === "macos" ? ["host", "viewer"] : ["viewer"] }),
+    app_info: () => ({ version: "1.0.0", platform, roles: platform === "windows" ? ["viewer"] : ["host", "viewer"] }),
     get_settings: () => settings,
     save_settings: ({ settings: next }) => {
       settings = next;

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Renderd
+GenericName=Second display
+Comment=Use another computer's screen as a display over your network
+Exec=renderd
+Icon=dev.renderd.Renderd
+Terminal=false
+Categories=Utility;Network;RemoteAccess;
+Keywords=display;monitor;screen;stream;remote;
+StartupNotify=true
+StartupWMClass=renderd

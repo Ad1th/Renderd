@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>High-performance, peer-to-peer macOS host to Windows 10+ display streaming daemon built in Rust.</strong>
+  <strong>High-performance, peer-to-peer display streaming for macOS, Windows 10+ and Linux, built in Rust.</strong>
 </p>
 
 <p align="center">
@@ -16,6 +16,8 @@
 ---
 
 `Renderd` is an open-source, ultra-low-latency peer-to-peer display streaming system designed specifically for using a Windows PC (Windows 10 or later) as a secondary high-refresh-rate desktop display for a macOS host workstation. Operating directly over QUIC/UDP with hardware-accelerated video pipelines (`ScreenCaptureKit` and `VideoToolbox` on macOS; `Direct3D11` and `MediaFoundation` on Windows), `Renderd` delivers sub-16ms latency display mirroring without cloud relays or intermediary servers.
+
+Linux (x86_64 and aarch64) is supported as both a viewer and a host. See [Linux](#linux) below and [docs/LINUX.md](docs/LINUX.md).
 
 > [!NOTE]
 > `Renderd` streams a macOS desktop to a Windows viewer end to end: zero-copy `ScreenCaptureKit` capture, `VideoToolbox` hardware HEVC/H.264 encoding, QUIC datagram transport with BBR congestion control, in-order reassembly with retransmit-based loss recovery, delay- and loss-aware adaptive bitrate and resolution, and DXVA hardware decode with a zero-copy `Direct3D11` presenter on Windows. Latest release: **`v1.0.0`**, the first stable release. Current focus: pixel-sharp text and fine detail at every resolution step.
@@ -38,8 +40,8 @@ Software display extensions between macOS and Windows endpoints have historicall
 
 | Feature / Metric | Apple Sidecar | Luna Display | Sunshine / Moonlight | DeskIn / Duet | **Renderd** |
 |---|---|---|---|---|---|
-| **Host Support** | macOS | macOS / Windows | Windows / Linux | macOS / Windows | **macOS 13+ (Apple Silicon)** |
-| **Viewer Support** | iPadOS only | iPadOS / Mac / Win | Multi-platform | Multi-platform | **Windows 10+ (x86_64 / ARM64)** |
+| **Host Support** | macOS | macOS / Windows | Windows / Linux | macOS / Windows | **macOS 13+ (Apple Silicon), Linux (x86_64 / ARM64)** |
+| **Viewer Support** | iPadOS only | iPadOS / Mac / Win | Multi-platform | Multi-platform | **Windows 10+ (x86_64 / ARM64), Linux (x86_64 / ARM64)** |
 | **Protocol Transport** | Proprietary AWDL | Proprietary Wi-Fi/USB | WebRTC / Custom UDP | Cloud Relay / TCP | **QUIC Datagrams / UDP** |
 | **Hardware Video Pipeline** | AVFoundation | Custom Dongle | NVENC / AMF / VAAPI | Software / HW hybrid | **ScreenCaptureKit → D3D12** |
 | **Vsync Phase Sync** | ❌ No | ❌ No | ❌ No | ❌ No | **✅ Yes (~16.7ms phase alignment)** |
@@ -71,6 +73,8 @@ flowchart LR
         MF --> D3D12["Direct3D12 Renderer\n(Zero-Copy Swapchain Present)"]
     end
 ```
+
+On Linux the same transport and protocol sit on a different media pipeline. The host asks the desktop for a screen through `xdg-desktop-portal` and receives frames from PipeWire, then encodes them with FFmpeg (VA-API or NVENC when the GPU has them, software otherwise). The viewer decodes with FFmpeg (VA-API when available, software otherwise) and presents through `wgpu`. FFmpeg is linked statically in the release builds, so no system FFmpeg is needed.
 
 ### Protocol Layering
 
@@ -121,7 +125,9 @@ renderd/
 │   ├── proto-gen/              # Code generator tool compiling renderd.proto → Rust
 │   ├── latency-bench/          # Frame capture & network round-trip benchmark CLI
 │   ├── bundle-host/            # Assembles and signs the macOS .app bundle
-│   └── bundle-desktop/         # Assembles Renderd.app with the host and viewer inside
+│   ├── bundle-desktop/         # Assembles Renderd.app with the host and viewer inside
+│   ├── package-linux/          # Builds the Linux tarball, .deb and .rpm
+│   └── install-tests/          # Tests for install.sh against a fake release
 ├── crates/
 │   ├── renderd-proto/          # Protobuf types, newtypes, and envelope validation
 │   ├── renderd-config/         # Layered config loader, schemas, and validators
@@ -178,6 +184,88 @@ renderd/
 |---|---|---|
 | **Renderd Host Daemon** | macOS 13.0+ (Ventura / Sonoma / Sequoia) | `aarch64-apple-darwin` (Apple Silicon) |
 | **Renderd Viewer Client** | Windows 10 or later (primary); Windows 11 supported | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` |
+| **Renderd Host and Viewer** | Linux with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 39+, Arch) | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` |
+
+---
+
+## Linux
+
+Linux can show another computer's screen (viewer) or share its own (host). The full guide, with GPU setup, firewall rules and troubleshooting, is [docs/LINUX.md](docs/LINUX.md).
+
+### Install with one command
+
+```bash
+curl -fsSL https://renderd.xyz/install.sh | sh
+```
+
+The script picks the build for your CPU (x86_64 or aarch64), checks it against the published `SHA256SUMS.txt` and installs under `~/.local`. It never installs system packages: if a library is missing it prints the `apt`, `dnf` or `pacman` command and leaves the choice to you. Options go after `sh -s --`:
+
+```bash
+# A specific release
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
+
+# For all users, under /usr/local (asks for sudo)
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --system
+
+# Remove what it installed
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --uninstall
+```
+
+The same script is also at `https://raw.githubusercontent.com/Ad1th/Renderd/main/install.sh`.
+
+### Install a .deb or .rpm
+
+Each release also carries packages for both architectures. Download one from the [releases page](https://github.com/Ad1th/Renderd/releases) and check it against `SHA256SUMS.txt`.
+
+```bash
+# Debian, Ubuntu and derivatives
+sudo apt install ./renderd-stream_1.1.0_amd64.deb
+
+# Fedora and derivatives
+sudo dnf install ./renderd-stream-1.1.0-1.x86_64.rpm
+```
+
+Use `arm64` (deb) or `aarch64` (rpm) on ARM machines. The package manager pulls in `libva`, PipeWire, GTK and WebKitGTK. Both packages put `renderd`, `renderd-host` and `renderd-viewer` in `/usr/bin` and add a menu entry. The package is named `renderd-stream` because Debian and Ubuntu already have an unrelated `renderd` package (a map tile server); the two cannot be installed together.
+
+### Build from source on Linux
+
+Install the build dependencies first.
+
+```bash
+# Debian and Ubuntu
+sudo apt install build-essential pkg-config clang libclang-dev \
+  libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libavcodec-dev libavutil-dev libavformat-dev libswscale-dev \
+  libva-dev libdrm-dev libpipewire-0.3-dev libdbus-1-dev \
+  libxkbcommon-dev libwayland-dev
+```
+
+On Fedora the equivalents are `gcc pkgconf-pkg-config clang clang-devel gtk3-devel webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel ffmpeg-free-devel libva-devel libdrm-devel pipewire-devel dbus-devel libxkbcommon-devel wayland-devel`. On Arch: `base-devel clang gtk3 webkit2gtk-4.1 libayatana-appindicator librsvg ffmpeg libva libdrm libpipewire dbus libxkbcommon wayland`.
+
+Then build. This links the FFmpeg your distribution ships:
+
+```bash
+cargo build --release -p renderd-desktop -p renderd-host -p renderd-viewer
+```
+
+To get binaries that carry their own FFmpeg, like the release builds, build the small static FFmpeg first (it needs `nasm` as well):
+
+```bash
+bash tools/ffmpeg-linux/build.sh "$HOME/ffmpeg-static"
+export FFMPEG_DIR="$HOME/ffmpeg-static"
+cargo build --release -p renderd-viewer --features static-ffmpeg
+cargo build --release -p renderd-host --features static-ffmpeg
+cargo build --release -p renderd-desktop
+```
+
+On Ubuntu 22.04 the host does not build against the system's PipeWire 0.3.48 headers. Install newer headers, which still link the system's PipeWire library, and point the host build at them:
+
+```bash
+bash tools/pipewire-headers/install.sh "$HOME/pipewire-headers"
+PKG_CONFIG_PATH="$HOME/pipewire-headers/lib/pkgconfig" cargo build --release -p renderd-host
+```
+
+`tools/package-linux/package.sh <version> <arch>` turns the three binaries in `target/release` into the tarball, `.deb` and `.rpm` that releases carry.
 
 ---
 
@@ -189,6 +277,9 @@ Our GitHub Actions CI pipeline validates every commit using the following jobs:
 |---|---|---|
 | `build-and-test-host` | `macos-15` | `cargo fmt`, `cargo clippy`, `cargo nextest` (host + shared crates) |
 | `build-and-test-viewer` | `windows-2025` | `cargo fmt`, `cargo clippy`, `cargo nextest` (viewer + shared crates) |
+| `build-and-test-linux` | `ubuntu-24.04`, `ubuntu-24.04-arm` | `cargo fmt`, `cargo clippy`, `cargo nextest` (every crate that builds on Linux) |
+| `package-linux` | `ubuntu-22.04`, `ubuntu-22.04-arm` | Builds static FFmpeg and the three binaries, packs the tarball, `.deb` and `.rpm`, installs the `.deb` and checks the binaries run and do not load FFmpeg dynamically |
+| `linux-scripts` | `ubuntu-24.04` | Shellchecks `install.sh` and the packaging scripts and runs their tests |
 | `proto-check` | `ubuntu-latest` | Regenerates `renderd.proto` and verifies no diff in generated code |
 | `typos` | `ubuntu-latest` | Spell-checks the entire repository |
 | `deny` / `audit` | `ubuntu-latest` | Dependency license and security advisory checks (weekly + on Cargo changes) |
@@ -241,6 +332,15 @@ cargo test --workspace
 The easiest way to use Renderd is the desktop app. It is one window with one button, and
 it starts the host or viewer for you.
 
+**Install on Windows.** From the [latest release](https://github.com/Ad1th/Renderd/releases/latest),
+download `renderd-setup-v<version>-x86_64-pc-windows-msvc.exe` (or the `aarch64` one for an
+ARM64 PC) and run it. It installs for your user without administrator rights, adds Renderd
+to the Start menu and opens the app. Pick "all users" on the first page to install into
+Program Files; that install also lets the viewer through Windows Firewall on private
+networks. Remove it from Settings, Apps. If you prefer not to install anything,
+`renderd-windows-v<version>-<target>.zip` holds the same two programs. The files are not
+signed yet, so Windows SmartScreen may ask: click More info, then Run anyway.
+
 ```bash
 cargo build --release -p renderd-desktop -p renderd-host -p renderd-viewer
 ```
@@ -261,6 +361,12 @@ System Settings.
 or use `tools\package-desktop\package.ps1` to zip the two together). Press **Find my
 Mac**, or type the address the Mac shows if the two machines cannot see each other's mDNS
 traffic.
+
+**On Linux**, open Renderd from the application menu (or run `renderd`). It starts as a
+viewer; switch to **Shares its screen** in settings to share instead. The desktop asks
+which screen to share when sharing starts, so there is nothing to allow beforehand. Extend
+asks the desktop for a virtual screen (recent GNOME and KDE Plasma offer one) and mirrors a
+screen when it does not; Mirror lets you pick the screen in the desktop's dialog.
 
 The two switches at the bottom cover the options most people change: Extend or Mirror,
 Sharp or Smooth on the Mac, and Window or Fullscreen plus the codec on the PC. The port,
@@ -356,8 +462,10 @@ slow:
 1. **Tell it the ceiling.** Set `abr.max_bitrate_kbps` to roughly what the link sustains,
    e.g. `3000` for a link that tops out around 3 Mbps. With `host.max_stream_height = 0`
    (the default) this sets the largest resolution the stream will use: 1080p60 of
-   desktop text needs about 8-10 Mbps. Setting `host.max_bitrate_kbps` (the starting
-   bitrate) near the link's speed too makes the very first picture arrive quickly.
+   desktop text needs about 8-10 Mbps. `host.max_bitrate_kbps` (the starting bitrate) is
+   kept inside the ABR range, so here the stream starts at 3000 and the host logs a warning
+   that it moved it. Setting the start near the link's speed yourself makes the very first
+   picture arrive quickly.
 2. **Choose smooth over sharp.** By default the stream stays at full resolution while you
    scroll or drag. On a link too slow for that (a full-screen change of 1080p text is a
    frame of 80 KB or more, a third of a second at 2 Mbps), run the host with `--smooth`:

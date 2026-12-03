@@ -199,9 +199,12 @@ mod tests {
         cache.insert(7, datagrams(2), t0);
         let gap = Duration::from_millis(10);
         assert_eq!(cache.take_for_resend(7, &[0], t0, gap).len(), 1);
-        assert!(cache
-            .take_for_resend(7, &[0], t0 + Duration::from_millis(5), gap)
-            .is_empty());
+        assert_eq!(
+            cache
+                .take_for_resend(7, &[0], t0 + Duration::from_millis(5), gap)
+                .len(),
+            0
+        );
         assert_eq!(
             cache
                 .take_for_resend(7, &[0], t0 + Duration::from_millis(15), gap)
@@ -216,8 +219,8 @@ mod tests {
         let t0 = Instant::now();
         cache.insert(7, datagrams(2), t0);
         let gap = Duration::from_millis(10);
-        assert!(cache.take_for_resend(8, &[0], t0, gap).is_empty());
-        assert!(cache.take_for_resend(7, &[9], t0, gap).is_empty());
+        assert_eq!(cache.take_for_resend(8, &[0], t0, gap).len(), 0);
+        assert_eq!(cache.take_for_resend(7, &[9], t0, gap).len(), 0);
         assert_eq!(cache.unavailable(), 1);
     }
 
@@ -228,9 +231,10 @@ mod tests {
         cache.insert(1, datagrams(2), t0);
         let later = t0 + RETAIN_FOR + Duration::from_millis(1);
         cache.insert(2, datagrams(2), later);
-        assert!(cache
-            .take_for_resend(1, &[0], later, Duration::ZERO)
-            .is_empty());
+        assert_eq!(
+            cache.take_for_resend(1, &[0], later, Duration::ZERO).len(),
+            0
+        );
         assert_eq!(
             cache.take_for_resend(2, &[0], later, Duration::ZERO).len(),
             1
@@ -245,7 +249,7 @@ mod tests {
         cache.insert(1, big.clone(), t0);
         cache.insert(2, big.clone(), t0);
         cache.insert(3, big, t0);
-        assert!(cache.take_for_resend(1, &[], t0, Duration::ZERO).is_empty());
+        assert_eq!(cache.take_for_resend(1, &[], t0, Duration::ZERO).len(), 0);
         assert_eq!(cache.take_for_resend(3, &[], t0, Duration::ZERO).len(), 1);
     }
 
