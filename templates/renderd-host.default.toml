@@ -62,8 +62,10 @@ connect_timeout_ms = 5000
 # macOS Keychain service name
 keychain_service = "dev.renderd.daemon"
 
-# Require mutual TLS or pairing token authentication
-require_auth = true
+# Make each new viewer pair with the 6-digit PIN this host shows, and
+# reject viewers that are not paired. Off by default: any viewer on the
+# network can connect. Viewers enter the PIN with: renderd-viewer --pin 123456
+require_pairing = false
 
 [abr]
 # Minimum allowed encoder bitrate in kbps

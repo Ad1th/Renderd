@@ -31,8 +31,11 @@ use crate::clock::ClockController;
 use crate::encode::EncodePipeline;
 use crate::error::HostError;
 use crate::network::{ControlDispatcher, DataSender, NetworkManager, RetransmitCache};
-use crate::session::HostSession;
+use crate::session::{
+    auth::HostAuthenticator, devices::DeviceRegistry, pairing::PairingHandler, HostSession,
+};
 use crate::ui::UiManager;
+use renderd_proto::types::HostId;
 
 /// Main host application orchestrator.
 ///
@@ -230,7 +233,17 @@ impl HostApp {
         }
 
         // Register mDNS _renderd._udp.local. service advertisement via BonjourAdvertiser.
-        let host_id = Uuid::new_v4();
+        // The id is kept on disk so viewers paired with this host (#139) still
+        // find their pairing after a restart.
+        let host_id = renderd_config::identity::load_or_create_id("host").unwrap_or_else(|e| {
+            tracing::warn!("Could not keep a stable host id ({e}); using a new one for this run");
+            Uuid::new_v4()
+        });
+        let auth = self
+            .config
+            .crypto
+            .require_pairing
+            .then(|| self.authenticator(host_id));
         let mut txt = HashMap::new();
         txt.insert("width".to_string(), "1920".to_string());
         txt.insert("height".to_string(), "1080".to_string());
@@ -290,6 +303,7 @@ impl HostApp {
                 let host_cfg = host_cfg.clone();
                 let menu_bar = menu_bar.clone();
                 let dispatcher = dispatcher.clone();
+                let auth = auth.clone();
                 let capture = capture.clone();
                 let encode = encode.clone();
                 let clock = clock.clone();
@@ -298,7 +312,13 @@ impl HostApp {
                 tokio::spawn(async move {
                     let clock = clock.clone();
                     match dispatcher
-                        .handle_connection(&conn, &host_cfg, abr_ceiling_kbps, &session)
+                        .handle_connection(
+                            &conn,
+                            &host_cfg,
+                            abr_ceiling_kbps,
+                            &session,
+                            auth.as_ref(),
+                        )
                         .await
                     {
                         Ok((hello, cfg, mut _send_stream, mut recv_stream)) => {
@@ -618,6 +638,36 @@ impl HostApp {
                 }
             }
         }
+    }
+
+    /// Builds the viewer authenticator used when `require_pairing = true` (#139).
+    ///
+    /// The PIN for a new viewer goes to the log, the menu bar and a
+    /// notification.
+    fn authenticator(&self, host_id: Uuid) -> HostAuthenticator {
+        let keychain = renderd_keychain::platform_store().unwrap_or_else(|| {
+            tracing::warn!(
+                "No credential store on this platform: pairings last only until the host stops"
+            );
+            Arc::new(renderd_keychain::MockKeychain::new())
+        });
+        let menu_bar = self.ui.menu_bar.clone();
+        let notifications = self.ui.notifications.clone();
+        tracing::info!("require_pairing is on: viewers must pair with a PIN before streaming");
+        HostAuthenticator::new(
+            HostId(host_id),
+            DeviceRegistry::new(keychain.clone()),
+            PairingHandler::new(keychain),
+            Arc::new(move |pin: Option<&str>| {
+                if let Some(pin) = pin {
+                    tracing::warn!(
+                        "Pairing PIN: {pin}. On the viewer, run: renderd-viewer --pin {pin} (valid 60 s)"
+                    );
+                    notifications.notify_pairing_pin(pin);
+                }
+                menu_bar.set_pin(pin);
+            }),
+        )
     }
 
     /// Returns this machine's primary outbound IPv4 address, or `None` if it has no route.

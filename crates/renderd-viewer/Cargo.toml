@@ -31,10 +31,11 @@ renderd-crypto     = { workspace = true }
 renderd-net        = { workspace = true }
 renderd-keychain   = { workspace = true }
 renderd-discovery  = { workspace = true }
-uuid               = { workspace = true }
+uuid               = { workspace = true, features = ["v5"] }
 clap               = { workspace = true }
 
 [dev-dependencies]
+prost  = { workspace = true }
 rcgen  = { workspace = true }
 rustls = { workspace = true }
 

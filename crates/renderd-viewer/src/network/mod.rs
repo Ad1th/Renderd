@@ -2,6 +2,7 @@
 
 pub mod control;
 pub mod data;
+pub mod nack;
 
 pub use control::ViewerControlClient;
 pub use data::{DatagramReceiver, RecoverySignal};

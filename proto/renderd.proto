@@ -15,7 +15,45 @@ message Envelope {
     StreamReconfigure stream_reconfigure = 8;
     Error             error              = 9;
     Nack              nack               = 10;
+    AuthChallenge     auth_challenge     = 11;
+    AuthProof         auth_proof         = 12;
+    PairStart         pair_start         = 13;
+    PairReply         pair_reply         = 14;
+    PairFinish        pair_finish        = 15;
   }
+}
+
+// Viewer authentication (host config require_pairing = true). After a
+// SessionHello the host answers with AuthChallenge instead of SessionConfig.
+// A paired viewer sends AuthProof. An unpaired viewer runs the PIN pairing:
+// PairStart, PairReply, PairFinish. Then the host sends SessionConfig, or
+// Error AUTH_FAILED / PAIRING_FAILED / RATE_LIMITED and closes.
+
+// Host -> Viewer: the host needs the viewer to authenticate.
+message AuthChallenge {
+  string host_id      = 1;  // Host UUID; keys the viewer's stored pair token
+  bool   pin_required = 2;  // True if the host has no pairing for this viewer
+}
+
+// Viewer -> Host: HMAC of the pair token over the connection binding.
+message AuthProof {
+  bytes proof = 1;
+}
+
+// Viewer -> Host: the viewer's SPAKE2 message, from the PIN the user typed.
+message PairStart {
+  bytes spake_message = 1;
+}
+
+// Host -> Viewer: the host's SPAKE2 message and its key confirmation.
+message PairReply {
+  bytes spake_message = 1;
+  bytes confirmation  = 2;
+}
+
+// Viewer -> Host: the viewer's key confirmation.
+message PairFinish {
+  bytes confirmation = 1;
 }
 
 // Display specifications sent by viewer

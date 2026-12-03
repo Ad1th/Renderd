@@ -6,8 +6,20 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::error::NetError;
 
-/// Maximum allowable control plane message payload size (16 MB).
-pub const MAX_CONTROL_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
+/// Maximum allowable control plane message payload size (64 KiB).
+///
+/// Control messages (`SessionHello`, `SessionConfig`, stats, NACKs) are a few
+/// hundred bytes; even the codec parameter sets in `SessionConfig` are well
+/// under 1 KiB. A larger cap only lets an unauthenticated peer make the host
+/// hold big buffers for a stream it never finishes.
+pub const MAX_CONTROL_MESSAGE_SIZE: usize = 64 * 1024;
+
+/// Buffer capacity reserved before any payload byte has arrived.
+///
+/// The length prefix is the peer's claim, not proof. Reserving only this much
+/// up front, and growing as bytes really arrive, means a peer that sends a
+/// large prefix and then stalls costs the host almost nothing.
+const INITIAL_PAYLOAD_CAPACITY: usize = 4 * 1024;
 
 /// Serializes and writes a 4-byte length-prefixed [`Envelope`] to an asynchronous stream.
 ///
@@ -64,14 +76,16 @@ where
         )));
     }
 
-    let mut payload_buf = vec![0u8; payload_len];
-    stream.read_exact(&mut payload_buf).await.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::UnexpectedEof {
-            NetError::Framing("Connection closed while reading payload bytes".to_string())
-        } else {
-            NetError::Io(e)
-        }
-    })?;
+    let mut payload_buf = Vec::with_capacity(payload_len.min(INITIAL_PAYLOAD_CAPACITY));
+    let read = (&mut *stream)
+        .take(payload_len as u64)
+        .read_to_end(&mut payload_buf)
+        .await?;
+    if read < payload_len {
+        return Err(NetError::Framing(
+            "Connection closed while reading payload bytes".to_string(),
+        ));
+    }
 
     let envelope = Envelope::decode(&payload_buf[..])
         .map_err(|e| NetError::Framing(format!("Failed to decode protobuf envelope: {e}")))?;
@@ -120,5 +134,48 @@ mod tests {
 
         assert_eq!(recv1, env1);
         assert_eq!(recv2, env2);
+    }
+
+    /// A length prefix above the cap is refused before any payload is read, so
+    /// the old 16 MB prefix attack (#146) gets nothing allocated.
+    #[tokio::test]
+    async fn test_oversized_length_prefix_is_rejected_at_once() {
+        let (mut client, mut server) = duplex(64);
+        let just_over = u32::try_from(MAX_CONTROL_MESSAGE_SIZE + 1).unwrap();
+        for len in [16 * 1024 * 1024_u32, just_over] {
+            client.write_all(&len.to_be_bytes()).await.unwrap();
+            let err = recv_control(&mut server).await.unwrap_err();
+            assert!(matches!(err, NetError::Framing(_)), "{err:?}");
+        }
+    }
+
+    /// A prefix inside the cap that the peer never fills reserves only a small
+    /// buffer, and a stream that ends early is a framing error.
+    #[tokio::test]
+    async fn test_short_payload_is_a_framing_error() {
+        let (mut client, mut server) = duplex(1024);
+        let len = u32::try_from(MAX_CONTROL_MESSAGE_SIZE).unwrap();
+        client.write_all(&len.to_be_bytes()).await.unwrap();
+        client.write_all(&[0u8; 10]).await.unwrap();
+        drop(client);
+        let err = recv_control(&mut server).await.unwrap_err();
+        assert!(matches!(err, NetError::Framing(_)), "{err:?}");
+    }
+
+    /// The largest allowed message still round-trips.
+    #[tokio::test]
+    async fn test_message_at_the_cap_round_trips() {
+        let (mut client, mut server) = duplex(MAX_CONTROL_MESSAGE_SIZE + 4);
+        let payload = vec![0u8; MAX_CONTROL_MESSAGE_SIZE];
+        let len = u32::try_from(payload.len()).unwrap();
+        client.write_all(&len.to_be_bytes()).await.unwrap();
+        client.write_all(&payload).await.unwrap();
+        // All zero bytes decode as field 0, which prost rejects; what matters is
+        // that the whole payload was read and handed to the decoder.
+        let err = recv_control(&mut server).await.unwrap_err();
+        assert!(
+            matches!(&err, NetError::Framing(m) if m.contains("decode")),
+            "{err:?}"
+        );
     }
 }

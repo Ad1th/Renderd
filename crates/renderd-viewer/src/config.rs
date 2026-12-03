@@ -30,6 +30,8 @@ pub struct ViewerAppConfig {
     pub renderer_choice: crate::cli::RendererChoice,
     /// Close the viewer when standard input closes.
     pub exit_with_parent: bool,
+    /// PIN shown by a host that requires pairing (`--pin`).
+    pub pairing_pin: Option<String>,
 }
 
 impl Default for ViewerAppConfig {
@@ -45,6 +47,7 @@ impl Default for ViewerAppConfig {
             codec_choice: crate::cli::CodecChoice::Auto,
             renderer_choice: crate::cli::RendererChoice::Auto,
             exit_with_parent: false,
+            pairing_pin: None,
         }
     }
 }
@@ -78,6 +81,7 @@ impl ViewerAppConfig {
             codec_choice: crate::cli::CodecChoice::Auto,
             renderer_choice: crate::cli::RendererChoice::Auto,
             exit_with_parent: false,
+            pairing_pin: None,
             config,
         })
     }

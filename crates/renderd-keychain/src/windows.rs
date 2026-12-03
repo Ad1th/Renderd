@@ -17,6 +17,21 @@ use crate::store::KeychainStore;
 
 const TARGET_PREFIX: &str = "Renderd/Pairing/";
 
+/// Owns a buffer that `CredReadW` or `CredEnumerateW` allocated and frees it
+/// with `CredFree` when dropped, so every return path, early `?` included,
+/// gives the memory back to Windows.
+struct CredBuffer(*mut std::ffi::c_void);
+
+impl Drop for CredBuffer {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the pointer came from CredReadW or CredEnumerateW, is
+            // freed only here, and nothing borrowed from it outlives `self`.
+            unsafe { CredFree(self.0) };
+        }
+    }
+}
+
 /// [`KeychainStore`] implementation backed by Windows Credential Manager.
 #[derive(Debug, Default)]
 pub struct WindowsCredentialManager;
@@ -88,14 +103,13 @@ impl KeychainStore for WindowsCredentialManager {
             if cred_ptr.is_null() {
                 return Err(KeychainError::NotFound(target_name_str));
             }
+            let _guard = CredBuffer(cred_ptr.cast::<std::ffi::c_void>());
 
             let cred = &*cred_ptr;
             let slice =
                 std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize);
             let entry: PairingEntry = serde_json::from_slice(slice)
                 .map_err(|e| KeychainError::Serialization(format!("Deserialization error: {e}")))?;
-
-            CredFree(cred_ptr.cast::<std::ffi::c_void>());
             Ok(entry)
         }
     }
@@ -133,6 +147,7 @@ impl KeychainStore for WindowsCredentialManager {
             {
                 return Ok(vec![]);
             }
+            let _guard = CredBuffer(creds_ptr.cast::<std::ffi::c_void>());
 
             let mut entries = Vec::new();
             let cred_ptrs = std::slice::from_raw_parts(creds_ptr, count as usize);
@@ -149,8 +164,51 @@ impl KeychainStore for WindowsCredentialManager {
                 }
             }
 
-            CredFree(creds_ptr.cast::<std::ffi::c_void>());
             Ok(entries)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes raw bytes under the pairing target for `peer_id`, the way a
+    /// corrupt or older-format entry would sit in Credential Manager.
+    fn write_raw(peer_id: Uuid, blob: &[u8]) {
+        let mut target = to_utf16(&format!("{TARGET_PREFIX}{peer_id}"));
+        let mut blob = blob.to_vec();
+        let cred = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(target.as_mut_ptr()),
+            CredentialBlobSize: u32::try_from(blob.len()).unwrap(),
+            CredentialBlob: blob.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        // SAFETY: `cred` and the buffers it points into live across the call.
+        unsafe { CredWriteW(&cred, 0) }.expect("CredWriteW");
+    }
+
+    /// A corrupt entry is a serialization error, and reading it again and
+    /// again does not leak the buffer `CredReadW` hands back (#143).
+    #[test]
+    fn test_corrupt_entry_is_an_error_on_every_read() {
+        let store = WindowsCredentialManager::new();
+        let peer_id = Uuid::new_v4();
+        write_raw(peer_id, b"not json");
+
+        for _ in 0..1_000 {
+            let err = store.load_pairing(peer_id).unwrap_err();
+            assert!(matches!(err, KeychainError::Serialization(_)), "{err:?}");
+        }
+        // The corrupt entry is skipped, not fatal, when listing.
+        assert!(store
+            .list_pairings()
+            .unwrap()
+            .iter()
+            .all(|e| e.viewer_id != peer_id));
+
+        store.delete_pairing(peer_id).unwrap();
     }
 }

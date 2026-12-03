@@ -1,6 +1,8 @@
 //! Control stream 0 message dispatch for the host daemon.
 
 use renderd_config::HostConfig;
+use renderd_crypto::auth::Binding;
+use renderd_net::auth::{authenticate_viewer, connection_exporter};
 use renderd_net::framing::{recv_control, send_control};
 use renderd_proto::{
     envelope::ValidateHello,
@@ -10,7 +12,7 @@ use renderd_proto::{
 use uuid::Uuid;
 
 use crate::error::HostError;
-use crate::session::HostSession;
+use crate::session::{auth::HostAuthenticator, HostSession};
 
 /// Codecs this host's hardware encoder can produce, used to intersect with the
 /// viewer's advertised preference list.
@@ -62,6 +64,10 @@ impl ControlDispatcher {
 
     /// Handles the Stream 0 session negotiation for a newly accepted QUIC connection.
     ///
+    /// With `auth` set (`require_pairing = true`), the viewer must prove it is
+    /// paired, or pair with the host's PIN, before it gets a `SessionConfig`
+    /// and the session moves to `CONNECTED` (#139).
+    ///
     /// # Errors
     /// Returns [`HostError`] if stream acceptance, framing, or validation fails.
     ///
@@ -74,6 +80,7 @@ impl ControlDispatcher {
         host_config: &HostConfig,
         abr_ceiling_kbps: u32,
         session: &HostSession,
+        auth: Option<&HostAuthenticator>,
     ) -> Result<
         (
             SessionHello,
@@ -94,33 +101,18 @@ impl ControlDispatcher {
             "Stream 0 accepted from viewer"
         );
 
-        let hello_env = recv_control(&mut recv_stream)
-            .await
-            .map_err(|e| HostError::Initialization(format!("Failed to read SessionHello: {e}")))?;
+        let (hello, viewer_id) = read_hello(&mut recv_stream).await?;
 
-        let hello = match hello_env.payload {
-            Some(Payload::Hello(h)) => h,
-            other => {
-                return Err(HostError::Initialization(format!(
-                    "Expected SessionHello on Stream 0, got {:?}",
-                    other.map(|p| std::mem::discriminant(&p))
-                )));
-            }
-        };
-
-        hello
-            .validate(renderd_proto::PROTOCOL_VERSION)
-            .map_err(|e| {
-                HostError::Initialization(format!("SessionHello validation failed: {e}"))
-            })?;
-
-        let viewer_uuid = Uuid::parse_str(&hello.viewer_id).map_err(|e| {
-            HostError::Initialization(format!(
-                "Invalid viewer_id UUID '{:?}': {e}",
-                hello.viewer_id
-            ))
-        })?;
-        let viewer_id = ViewerId(viewer_uuid);
+        if let Some(auth) = auth {
+            authenticate(
+                connection,
+                &mut send_stream,
+                &mut recv_stream,
+                auth,
+                viewer_id,
+            )
+            .await?;
+        }
 
         tracing::info!(
             viewer_id = %viewer_id,
@@ -192,6 +184,67 @@ impl ControlDispatcher {
 
         Ok((hello, session_config, send_stream, recv_stream))
     }
+}
+
+/// Reads and validates the viewer's `SessionHello` from stream 0.
+async fn read_hello(
+    recv_stream: &mut quinn::RecvStream,
+) -> Result<(SessionHello, ViewerId), HostError> {
+    let hello_env = recv_control(recv_stream)
+        .await
+        .map_err(|e| HostError::Initialization(format!("Failed to read SessionHello: {e}")))?;
+
+    let hello = match hello_env.payload {
+        Some(Payload::Hello(h)) => h,
+        other => {
+            return Err(HostError::Initialization(format!(
+                "Expected SessionHello on Stream 0, got {:?}",
+                other.map(|p| std::mem::discriminant(&p))
+            )));
+        }
+    };
+
+    hello
+        .validate(renderd_proto::PROTOCOL_VERSION)
+        .map_err(|e| HostError::Initialization(format!("SessionHello validation failed: {e}")))?;
+
+    let viewer_uuid = Uuid::parse_str(&hello.viewer_id).map_err(|e| {
+        HostError::Initialization(format!(
+            "Invalid viewer_id UUID '{:?}': {e}",
+            hello.viewer_id
+        ))
+    })?;
+    let viewer_id = ViewerId(viewer_uuid);
+    Ok((hello, viewer_id))
+}
+
+/// Runs the #139 auth exchange for `viewer_id` on stream 0.
+async fn authenticate(
+    connection: &quinn::Connection,
+    send_stream: &mut quinn::SendStream,
+    recv_stream: &mut quinn::RecvStream,
+    auth: &HostAuthenticator,
+    viewer_id: ViewerId,
+) -> Result<(), HostError> {
+    let exporter = connection_exporter(connection)
+        .map_err(|e| HostError::Initialization(format!("Viewer auth unavailable: {e}")))?;
+    let binding = Binding {
+        host_id: auth.host_id().0,
+        viewer_id: viewer_id.0,
+        exporter,
+    };
+    if let Err(e) = authenticate_viewer(recv_stream, send_stream, binding, auth).await {
+        // Let the Error envelope reach the viewer before the connection is
+        // dropped.
+        let _ = send_stream.finish();
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(500), send_stream.stopped())
+            .await;
+        return Err(HostError::Initialization(format!(
+            "Viewer {viewer_id} refused: {e}"
+        )));
+    }
+    tracing::info!(viewer_id = %viewer_id, "Viewer authenticated");
+    Ok(())
 }
 
 /// Picks the stream frame rate: the host target, capped at the viewer's refresh rate

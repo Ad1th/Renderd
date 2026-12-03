@@ -1,5 +1,6 @@
 //! Network transport, TLS configuration, and control stream framing for Renderd.
 
+pub mod auth;
 pub mod burst;
 pub mod client;
 pub mod connection;

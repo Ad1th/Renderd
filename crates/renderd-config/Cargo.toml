@@ -10,6 +10,7 @@ description = "Layered configuration management for Renderd host and viewer daem
 serde     = { workspace = true }
 figment   = { workspace = true }
 thiserror = { workspace = true }
+uuid      = { workspace = true }
 
 [dev-dependencies]
 tempfile  = "3"

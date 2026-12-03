@@ -1,5 +1,8 @@
 //! Viewer control stream client for Stream 0 session negotiation.
 
+use std::sync::Arc;
+
+use renderd_net::auth::{answer_challenge, connection_exporter, ViewerAuthBackend};
 use renderd_net::framing::{recv_control, send_control};
 use renderd_proto::{
     envelope::{ValidateConfig, ValidateHello},
@@ -11,16 +14,35 @@ use uuid::Uuid;
 use crate::error::ViewerError;
 
 /// Viewer-side Stream 0 session handshake client.
-#[derive(Debug)]
 pub struct ViewerControlClient {
     viewer_id: Uuid,
+    auth: Option<Arc<dyn ViewerAuthBackend>>,
+}
+
+impl std::fmt::Debug for ViewerControlClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ViewerControlClient")
+            .field("viewer_id", &self.viewer_id)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ViewerControlClient {
     /// Creates a new [`ViewerControlClient`] with the given viewer UUID.
     #[must_use]
     pub const fn new(viewer_id: Uuid) -> Self {
-        Self { viewer_id }
+        Self {
+            viewer_id,
+            auth: None,
+        }
+    }
+
+    /// Answers a host that requires authentication (#139) with these
+    /// credentials. Without them such a host refuses the viewer.
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<dyn ViewerAuthBackend>) -> Self {
+        self.auth = Some(auth);
+        self
     }
 
     /// Opens Stream 0, sends [`SessionHello`], and reads the host's [`SessionConfig`].
@@ -77,9 +99,32 @@ impl ViewerControlClient {
             "SessionHello sent to host — awaiting SessionConfig"
         );
 
-        let config_env = recv_control(&mut recv_stream)
+        let mut config_env = recv_control(&mut recv_stream)
             .await
             .map_err(|e| ViewerError::Network(format!("Failed to read SessionConfig: {e}")))?;
+
+        if let Some(Payload::AuthChallenge(challenge)) = &config_env.payload {
+            let Some(auth) = &self.auth else {
+                return Err(ViewerError::Network(
+                    "Host requires pairing but this viewer has no credential store".to_string(),
+                ));
+            };
+            let exporter = connection_exporter(connection)
+                .map_err(|e| ViewerError::Network(format!("Cannot authenticate: {e}")))?;
+            answer_challenge(
+                &mut recv_stream,
+                &mut send_stream,
+                challenge,
+                self.viewer_id,
+                exporter,
+                auth.as_ref(),
+            )
+            .await
+            .map_err(|e| ViewerError::Network(e.to_string()))?;
+            config_env = recv_control(&mut recv_stream)
+                .await
+                .map_err(|e| ViewerError::Network(format!("Failed to read SessionConfig: {e}")))?;
+        }
 
         let config = match config_env.payload {
             Some(Payload::Config(c)) => c,

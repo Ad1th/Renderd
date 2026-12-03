@@ -32,6 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.codec_choice = cli.codec;
     config.renderer_choice = cli.renderer;
     config.exit_with_parent = cli.exit_with_parent;
+    config.pairing_pin.clone_from(&cli.pin);
 
     if cli.fullscreen {
         config.fullscreen = true;

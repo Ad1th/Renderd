@@ -30,7 +30,7 @@ pub use network::{
 };
 pub use panic::setup_panic_hook;
 pub use session::{
-    auth::AuthManager,
+    auth::HostAuthenticator,
     devices::DeviceRegistry,
     pairing::{PairingError, PairingHandler},
     HostSession, SessionError, SessionState,
@@ -218,10 +218,15 @@ mod tests {
         let _control = ControlDispatcher::new();
         let _data = DataSender::new();
         let _server = HostServer::new();
-        let _auth = AuthManager::new();
         let keychain = std::sync::Arc::new(renderd_keychain::MockKeychain::new());
         let _devices = DeviceRegistry::new(keychain.clone());
-        let _pairing = PairingHandler::new(keychain);
+        let _pairing = PairingHandler::new(keychain.clone());
+        let _auth = HostAuthenticator::new(
+            renderd_proto::types::HostId(uuid::Uuid::new_v4()),
+            DeviceRegistry::new(keychain.clone()),
+            PairingHandler::new(keychain),
+            std::sync::Arc::new(|_: Option<&str>| {}),
+        );
         let _devices_panel = DevicesPanel::new();
         let _menubar = MenuBar::new();
         let _notifications = NotificationManager::new();

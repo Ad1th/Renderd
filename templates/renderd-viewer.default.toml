@@ -36,5 +36,5 @@ connect_timeout_ms = 5000
 # Windows Credential Manager service name
 keychain_service = "dev.renderd.viewer"
 
-# Require mutual TLS or pairing token authentication
-require_auth = true
+# The host decides if a PIN is needed (its require_pairing setting). Pass
+# the PIN it shows with: renderd-viewer --pin 123456
