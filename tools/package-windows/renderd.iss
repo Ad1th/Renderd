@@ -103,6 +103,8 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
 #endif
 ; The viewer receives the video over UDP. In an all-users install, let it
 ; through Windows Firewall on private networks so Windows does not ask later.
+; Remove the rule an earlier install added first, so an upgrade keeps one rule.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd viewer"" program=""{app}\renderd-viewer.exe"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Renderd viewer"" dir=in action=allow program=""{app}\renderd-viewer.exe"" enable=yes profile=private"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\renderd.exe"; Description: "{cm:LaunchProgram,Renderd}"; Flags: nowait postinstall skipifsilent
 
