@@ -361,8 +361,12 @@ impl App {
         let credentials: Arc<dyn renderd_net::auth::ViewerAuthBackend> =
             Arc::new(crate::pairing::ViewerCredentials::new(
                 viewer_id,
-                renderd_keychain::platform_store()
-                    .unwrap_or_else(|| Arc::new(renderd_keychain::MockKeychain::new())),
+                renderd_keychain::platform_store().unwrap_or_else(|| {
+                    tracing::warn!(
+                        "No credential store on this platform: a host pairing lasts only until the viewer stops"
+                    );
+                    Arc::new(renderd_keychain::MockKeychain::new())
+                }),
                 self.config.pairing_pin.clone(),
             ));
         let offered_codecs = self.offered_codecs();
