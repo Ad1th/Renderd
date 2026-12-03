@@ -299,13 +299,16 @@ impl Drop for WinDnsAdvertiser {
 /// `Win32` mDNS browser using Windows `DnsServiceBrowse`.
 #[derive(Debug, Default)]
 pub struct WinDnsBrowser {
-    cancel: Option<DNS_SERVICE_CANCEL>,
+    /// Boxed: Windows keeps the address it was given and writes to it while
+    /// the browse runs, so the handle must not live on the stack or move.
+    cancel: Option<Box<DNS_SERVICE_CANCEL>>,
     session_id: Option<usize>,
     query_buf: Vec<u16>,
 }
 
 // SAFETY: DNS_SERVICE_CANCEL is an opaque handle Windows accepts from any
 // thread, and nothing else here is shared.
+#[allow(clippy::non_send_fields_in_send_ty)]
 unsafe impl Send for WinDnsBrowser {}
 unsafe impl Sync for WinDnsBrowser {}
 
@@ -333,7 +336,7 @@ impl Browser for WinDnsBrowser {
             .insert(session_id, tx);
 
         let query_u16 = to_utf16("_renderd._udp.local");
-        let mut cancel_handle = DNS_SERVICE_CANCEL::default();
+        let mut cancel_handle = Box::new(DNS_SERVICE_CANCEL::default());
 
         let request = DNS_SERVICE_BROWSE_REQUEST {
             Version: 1,
@@ -347,7 +350,7 @@ impl Browser for WinDnsBrowser {
         };
 
         // SAFETY: DnsServiceBrowse initiates mDNS discovery using Win32 DNS API.
-        let status = unsafe { DnsServiceBrowse(&request, &mut cancel_handle) };
+        let status = unsafe { DnsServiceBrowse(&request, &mut *cancel_handle) };
         if status != 0 && u32::from_ne_bytes(status.to_ne_bytes()) != DNS_REQUEST_PENDING {
             browse_sessions()
                 .lock()
@@ -369,7 +372,7 @@ impl Browser for WinDnsBrowser {
         if let Some(cancel) = self.cancel.take() {
             // SAFETY: DnsServiceBrowseCancel cancels active DnsServiceBrowse query.
             unsafe {
-                let _ = DnsServiceBrowseCancel(&cancel);
+                let _ = DnsServiceBrowseCancel(&*cancel);
             }
         }
         if let Some(session_id) = self.session_id.take() {
