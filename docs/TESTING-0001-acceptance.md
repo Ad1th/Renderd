@@ -28,14 +28,16 @@ Longer runs:
 What the automated tests prove:
 
 - **#131.** The watchdog tries the cached address once, then takes a new address only from an
-  mDNS record with the same host UUID, caches it for the next drop, and its waits add up to
-  1.5 s, inside the 3 s budget. The overlay shows "Reconnecting" while it works.
+  mDNS record with the same host UUID, and caches it for the next drop. Its own backoff waits
+  add up to 1.5 s; the connect attempt and the mDNS answer come on top, so the 3 s goal needs
+  the hardware run below. The overlay shows "Reconnecting" while it works.
 - **#132.** For Retina, 4K, 1440p, ultrawide, portrait and odd-sized displays, at every bitrate
   ceiling, the encoded picture keeps the display's shape, has even sides and never exceeds it.
 - **#133.** A UDP proxy impairs a real QUIC session in both directions. Under 5 % and 15 % loss,
   0 to 50 ms jitter, a 10 Mbps cap, and all of them at once, the connection stays up, the
   reliable control stream keeps answering, and video returns at full frame rate once the link
-  is clean. The ABR cases check that heavy loss cuts the bitrate at once, a lossy link below
+  is clean. The test video does not adapt its bitrate, so few frames complete under the cap;
+  the ABR side is covered by the closed-loop cases. The ABR cases check that heavy loss cuts the bitrate at once, a lossy link below
   the floor reaches the floor, and every case climbs back afterwards.
 - **#134.** `latency-bench report` computes p50 and p95 per stage and for the total, and fails
   when a p95 is over the RFC-0002 §19 budget.
@@ -76,7 +78,7 @@ On Linux, impair the viewer's link with `tc netem`. On macOS, use Network Link C
 sudo tc qdisc add dev eth0 root netem loss 5%
 sudo tc qdisc change dev eth0 root netem loss 15%
 sudo tc qdisc change dev eth0 root netem delay 5ms 50ms
-sudo tc qdisc change dev eth0 root tbf rate 10mbit burst 32kbit latency 50ms
+sudo tc qdisc replace dev eth0 root tbf rate 10mbit burst 32kbit latency 50ms
 sudo tc qdisc del dev eth0 root
 ```
 

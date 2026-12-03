@@ -3,8 +3,9 @@
 //! Walks the viewer's reconnect pieces through the issue's scenario: the
 //! QUIC connection drops, the overlay says "Reconnecting", the cached
 //! address is tried once, then mDNS is searched for the same host UUID only,
-//! and the host's new address is taken up. The time the watchdog waits on the
-//! way must fit inside the 3 s the issue allows.
+//! and the host's new address is taken up. The watchdog's own backoff on the
+//! way must leave room inside the 3 s the issue allows; the connect attempt
+//! and the mDNS answer come on top and are measured on real hardware.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -70,10 +71,11 @@ fn test_host_ip_change_recovers_through_mdns() {
         "overlay clears once streaming resumes"
     );
 
-    println!("watchdog waits {waited:?} before using the rediscovered address");
+    println!("watchdog backoff adds up to {waited:?} before the rediscovered address");
+    // Half the budget at most, so the connect attempt and mDNS have the rest.
     assert!(
-        waited < Duration::from_secs(3),
-        "reconnect waits {waited:?}, more than the 3 s budget"
+        waited <= Duration::from_millis(1_500),
+        "watchdog backoff alone is {waited:?}, leaving too little of the 3 s budget"
     );
 }
 
