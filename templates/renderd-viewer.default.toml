@@ -36,6 +36,5 @@ connect_timeout_ms = 5000
 # Windows Credential Manager service name
 keychain_service = "dev.renderd.viewer"
 
-# Not used by the viewer. The host decides if a PIN is needed; pass the PIN
-# it shows with: renderd-viewer --pin 123456
-require_auth = false
+# The host decides if a PIN is needed (its require_pairing setting). Pass
+# the PIN it shows with: renderd-viewer --pin 123456

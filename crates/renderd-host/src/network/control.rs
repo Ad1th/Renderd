@@ -31,7 +31,7 @@ impl ControlDispatcher {
 
     /// Handles the Stream 0 session negotiation for a newly accepted QUIC connection.
     ///
-    /// With `auth` set (`require_auth = true`), the viewer must prove it is
+    /// With `auth` set (`require_pairing = true`), the viewer must prove it is
     /// paired, or pair with the host's PIN, before it gets a `SessionConfig`
     /// and the session moves to `CONNECTED` (#139).
     ///

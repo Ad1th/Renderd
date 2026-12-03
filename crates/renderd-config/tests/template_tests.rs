@@ -61,3 +61,18 @@ fn test_viewer_default_template_validates() {
     assert_eq!(config.viewer.window_height, 1080);
     assert!(config.viewer.vsync);
 }
+
+/// An old config that still says `require_auth = true` (a key that never did
+/// anything) must not turn on PIN pairing after an upgrade.
+#[test]
+fn test_legacy_require_auth_does_not_turn_on_pairing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.toml");
+    std::fs::write(&path, "[crypto]\nrequire_auth = true\n").unwrap();
+    let config = ConfigBuilder::new().add_file(&path).build().unwrap();
+    assert!(!config.crypto.require_pairing);
+
+    std::fs::write(&path, "[crypto]\nrequire_pairing = true\n").unwrap();
+    let config = ConfigBuilder::new().add_file(&path).build().unwrap();
+    assert!(config.crypto.require_pairing);
+}

@@ -179,7 +179,11 @@ pub struct CryptoConfig {
     /// stream, and prove it is paired on every later connection.
     ///
     /// Off by default, so any viewer on the network can connect.
-    pub require_auth: bool,
+    ///
+    /// Older templates had a `require_auth` key that did nothing. It is
+    /// ignored now, so an old config file does not turn pairing on by
+    /// surprise after an upgrade.
+    pub require_pairing: bool,
 }
 
 impl Default for CryptoConfig {
@@ -187,7 +191,7 @@ impl Default for CryptoConfig {
         Self {
             keychain_service: "dev.renderd.daemon".to_string(),
             pair_token: None,
-            require_auth: false,
+            require_pairing: false,
         }
     }
 }
@@ -231,7 +235,7 @@ mod tests {
         assert_eq!(config.host.target_fps, 60);
         assert_eq!(config.viewer.window_width, 1920);
         assert_eq!(config.network.listen_port, 4433);
-        assert!(!config.crypto.require_auth);
+        assert!(!config.crypto.require_pairing);
         assert!(config.host.adaptive_resolution);
         assert!(!config.host.smooth_motion, "sharp unless asked for smooth");
         assert!((config.abr.loss_threshold - 0.02).abs() < f32::EPSILON);

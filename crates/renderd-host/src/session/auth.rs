@@ -1,6 +1,6 @@
 //! Optional viewer authentication for the host (#139).
 //!
-//! With `require_auth = true`, [`HostAuthenticator`] backs the stream 0
+//! With `require_pairing = true`, [`HostAuthenticator`] backs the stream 0
 //! exchange in [`renderd_net::auth`]: it looks up pair tokens in the
 //! [`DeviceRegistry`], shows the PIN through a callback, and runs the PIN
 //! lockout through the [`PairingHandler`].

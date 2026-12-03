@@ -231,7 +231,7 @@ impl HostApp {
         let auth = self
             .config
             .crypto
-            .require_auth
+            .require_pairing
             .then(|| self.authenticator(host_id));
         let mut txt = HashMap::new();
         txt.insert("width".to_string(), "1920".to_string());
@@ -627,7 +627,7 @@ impl HostApp {
         }
     }
 
-    /// Builds the viewer authenticator used when `require_auth = true` (#139).
+    /// Builds the viewer authenticator used when `require_pairing = true` (#139).
     ///
     /// The PIN for a new viewer goes to the log, the menu bar and a
     /// notification.
@@ -640,7 +640,7 @@ impl HostApp {
         });
         let menu_bar = self.ui.menu_bar.clone();
         let notifications = self.ui.notifications.clone();
-        tracing::info!("require_auth is on: viewers must pair with a PIN before streaming");
+        tracing::info!("require_pairing is on: viewers must pair with a PIN before streaming");
         HostAuthenticator::new(
             HostId(host_id),
             DeviceRegistry::new(keychain.clone()),

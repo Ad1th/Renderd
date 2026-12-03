@@ -23,7 +23,7 @@ message Envelope {
   }
 }
 
-// Viewer authentication (host config require_auth = true). After a
+// Viewer authentication (host config require_pairing = true). After a
 // SessionHello the host answers with AuthChallenge instead of SessionConfig.
 // A paired viewer sends AuthProof. An unpaired viewer runs the PIN pairing:
 // PairStart, PairReply, PairFinish. Then the host sends SessionConfig, or
