@@ -10,7 +10,8 @@ target_fps = 60
 # Starting hardware encoder bitrate in kbps (1000 to 200000 kbps). The ABR
 # controller moves from here within [abr.min_bitrate_kbps, abr.max_bitrate_kbps],
 # backing off as soon as queuing delay builds, so starting a little high is
-# cheap: it is corrected within a few hundred milliseconds.
+# cheap: it is corrected within a few hundred milliseconds. It must lie inside
+# the [abr] range, or the config is rejected.
 max_bitrate_kbps = 8000
 
 # Hardware video encoder codec ("hevc" or "h264")

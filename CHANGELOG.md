@@ -64,6 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [`EncodePipeline::sharpen`](crates/renderd-host/src/encode.rs))
 
 ### Fixed
+- **Start bitrate outside the ABR range is now an error.** `host.max_bitrate_kbps` is the
+  bitrate the encoder starts at, and the ABR controller keeps it inside
+  `[abr.min_bitrate_kbps, abr.max_bitrate_kbps]`. A start outside that range was clamped
+  without a word, and the viewer was told the unclamped value. The config now fails to load
+  with a message that names both fields. ([#148](https://github.com/Ad1th/Renderd/issues/148))
 - **Software renderer used the wrong colour maths.** The Windows software path (and the fallback
   when the D3D11 presenter cannot start) converted NV12 as full-range BT.601, but the stream is
   BT.709 limited range. Every black came out grey (16 instead of 0), every white dim (235 instead
