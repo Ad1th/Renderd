@@ -12,7 +12,7 @@
 Param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Target = "x86_64-pc-windows-msvc",
-    [string]$Profile = "release",
+    [string]$CargoProfile = "release",
     [string]$OutputName = "",
     [string]$WebView2 = ""
 )
@@ -30,11 +30,11 @@ switch ($Target) {
 }
 
 # Cargo writes the dev profile to a folder named debug.
-$ProfileDir = if ($Profile -eq "dev") { "debug" } else { $Profile }
+$ProfileDir = if ($CargoProfile -eq "dev") { "debug" } else { $CargoProfile }
 $BinDir = "$WorkspaceRoot\target\$Target\$ProfileDir"
 foreach ($Binary in @("renderd.exe", "renderd-viewer.exe")) {
     if (-not (Test-Path "$BinDir\$Binary")) {
-        Write-Error "$BinDir\$Binary not found. Build it first: cargo build --profile $Profile --target $Target -p renderd-desktop -p renderd-viewer"
+        Write-Error "$BinDir\$Binary not found. Build it first: cargo build --profile $CargoProfile --target $Target -p renderd-desktop -p renderd-viewer"
         exit 1
     }
 }
