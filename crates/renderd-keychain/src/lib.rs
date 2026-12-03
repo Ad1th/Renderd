@@ -19,3 +19,21 @@ pub use mock::MockKeychain;
 pub use store::KeychainStore;
 #[cfg(target_os = "windows")]
 pub use windows::WindowsCredentialManager;
+
+/// The credential store for this platform, or `None` where Renderd has no
+/// persistent one yet.
+#[must_use]
+pub fn platform_store() -> Option<std::sync::Arc<dyn KeychainStore>> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(std::sync::Arc::new(MacosKeychain::new()))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Some(std::sync::Arc::new(WindowsCredentialManager::new()))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        None
+    }
+}
