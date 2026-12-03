@@ -962,6 +962,29 @@ impl EncodePipeline {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            let mut guard = self
+                .session
+                .lock()
+                .map_err(|_| HostError::Initialization("EncodePipeline mutex poisoned".into()))?;
+            if let Some(encoder) = guard.as_mut() {
+                let applied = encoder.config().bitrate_kbps;
+                let change = encoder.set_bitrate(bitrate_kbps);
+                drop(guard);
+                if change == renderd_ffmpeg::BitrateChange::AtNextKeyframe
+                    && bitrate_change_needs_keyframe(applied, bitrate_kbps)
+                {
+                    tracing::debug!(
+                        applied,
+                        bitrate_kbps,
+                        "Asking for a keyframe to apply the new bitrate"
+                    );
+                    self.keyframes.request();
+                }
+            }
+        }
+
         tracing::info!(bitrate_kbps, "Encoder bitrate updated");
         Ok(())
     }
@@ -1001,6 +1024,18 @@ impl EncodePipeline {
     pub fn dropped_frames(&self) -> u64 {
         self.dropped_frames.load(Ordering::Relaxed)
     }
+}
+
+/// Whether a bitrate change that the encoder only applies at a keyframe is
+/// large enough to ask for a keyframe now rather than wait for one.
+///
+/// A cut of a quarter or more means the link has narrowed and the old rate
+/// would overrun it; a rise that large is quality left unused. Smaller
+/// steps, which the rate control loop makes often, wait for the next
+/// keyframe, and the gate paces any requests this makes.
+#[cfg(target_os = "linux")]
+fn bitrate_change_needs_keyframe(applied_kbps: u32, new_kbps: u32) -> bool {
+    u64::from(applied_kbps.abs_diff(new_kbps)) * 4 >= u64::from(applied_kbps)
 }
 
 /// Reports which `VideoToolbox` rate controller `session` ended up with.
@@ -1167,6 +1202,31 @@ mod tests {
 
         pipeline.shutdown();
         assert!(pipeline.submit_frame(&frames[0]).is_err(), "no session");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_only_large_deferred_bitrate_changes_ask_for_a_keyframe() {
+        assert!(bitrate_change_needs_keyframe(8_000, 6_000));
+        assert!(bitrate_change_needs_keyframe(8_000, 10_000));
+        assert!(!bitrate_change_needs_keyframe(8_000, 7_000));
+        assert!(!bitrate_change_needs_keyframe(8_000, 9_000));
+        assert!(bitrate_change_needs_keyframe(0, 1));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_bitrate_changes_reach_a_running_encoder() {
+        let pipeline = EncodePipeline::new();
+        if pipeline.init(320, 192, 4_000, "h264", 60).is_err() {
+            return; // no H.264 encoder in this FFmpeg
+        }
+        pipeline.submit_frame(&grey_frame(320, 192, 0)).unwrap();
+        assert!(!pipeline.keyframe_pending());
+        pipeline.set_bitrate(3_500).unwrap();
+        assert_eq!(pipeline.current_bitrate(), 3_500);
+        pipeline.submit_frame(&grey_frame(320, 192, 1)).unwrap();
+        pipeline.shutdown();
     }
 
     #[test]
