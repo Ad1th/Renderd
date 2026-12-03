@@ -9,6 +9,23 @@
 //!
 //! Everything here is Linux-only. On other platforms the crate compiles to
 //! an empty library so the workspace still builds everywhere.
+//!
+//! # Linking
+//!
+//! By default the system's FFmpeg (libavcodec, libswscale, libavutil) is
+//! found with pkg-config and linked dynamically, which needs its
+//! development packages and libclang to build. Release builds enable the
+//! `static` feature instead (`static-ffmpeg` on the viewer and host) and set
+//! `FFMPEG_DIR` to a prefix made by `tools/ffmpeg-linux/build.sh`: a
+//! minimal LGPL build linked into the binary, which then needs only glibc,
+//! libva, libva-drm and libdrm at run time.
+//!
+//! # Hardware
+//!
+//! VA-API (Intel, AMD) is used through a DRM render node, the first that
+//! opens unless [`VAAPI_DEVICE_ENV`] names one. NVENC (NVIDIA) is loaded
+//! from the driver at run time. Either falls back to software when it is
+//! missing or fails.
 
 #![allow(unsafe_code)]
 // FFmpeg, VA-API and NVENC are product names, not identifiers; wrapping every
