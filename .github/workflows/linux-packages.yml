@@ -79,10 +79,12 @@ jobs:
         run: tools/package-linux/package.sh "${{ inputs.version }}" "${{ matrix.arch }}" --out-dir dist
 
       - name: Install the .deb
-        # dpkg alone cannot fetch what is missing, so apt finishes the job if
-        # the dependencies in the package do not resolve on their own.
-        run: |
-          sudo dpkg -i dist/*.deb || sudo apt-get install -f -y
+        # The way the docs tell people to install it. apt fetches what the
+        # package depends on. "apt-get install -f" after a failed dpkg -i
+        # does not work here: Ubuntu has an unrelated package that is also
+        # named renderd, and apt swapped it in for the lower pull request
+        # version.
+        run: sudo apt-get install -y ./dist/*.deb
 
       - name: Run the installed binaries
         run: |
