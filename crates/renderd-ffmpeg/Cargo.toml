@@ -12,12 +12,11 @@ description = "FFmpeg video decode and encode for the Linux viewer and host."
 # dynamically through pkg-config.
 static = ["ffmpeg-sys-next/static"]
 
-[dependencies]
-thiserror = { workspace = true }
-tracing   = { workspace = true }
-
+# Everything is Linux-only; elsewhere the crate is empty and needs nothing.
 [target.'cfg(target_os = "linux")'.dependencies]
 ffmpeg-sys-next = { workspace = true }
+thiserror       = { workspace = true }
+tracing         = { workspace = true }
 
 [lints]
 workspace = true
