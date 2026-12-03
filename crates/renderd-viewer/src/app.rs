@@ -352,7 +352,19 @@ impl App {
         let frame_queue = self.frame_queue.clone();
         let discovery_conn = self.discovery.clone();
         let state_conn = self.state.clone();
-        let viewer_id = uuid::Uuid::new_v4();
+        // Kept on disk so a host that paired with this viewer (#139) still
+        // knows it after a restart.
+        let viewer_id = renderd_config::identity::load_or_create_id("viewer").unwrap_or_else(|e| {
+            tracing::warn!("Could not keep a stable viewer id ({e}); using a new one for this run");
+            uuid::Uuid::new_v4()
+        });
+        let credentials: Arc<dyn renderd_net::auth::ViewerAuthBackend> =
+            Arc::new(crate::pairing::ViewerCredentials::new(
+                viewer_id,
+                renderd_keychain::platform_store()
+                    .unwrap_or_else(|| Arc::new(renderd_keychain::MockKeychain::new())),
+                self.config.pairing_pin.clone(),
+            ));
         let offered_codecs = self.offered_codecs();
         let initial_mtu = self.config.config.network.quic_mtu;
         let (window_width, window_height) = (self.config.window_width, self.config.window_height);
@@ -364,7 +376,7 @@ impl App {
         let frame_proxy = proxy;
 
         rt.spawn(async move {
-            let control_client = ViewerControlClient::new(viewer_id);
+            let control_client = ViewerControlClient::new(viewer_id).with_auth(credentials);
             let mut backoff = INITIAL_RECONNECT_BACKOFF;
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;

@@ -72,6 +72,12 @@ pub struct ViewerCli {
     /// closes, and the viewer closes with it.
     #[arg(long)]
     pub exit_with_parent: bool,
+
+    /// The 6-digit PIN a host shows when it requires pairing.
+    ///
+    /// Needed only the first time this viewer connects to such a host.
+    #[arg(long, value_name = "PIN", env = "RENDERD_PIN", hide_env_values = true)]
+    pub pin: Option<String>,
 }
 
 /// How log lines are rendered.
