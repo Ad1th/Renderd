@@ -30,24 +30,25 @@ pub struct FrameInterval {
 impl FrameInterval {
     /// The exact interval for a whole frame rate: `1 / fps` seconds.
     ///
-    /// Returns `None` for 0 fps or a rate that does not fit a `CMTime` timescale.
+    /// Returns `None` for 0 fps. A rate past `i32::MAX` is clamped to it, so
+    /// some limit is always set.
     #[must_use]
     pub fn from_fps(fps: u32) -> Option<Self> {
-        if fps == 0 {
-            return None;
-        }
-        Some(Self {
+        (fps > 0).then(|| Self {
             value: 1,
-            timescale: i32::try_from(fps).ok()?,
+            timescale: i32::try_from(fps).unwrap_or(i32::MAX),
         })
     }
 
     /// The interval for a frame period, kept exact where it can be.
     ///
     /// A [`Duration`] holds whole nanoseconds, so 1/60 s arrives as
-    /// 16 666 666 ns. A period within 1 ns of `1 / n` or `1001 / (n × 1000)`
-    /// seconds (n up to 1000) is taken to mean that rate and returned as the
-    /// exact fraction. Any other period keeps nanosecond precision.
+    /// 16 666 666 or 16 666 667 ns. A period up to 1 ns above `1 / n` or
+    /// `1001 / (n × 1000)` seconds (n up to 1000) is taken to mean that rate and
+    /// returned as the exact fraction. Any other period keeps nanosecond
+    /// precision. The result is never longer than `period`: a minimum frame
+    /// interval even slightly above the display's period would make frames
+    /// that arrive on time look early.
     ///
     /// Returns `None` for a zero period.
     #[must_use]
@@ -75,15 +76,15 @@ impl FrameInterval {
         )
     }
 
-    /// `1 / n` seconds, when `nanos` is that period rounded to the nanosecond.
+    /// `1 / n` seconds, when that is at most `nanos` and less than 1 ns below it.
     fn snap_whole_rate(nanos: u128) -> Option<Self> {
         const NS: u128 = 1_000_000_000;
         let rate = (NS + nanos / 2) / nanos;
         if rate == 0 || rate > u128::from(MAX_EXACT_RATE) {
             return None;
         }
-        // |nanos - NS / rate| <= 1, without leaving integers.
-        if (nanos * rate).abs_diff(NS) > rate {
+        // NS / rate <= nanos < NS / rate + 1, without leaving integers.
+        if nanos * rate < NS || nanos * rate - NS >= rate {
             return None;
         }
         Some(Self {
@@ -92,7 +93,7 @@ impl FrameInterval {
         })
     }
 
-    /// `1001 / (n × 1000)` seconds, when `nanos` is that period rounded to the nanosecond.
+    /// `1001 / (n × 1000)` seconds, when that is at most `nanos` and less than 1 ns below it.
     fn snap_ntsc_rate(nanos: u128) -> Option<Self> {
         const NS_1001: u128 = 1_001_000_000_000;
         let scaled = nanos * 1_000;
@@ -100,8 +101,8 @@ impl FrameInterval {
         if rate == 0 || rate > u128::from(MAX_EXACT_RATE) {
             return None;
         }
-        // |nanos - 1001 s / (rate × 1000)| <= 1 ns.
-        if (scaled * rate).abs_diff(NS_1001) > rate * 1_000 {
+        // 1001 s / (rate × 1000) <= nanos < that + 1 ns.
+        if scaled * rate < NS_1001 || scaled * rate - NS_1001 >= rate * 1_000 {
             return None;
         }
         Some(Self {
@@ -140,30 +141,69 @@ mod tests {
         assert_eq!(FrameInterval::from_fps(0), None);
     }
 
+    /// `interval` is at most `period` and less than 1 ns below it.
+    fn within_a_nanosecond_below(interval: FrameInterval, period: Duration) -> bool {
+        let period_ns = i128::try_from(period.as_nanos()).unwrap();
+        let scaled = i128::from(interval.value) * 1_000_000_000;
+        let ts = i128::from(interval.timescale);
+        scaled <= period_ns * ts && scaled > (period_ns - 1) * ts
+    }
+
+    /// Exact `num / den` seconds rounded up and down to whole nanoseconds.
+    fn ceil_and_floor(num: u64, den: u64) -> [Duration; 2] {
+        let ns = num * 1_000_000_000;
+        [
+            Duration::from_nanos(ns.div_ceil(den)),
+            Duration::from_nanos(ns / den),
+        ]
+    }
+
     #[test]
-    fn whole_rate_periods_snap_to_exact_fractions() {
-        for fps in [24u32, 30, 60, 90, 120, 144, 165, 240, 360] {
-            let period = Duration::from_secs_f64(1.0 / f64::from(fps));
+    fn whole_rate_periods_snap_when_not_longer() {
+        for fps in [24u64, 30, 60, 90, 120, 144, 165, 240, 360] {
+            let [up, down] = ceil_and_floor(1, fps);
+            let snapped = FrameInterval::from_period(up).unwrap();
+            assert!(
+                is_exactly(snapped, 1, i64::try_from(fps).unwrap()),
+                "{fps} Hz: {snapped:?}"
+            );
+            // Rounded down, the exact fraction would be longer: keep the nanoseconds.
+            let kept = FrameInterval::from_period(down).unwrap();
+            assert!(within_a_nanosecond_below(kept, down), "{fps} Hz: {kept:?}");
+        }
+    }
+
+    #[test]
+    fn ntsc_rate_periods_snap_when_not_longer() {
+        // 23.976, 29.97, 59.94, 119.88 and 239.76 Hz.
+        for base in [24u64, 30, 60, 120, 240] {
+            let [up, down] = ceil_and_floor(1_001, base * 1_000);
+            let snapped = FrameInterval::from_period(up).unwrap();
+            assert!(
+                is_exactly(snapped, 1001, i64::try_from(base * 1_000).unwrap()),
+                "{base}/1.001 Hz: {snapped:?}"
+            );
+            let kept = FrameInterval::from_period(down).unwrap();
+            assert!(within_a_nanosecond_below(kept, down), "{kept:?}");
+        }
+    }
+
+    #[test]
+    fn never_longer_than_asked() {
+        for ns in (6_944_000..6_945_000).chain(16_683_000..16_684_000) {
+            let period = Duration::from_nanos(ns);
             let interval = FrameInterval::from_period(period).unwrap();
             assert!(
-                is_exactly(interval, 1, i64::from(fps)),
-                "{fps} Hz: {interval:?}"
+                within_a_nanosecond_below(interval, period),
+                "{ns} ns: {interval:?}"
             );
         }
     }
 
     #[test]
-    fn ntsc_rate_periods_snap_to_exact_fractions() {
-        // 23.976, 29.97, 59.94, 119.88 and 239.76 Hz.
-        for base in [24u32, 30, 60, 120, 240] {
-            let hz = f64::from(base) * 1000.0 / 1001.0;
-            let period = Duration::from_secs_f64(1.0 / hz);
-            let interval = FrameInterval::from_period(period).unwrap();
-            assert!(
-                is_exactly(interval, 1001, i64::from(base) * 1000),
-                "{hz:.3} Hz: {interval:?}"
-            );
-        }
+    fn huge_fps_still_sets_a_limit() {
+        let interval = FrameInterval::from_fps(u32::MAX).unwrap();
+        assert_eq!(interval.timescale, i32::MAX);
     }
 
     #[test]
@@ -176,7 +216,7 @@ mod tests {
         assert!((exact_ns - old_ns) * 3_596.0 > 1_000_000.0);
 
         let interval = FrameInterval::from_period(Duration::from_nanos(16_683_333)).unwrap();
-        assert!(interval.as_secs_f64().mul_add(1e9, -exact_ns).abs() < 1e-3);
+        assert!(interval.as_secs_f64().mul_add(1e9, -exact_ns).abs() < 1.0);
     }
 
     #[test]
