@@ -28,6 +28,16 @@ pub enum MessageKind {
     Error,
     /// Fragment retransmit request message
     Nack,
+    /// Host asks the viewer to authenticate
+    AuthChallenge,
+    /// Paired viewer's connection proof
+    AuthProof,
+    /// Viewer's first PIN pairing message
+    PairStart,
+    /// Host's PIN pairing reply
+    PairReply,
+    /// Viewer's PIN pairing confirmation
+    PairFinish,
     /// Unknown or empty payload
     Unknown,
 }
@@ -47,6 +57,11 @@ impl Envelope {
             Some(Payload::StreamReconfigure(_)) => MessageKind::StreamReconfigure,
             Some(Payload::Error(_)) => MessageKind::Error,
             Some(Payload::Nack(_)) => MessageKind::Nack,
+            Some(Payload::AuthChallenge(_)) => MessageKind::AuthChallenge,
+            Some(Payload::AuthProof(_)) => MessageKind::AuthProof,
+            Some(Payload::PairStart(_)) => MessageKind::PairStart,
+            Some(Payload::PairReply(_)) => MessageKind::PairReply,
+            Some(Payload::PairFinish(_)) => MessageKind::PairFinish,
             None => MessageKind::Unknown,
         }
     }

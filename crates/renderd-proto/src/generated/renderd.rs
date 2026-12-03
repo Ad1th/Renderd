@@ -2,7 +2,10 @@
 /// Main message envelope wrapping all control plane messages on Stream 0
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Envelope {
-    #[prost(oneof = "envelope::Payload", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(
+        oneof = "envelope::Payload",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
+    )]
     pub payload: ::core::option::Option<envelope::Payload>,
 }
 /// Nested message and enum types in `Envelope`.
@@ -29,7 +32,53 @@ pub mod envelope {
         Error(super::Error),
         #[prost(message, tag = "10")]
         Nack(super::Nack),
+        #[prost(message, tag = "11")]
+        AuthChallenge(super::AuthChallenge),
+        #[prost(message, tag = "12")]
+        AuthProof(super::AuthProof),
+        #[prost(message, tag = "13")]
+        PairStart(super::PairStart),
+        #[prost(message, tag = "14")]
+        PairReply(super::PairReply),
+        #[prost(message, tag = "15")]
+        PairFinish(super::PairFinish),
     }
+}
+/// Host -> Viewer: the host needs the viewer to authenticate.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AuthChallenge {
+    /// Host UUID; keys the viewer's stored pair token
+    #[prost(string, tag = "1")]
+    pub host_id: ::prost::alloc::string::String,
+    /// True if the host has no pairing for this viewer
+    #[prost(bool, tag = "2")]
+    pub pin_required: bool,
+}
+/// Viewer -> Host: HMAC of the pair token over the connection binding.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AuthProof {
+    #[prost(bytes = "vec", tag = "1")]
+    pub proof: ::prost::alloc::vec::Vec<u8>,
+}
+/// Viewer -> Host: the viewer's SPAKE2 message, from the PIN the user typed.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PairStart {
+    #[prost(bytes = "vec", tag = "1")]
+    pub spake_message: ::prost::alloc::vec::Vec<u8>,
+}
+/// Host -> Viewer: the host's SPAKE2 message and its key confirmation.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PairReply {
+    #[prost(bytes = "vec", tag = "1")]
+    pub spake_message: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "2")]
+    pub confirmation: ::prost::alloc::vec::Vec<u8>,
+}
+/// Viewer -> Host: the viewer's key confirmation.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PairFinish {
+    #[prost(bytes = "vec", tag = "1")]
+    pub confirmation: ::prost::alloc::vec::Vec<u8>,
 }
 /// Display specifications sent by viewer
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
