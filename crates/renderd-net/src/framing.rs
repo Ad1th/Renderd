@@ -141,7 +141,8 @@ mod tests {
     #[tokio::test]
     async fn test_oversized_length_prefix_is_rejected_at_once() {
         let (mut client, mut server) = duplex(64);
-        for len in [16 * 1024 * 1024_u32, (MAX_CONTROL_MESSAGE_SIZE + 1) as u32] {
+        let just_over = u32::try_from(MAX_CONTROL_MESSAGE_SIZE + 1).unwrap();
+        for len in [16 * 1024 * 1024_u32, just_over] {
             client.write_all(&len.to_be_bytes()).await.unwrap();
             let err = recv_control(&mut server).await.unwrap_err();
             assert!(matches!(err, NetError::Framing(_)), "{err:?}");
