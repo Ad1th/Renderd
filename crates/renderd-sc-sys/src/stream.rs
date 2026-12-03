@@ -24,6 +24,7 @@ use renderd_vt_sys::IoSurface;
 
 use crate::error::ScError;
 use crate::filter::ContentFilter;
+use crate::interval::FrameInterval;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,12 +43,16 @@ unsafe impl Encode for RawCMTime {
     );
 }
 
-const fn to_raw_cmtime(t: CMTime) -> RawCMTime {
+/// `kCMTimeFlags_Valid`.
+const CMTIME_FLAGS_VALID: u32 = 1;
+
+/// A valid `CMTime` holding `interval` exactly, with no rounding to a fixed timescale.
+const fn raw_cmtime(interval: FrameInterval) -> RawCMTime {
     RawCMTime {
-        value: t.value,
-        timescale: t.timescale,
-        flags: t.flags,
-        epoch: t.epoch,
+        value: interval.value,
+        timescale: interval.timescale,
+        flags: CMTIME_FLAGS_VALID,
+        epoch: 0,
     }
 }
 
@@ -377,10 +382,8 @@ impl ScreenStream {
             let _: () = msg_send![&config, setQueueDepth: 5isize];
 
             // Set minimumFrameInterval to achieve target framerate
-            if target_fps > 0 {
-                let interval_sec = 1.0 / f64::from(target_fps);
-                let min_interval =
-                    to_raw_cmtime(CMTime::make_with_seconds(interval_sec, 1_000_000));
+            if let Some(interval) = FrameInterval::from_fps(target_fps) {
+                let min_interval = raw_cmtime(interval);
                 let _: () = msg_send![&config, setMinimumFrameInterval: min_interval];
             }
 
@@ -499,8 +502,12 @@ impl ScreenStream {
     /// # Errors
     /// Returns [`ScError::StreamFailed`] if configuration update fails.
     pub fn set_target_interval(&self, duration: Duration) -> Result<(), ScError> {
-        let min_interval =
-            to_raw_cmtime(CMTime::make_with_seconds(duration.as_secs_f64(), 1_000_000));
+        let Some(interval) = FrameInterval::from_period(duration) else {
+            return Err(ScError::StreamFailed(
+                "minimum frame interval must be longer than zero".into(),
+            ));
+        };
+        let min_interval = raw_cmtime(interval);
         let _: () = unsafe { msg_send![&self.config, setMinimumFrameInterval: min_interval] };
 
         let (tx, rx) = channel();
