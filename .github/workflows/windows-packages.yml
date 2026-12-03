@@ -106,7 +106,9 @@ jobs:
           Copy-Item "$BinDir\renderd-viewer.exe" "stage\$ViewerName\"
           Compress-Archive -Path "stage\$ViewerName\*" -DestinationPath "dist\$ViewerName.zip"
 
-          Get-ChildItem dist -File | ForEach-Object {
+          # Read the folder list first, so the new .sha256 files are not hashed too.
+          $Files = @(Get-ChildItem dist -File)
+          $Files | ForEach-Object {
             $Hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
             "$Hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
           }
