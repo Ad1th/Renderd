@@ -143,7 +143,7 @@ pub enum ReportError {
         /// Column name.
         column: String,
     },
-    /// A row has fewer fields than the header.
+    /// A row ends before one of the stage columns.
     ShortRow(usize),
 }
 
@@ -155,7 +155,7 @@ impl std::fmt::Display for ReportError {
             Self::BadValue { line, column } => {
                 write!(f, "line {line}: `{column}` is not a number of milliseconds")
             }
-            Self::ShortRow(line) => write!(f, "line {line}: fewer fields than the header"),
+            Self::ShortRow(line) => write!(f, "line {line}: a stage column is missing"),
         }
     }
 }
@@ -166,6 +166,8 @@ impl std::fmt::Display for ReportError {
 /// Returns [`ReportError`] if the CSV lacks a stage column, has no rows, or
 /// holds a value that is not a non-negative number.
 pub fn from_csv(text: &str) -> Result<Report, ReportError> {
+    // Excel writes a byte-order mark before the header.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text
         .lines()
         .enumerate()
@@ -316,6 +318,12 @@ mod tests {
         let report = from_csv(text).unwrap();
         assert_eq!(report.frames, 2);
         assert!((report.stages[1].p95_ms - 6.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_ignored() {
+        let text = format!("\u{feff}{}", csv(&["1,2,3,0.1,2,1"]));
+        assert_eq!(from_csv(&text).unwrap().frames, 1);
     }
 
     #[test]
