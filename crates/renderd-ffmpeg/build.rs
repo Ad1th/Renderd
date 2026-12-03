@@ -40,7 +40,12 @@ fn main() {
     let lib_dir = Path::new(&dir).join("lib");
     for lib in libraries(&static_link_line(&lib_dir)) {
         if lib_dir.join(format!("lib{lib}.a")).exists() {
-            println!("cargo:rustc-link-lib=static:-bundle={lib}");
+            // Whole archive: rustc puts this crate's native libraries before
+            // the ffmpeg-sys-next rlib that holds libavcodec, so a plain
+            // archive is read before the objects that need it, and the
+            // linker only finds its symbols when something else happened to
+            // pull them in first.
+            println!("cargo:rustc-link-lib=static:+whole-archive,-bundle={lib}");
         } else if COMPILER_LIBS.contains(&lib.as_str()) {
             link_from_compiler(&lib);
         } else {
