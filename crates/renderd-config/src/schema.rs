@@ -175,7 +175,10 @@ pub struct CryptoConfig {
     /// Optional explicit pairing token hex string.
     pub pair_token: Option<String>,
 
-    /// Require mutual TLS or pairing token authentication.
+    /// Host only: make each viewer pair with a 6-digit PIN before it can
+    /// stream, and prove it is paired on every later connection.
+    ///
+    /// Off by default, so any viewer on the network can connect.
     pub require_auth: bool,
 }
 
@@ -184,7 +187,7 @@ impl Default for CryptoConfig {
         Self {
             keychain_service: "dev.renderd.daemon".to_string(),
             pair_token: None,
-            require_auth: true,
+            require_auth: false,
         }
     }
 }
@@ -228,7 +231,7 @@ mod tests {
         assert_eq!(config.host.target_fps, 60);
         assert_eq!(config.viewer.window_width, 1920);
         assert_eq!(config.network.listen_port, 4433);
-        assert!(config.crypto.require_auth);
+        assert!(!config.crypto.require_auth);
         assert!(config.host.adaptive_resolution);
         assert!(!config.host.smooth_motion, "sharp unless asked for smooth");
         assert!((config.abr.loss_threshold - 0.02).abs() < f32::EPSILON);
