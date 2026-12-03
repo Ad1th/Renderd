@@ -526,18 +526,17 @@ impl App {
                                             // millisecond here is a millisecond the frames
                                             // behind the lost one wait.
                                             RecoverySignal::Nack(requests) => {
-                                                use renderd_proto::generated::renderd::{FrameNack, Nack};
-                                                let nack = Nack {
-                                                    frames: requests
-                                                        .into_iter()
-                                                        .map(|r| FrameNack {
-                                                            frame_id: r.frame_id,
-                                                            frag_ids: r.frag_ids.into_iter().map(u32::from).collect(),
-                                                        })
-                                                        .collect(),
-                                                };
-                                                let env = Envelope { payload: Some(Payload::Nack(nack)) };
-                                                if send_control(&mut send_stream, &env).await.is_err() {
+                                                // Split so no message passes the
+                                                // control stream's size cap.
+                                                let mut sent = true;
+                                                for nack in crate::network::nack::pack_nacks(requests) {
+                                                    let env = Envelope { payload: Some(Payload::Nack(nack)) };
+                                                    if send_control(&mut send_stream, &env).await.is_err() {
+                                                        sent = false;
+                                                        break;
+                                                    }
+                                                }
+                                                if !sent {
                                                     break;
                                                 }
                                             }

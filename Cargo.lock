@@ -4327,6 +4327,7 @@ dependencies = [
  "bytes",
  "clap",
  "futures-util",
+ "prost",
  "quinn",
  "rcgen",
  "renderd-abr",
