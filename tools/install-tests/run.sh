@@ -145,7 +145,7 @@ check "the custom prefix has no files left" test -z "$(find "${PREFIX_DIR}" -typ
 
 BAD_RELEASES="${WORK}/bad-releases"
 cp -r "${RELEASES}" "${BAD_RELEASES}"
-echo "tampered" >> "${BAD_RELEASES}/v9.9.9/renderd-9.9.9-linux-${ARCH}.tar.gz"
+echo "tampered" >> "${BAD_RELEASES}/v9.9.9/renderd-stream-9.9.9-linux-${ARCH}.tar.gz"
 HOME_C="$(new_home c)"
 if out="$(RENDERD_DOWNLOAD_BASE="file://${BAD_RELEASES}" HOME="${HOME_C}" sh "${INSTALL}" 2>&1)"; then fail "a bad checksum is refused"; fi
 contains "a bad checksum is named" "${out}" "checksum mismatch"

@@ -353,7 +353,7 @@ install_release() {
     tag="$(latest_tag)"
   fi
   version="${tag#v}"
-  asset="renderd-${version}-linux-${arch}.tar.gz"
+  asset="renderd-stream-${version}-linux-${arch}.tar.gz"
 
   say "Installing Renderd $version for $arch into $PREFIX"
   fetch "$DOWNLOAD_BASE/$tag/$asset" "$TMP/$asset" || die "could not download $DOWNLOAD_BASE/$tag/$asset. Check that release $tag has a Linux build for $arch."
