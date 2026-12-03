@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Acceptance test suite** for Milestone 9 ([TESTING-0001](docs/TESTING-0001-acceptance.md)):
+  network fault injection over real QUIC (loss, jitter, a 10 Mbps cap), an hour-long soak of
+  the receive path with a heap check, the reconnect flow after a host IP change, display
+  geometry across monitors, and `latency-bench report`, which checks per-frame stage times
+  against the latency budget. The guide also lists the hardware runs and the final smoke test.
 - **Desktop app.** `renderd-desktop` is a small window for macOS and Windows that starts the
   host or viewer for you, so nobody has to open a terminal. It shows the address to type on
   the other machine, the frame rate, bitrate and ping while streaming, and explains common
