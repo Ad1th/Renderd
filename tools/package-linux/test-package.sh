@@ -47,9 +47,9 @@ for arch in x86_64 aarch64; do
   esac
   "${PACKAGE}" "v9.8.7" "${arch}" --bin-dir "${WORK}/bin" --out-dir "${out}" > /dev/null
 
-  tarball="${out}/renderd-9.8.7-linux-${arch}.tar.gz"
-  deb="${out}/renderd_9.8.7_${deb_arch}.deb"
-  rpm="${out}/renderd-9.8.7-1.${arch}.rpm"
+  tarball="${out}/renderd-stream-9.8.7-linux-${arch}.tar.gz"
+  deb="${out}/renderd-stream_9.8.7_${deb_arch}.deb"
+  rpm="${out}/renderd-stream-9.8.7-1.${arch}.rpm"
 
   for file in "${tarball}" "${deb}" "${rpm}"; do
     check "${arch}: $(basename "${file}") exists" test -s "${file}"
@@ -70,6 +70,7 @@ for arch in x86_64 aarch64; do
   done
 
   info="$(dpkg-deb --info "${deb}")"
+  contains "${arch}: deb package name" "${info}" "^ Package: renderd-stream\$"
   contains "${arch}: deb architecture" "${info}" "^ Architecture: ${deb_arch}\$"
   contains "${arch}: deb depends" "${info}" "Depends: libc6 (>= 2.35), libva2"
   contains "${arch}: deb depends on the X11 keyboard library" "${info}" "libxkbcommon-x11-0"
@@ -77,8 +78,10 @@ for arch in x86_64 aarch64; do
   contents="$(dpkg-deb --contents "${deb}")"
   contains "${arch}: deb has the host" "${contents}" "/usr/bin/renderd-host"
   contains "${arch}: deb has the desktop file" "${contents}" "/usr/share/applications/dev.renderd.Renderd.desktop"
+  contains "${arch}: deb docs follow the package name" "${contents}" "/usr/share/doc/renderd-stream/copyright"
 
   check "${arch}: rpm metadata reads" rpm -qpi "${rpm}"
+  contains "${arch}: rpm package name" "$(rpm -qp --qf '%{NAME}\n' "${rpm}")" "^renderd-stream\$"
   requires="$(rpm -qpR "${rpm}")"
   for need in libva webkit2gtk4.1 gtk3 pipewire-libs libxkbcommon-x11; do
     if grep -qx "${need}" <<< "${requires}"; then
@@ -95,7 +98,7 @@ done
 pre="${WORK}/out-pre"
 "${PACKAGE}" 9.8.7-rc.1 x86_64 --bin-dir "${WORK}/bin" --out-dir "${pre}" > /dev/null
 contains "pre-release deb version uses a tilde" \
-  "$(dpkg-deb --field "${pre}/renderd_9.8.7-rc.1_amd64.deb" Version)" "^9.8.7~rc.1\$"
+  "$(dpkg-deb --field "${pre}/renderd-stream_9.8.7-rc.1_amd64.deb" Version)" "^9.8.7~rc.1\$"
 check "tilde version sorts first" dpkg --compare-versions 9.8.7~rc.1 lt 9.8.7
 contains "pre-release rpm release starts at 0" \
   "$(rpm -qp --qf '%{VERSION} %{RELEASE}\n' "${pre}"/*.rpm)" "^9.8.7 0.rc.1.1\$"
@@ -103,7 +106,7 @@ contains "pre-release rpm release starts at 0" \
 # Metadata files should pass their validators when those are installed.
 tree="${WORK}/tree"
 mkdir -p "${tree}"
-tar -xzf "${WORK}/out-x86_64/renderd-9.8.7-linux-x86_64.tar.gz" -C "${tree}" --strip-components=1
+tar -xzf "${WORK}/out-x86_64/renderd-stream-9.8.7-linux-x86_64.tar.gz" -C "${tree}" --strip-components=1
 if command -v desktop-file-validate > /dev/null; then
   check "desktop file validates" desktop-file-validate "${tree}/share/applications/dev.renderd.Renderd.desktop"
 fi

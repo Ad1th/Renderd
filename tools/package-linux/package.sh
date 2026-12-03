@@ -13,9 +13,9 @@
 #   --formats LIST  comma separated: tar,deb,rpm (default: all three)
 #
 # Output, for version 1.2.3 on x86_64:
-#   renderd-1.2.3-linux-x86_64.tar.gz   for install.sh and a manual install
-#   renderd_1.2.3_amd64.deb             Debian, Ubuntu and friends
-#   renderd-1.2.3-1.x86_64.rpm          Fedora, openSUSE and friends
+#   renderd-stream-1.2.3-linux-x86_64.tar.gz   for install.sh and a manual install
+#   renderd-stream_1.2.3_amd64.deb             Debian, Ubuntu and friends
+#   renderd-stream-1.2.3-1.x86_64.rpm          Fedora, openSUSE and friends
 # Each file gets a .sha256 next to it, in `sha256sum` format.
 #
 # The script only packs. Build the binaries first (see docs/LINUX.md).
@@ -23,6 +23,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+# The package name. Debian and Ubuntu already have an unrelated package
+# called renderd (a map tile server), so the files and packages carry this
+# name. The app and its commands are still renderd.
+PACKAGE="renderd-stream"
 
 usage() {
   sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -110,7 +115,7 @@ trap 'rm -rf "${WORK}"' EXIT
 # The tree every format starts from. Paths are relative to the install prefix.
 TREE="${WORK}/tree"
 mkdir -p "${TREE}/bin" "${TREE}/share/applications" "${TREE}/share/metainfo" \
-  "${TREE}/share/doc/renderd"
+  "${TREE}/share/doc/${PACKAGE}"
 
 for binary in "${BINARIES[@]}"; do
   install -m 0755 "${BIN_DIR}/${binary}" "${TREE}/bin/${binary}"
@@ -135,12 +140,12 @@ install_icon 128x128 128x128.png
 install_icon 256x256 "128x128@2x.png"
 install_icon 512x512 icon.png
 
-install -m 0644 "${REPO_ROOT}/README.md" "${TREE}/share/doc/renderd/README.md"
+install -m 0644 "${REPO_ROOT}/README.md" "${TREE}/share/doc/${PACKAGE}/README.md"
 
 HAVE_LICENSE=0
 if [ -f "${REPO_ROOT}/LICENSE" ]; then
   HAVE_LICENSE=1
-  install -m 0644 "${REPO_ROOT}/LICENSE" "${TREE}/share/doc/renderd/LICENSE"
+  install -m 0644 "${REPO_ROOT}/LICENSE" "${TREE}/share/doc/${PACKAGE}/LICENSE"
 else
   echo "package.sh: warning: no LICENSE file in the repository, packing without it" >&2
 fi
@@ -154,7 +159,7 @@ checksum() {
 
 # --- tar.gz -----------------------------------------------------------------
 build_tar() {
-  local name="renderd-${VERSION}-linux-${ARCH}"
+  local name="${PACKAGE}-${VERSION}-linux-${ARCH}"
   local top="${WORK}/tar/${name}"
   mkdir -p "${top}"
   cp -a "${TREE}/bin" "${TREE}/share" "${top}/"
@@ -179,13 +184,13 @@ build_deb() {
 
   # Debian wants a copyright file in the doc folder.
   if [ "${HAVE_LICENSE}" -eq 1 ]; then
-    install -m 0644 "${REPO_ROOT}/LICENSE" "${root}/usr/share/doc/renderd/copyright"
+    install -m 0644 "${REPO_ROOT}/LICENSE" "${root}/usr/share/doc/${PACKAGE}/copyright"
   else
     printf 'Renderd is released under the MIT license.\nSee https://github.com/Ad1th/Renderd for the full text.\n' \
-      > "${root}/usr/share/doc/renderd/copyright"
-    chmod 0644 "${root}/usr/share/doc/renderd/copyright"
+      > "${root}/usr/share/doc/${PACKAGE}/copyright"
+    chmod 0644 "${root}/usr/share/doc/${PACKAGE}/copyright"
   fi
-  rm -f "${root}/usr/share/doc/renderd/LICENSE"
+  rm -f "${root}/usr/share/doc/${PACKAGE}/LICENSE"
 
   local size
   size="$(du -sk "${root}/usr" | cut -f1)"
@@ -193,7 +198,7 @@ build_deb() {
     -e "s/@INSTALLED_SIZE@/${size}/g" \
     "${SCRIPT_DIR}/deb-control.in" > "${root}/DEBIAN/control"
 
-  local file="${OUT_DIR}/renderd_${VERSION}_${DEB_ARCH}.deb"
+  local file="${OUT_DIR}/${PACKAGE}_${VERSION}_${DEB_ARCH}.deb"
   # xz because older dpkg versions cannot read the zstd default of newer ones.
   dpkg-deb --root-owner-group -Zxz --build "${root}" "${file}" > /dev/null
   checksum "${file}"
@@ -210,25 +215,25 @@ build_rpm() {
 
   local license_line=""
   if [ "${HAVE_LICENSE}" -eq 1 ]; then
-    license_line="%license /usr/share/doc/renderd/LICENSE"
+    license_line="%license /usr/share/doc/${PACKAGE}/LICENSE"
   fi
 
   sed -e "s|@RPM_VERSION@|${BASE_VERSION}|g" -e "s|@RPM_RELEASE@|${RPM_RELEASE}|g" \
     -e "s|@RPM_ARCH@|${RPM_ARCH}|g" -e "s|@STAGE_DIR@|${stage}|g" \
     -e "s|@RPM_DATE@|${RPM_DATE}|g" -e "s|@VERSION@|${VERSION}|g" \
     -e "s|@LICENSE_LINE@|${license_line}|g" \
-    "${SCRIPT_DIR}/renderd.spec.in" > "${top}/SPECS/renderd.spec"
+    "${SCRIPT_DIR}/${PACKAGE}.spec.in" > "${top}/SPECS/${PACKAGE}.spec"
 
   rpmbuild -bb --quiet --target "${RPM_ARCH}" \
     --define "_topdir ${top}" \
     --define "_build_id_links none" \
     --define "source_date_epoch_from_changelog 0" \
-    "${top}/SPECS/renderd.spec"
+    "${top}/SPECS/${PACKAGE}.spec"
 
   local built
   built="$(find "${top}/RPMS" -name '*.rpm' | head -n 1)"
   [ -n "${built}" ] || die "rpmbuild produced no package"
-  local file="${OUT_DIR}/renderd-${BASE_VERSION}-${RPM_RELEASE}.${RPM_ARCH}.rpm"
+  local file="${OUT_DIR}/${PACKAGE}-${BASE_VERSION}-${RPM_RELEASE}.${RPM_ARCH}.rpm"
   cp "${built}" "${file}"
   checksum "${file}"
   echo "==> ${file}"

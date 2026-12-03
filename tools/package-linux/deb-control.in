@@ -1,4 +1,4 @@
-Package: renderd
+Package: renderd-stream
 Version: @DEB_VERSION@
 Section: video
 Priority: optional

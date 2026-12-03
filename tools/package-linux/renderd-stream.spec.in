@@ -1,4 +1,4 @@
-Name:           renderd
+Name:           renderd-stream
 Version:        @RPM_VERSION@
 Release:        @RPM_RELEASE@
 Summary:        Use another computer's screen as a display over your network
@@ -37,7 +37,7 @@ cp -a @STAGE_DIR@/. %{buildroot}/
 /usr/share/applications/dev.renderd.Renderd.desktop
 /usr/share/icons/hicolor/*/apps/dev.renderd.Renderd.png
 /usr/share/metainfo/dev.renderd.Renderd.metainfo.xml
-%doc /usr/share/doc/renderd/README.md
+%doc /usr/share/doc/renderd-stream/README.md
 @LICENSE_LINE@
 
 %changelog
