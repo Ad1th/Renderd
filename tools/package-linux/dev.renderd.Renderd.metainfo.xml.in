@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.renderd.Renderd</id>
+  <name>Renderd</name>
+  <summary>Use another computer's screen as a display over your network</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer_name>Renderd contributors</developer_name>
+  <description>
+    <p>
+      Renderd streams a computer's screen to another computer on the same network
+      with low latency, so the second computer works as an extra display or as a
+      mirror of the first.
+    </p>
+    <p>
+      The app starts the sharing side or the viewing side for you, shows the
+      address to type on the other computer, and explains common problems in
+      plain words. Nothing leaves your network and no account is needed.
+    </p>
+  </description>
+  <launchable type="desktop-id">dev.renderd.Renderd.desktop</launchable>
+  <url type="homepage">https://renderd.xyz</url>
+  <url type="bugtracker">https://github.com/Ad1th/Renderd/issues</url>
+  <url type="vcs-browser">https://github.com/Ad1th/Renderd</url>
+  <provides>
+    <binary>renderd</binary>
+    <binary>renderd-host</binary>
+    <binary>renderd-viewer</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="@VERSION@" date="@DATE@" />
+  </releases>
+</component>

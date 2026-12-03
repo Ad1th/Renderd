@@ -59,12 +59,18 @@ pub struct App {
     frame_queue: Arc<FrameQueue>,
     discovery: DiscoveryManager,
     tray: SystemTrayManager,
-    /// The D3D11 device shared by the hardware decoder and the GPU presenter,
-    /// and whether `renderer` is currently that presenter.
+    /// The D3D11 device shared by the hardware decoder and the GPU presenter.
     #[cfg(target_os = "windows")]
     gpu: Option<std::sync::Arc<crate::gpu::D3d11Context>>,
-    #[cfg(target_os = "windows")]
+    /// Whether `renderer` is currently the GPU presenter, which falls back to
+    /// the software renderer if it fails.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     gpu_presenter: bool,
+    /// The window's monitor refresh rate in millihertz, 0 while unknown. The
+    /// vsync reporter reads it so the host paces to the real display rather
+    /// than an assumed 60 Hz.
+    #[cfg(target_os = "linux")]
+    refresh_millihertz: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl App {
@@ -96,9 +102,23 @@ impl App {
             )),
             _ => Box::new(SoftRenderer::new()),
         };
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        let gpu_presenter = Self::wants_gpu_presenter(&config);
+        #[cfg(target_os = "linux")]
+        let renderer: Box<dyn Renderer> = if gpu_presenter {
+            Box::new(crate::render::WgpuPresenter::new(
+                config.config.viewer.vsync,
+            ))
+        } else {
+            Box::new(SoftRenderer::new())
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let renderer: Box<dyn Renderer> = Box::new(SoftRenderer::new());
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "linux")]
+        let decoder: Box<dyn Decoder> = Box::new(crate::decode::FfmpegDecoder::new(
+            config.config.viewer.hw_accel,
+        ));
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         let decoder: Box<dyn Decoder> = Box::new(NullDecoder::new());
 
         Self {
@@ -112,8 +132,10 @@ impl App {
             tray: SystemTrayManager::new(),
             #[cfg(target_os = "windows")]
             gpu,
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
             gpu_presenter,
+            #[cfg(target_os = "linux")]
+            refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         }
     }
 
@@ -134,15 +156,32 @@ impl App {
         }
     }
 
-    /// Replaces a failed GPU presenter with the software renderer, and tells the
-    /// decoder to hand out frames in system memory from now on.
-    #[cfg(target_os = "windows")]
+    /// Whether to present with wgpu: `--renderer auto` and `viewer.hw_accel`
+    /// on. Decoded frames arrive in system memory either way, so this is the
+    /// only GPU switch on Linux.
+    #[cfg(target_os = "linux")]
+    fn wants_gpu_presenter(config: &ViewerAppConfig) -> bool {
+        if config.renderer_choice != crate::cli::RendererChoice::Auto {
+            return false;
+        }
+        if !config.config.viewer.hw_accel {
+            tracing::info!("viewer.hw_accel is off; presenting in software");
+            return false;
+        }
+        true
+    }
+
+    /// Replaces a failed GPU presenter with the software renderer. On Windows
+    /// it also tells the decoder to hand out frames in system memory from now
+    /// on, since only the GPU presenter can show a frame left on the GPU.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn fall_back_to_soft_renderer(&mut self, reason: &ViewerError) {
         if !self.gpu_presenter {
             return;
         }
         tracing::warn!("GPU presenter failed ({reason}); falling back to the software renderer");
         self.gpu_presenter = false;
+        #[cfg(target_os = "windows")]
         if let Some(ref d3d) = self.gpu {
             d3d.set_gpu_frames(false);
         }
@@ -160,9 +199,31 @@ impl App {
         }
     }
 
+    /// Reads the refresh rate of the monitor the window is on, for the vsync
+    /// reporter.
+    #[cfg(target_os = "linux")]
+    fn update_refresh_rate(&self) {
+        let Some(millihertz) = self.window_system.as_ref().and_then(|ws| {
+            ws.window()
+                .current_monitor()
+                .and_then(|monitor| monitor.refresh_rate_millihertz())
+        }) else {
+            return;
+        };
+        let previous = self
+            .refresh_millihertz
+            .swap(millihertz, std::sync::atomic::Ordering::Relaxed);
+        if previous != millihertz {
+            tracing::info!(
+                refresh_hz = f64::from(millihertz) / 1000.0,
+                "Display refresh rate"
+            );
+        }
+    }
+
     /// Records that the renderer started, or falls back if it did not.
     #[cfg_attr(
-        not(target_os = "windows"),
+        not(any(target_os = "windows", target_os = "linux")),
         allow(clippy::unused_self, clippy::needless_pass_by_ref_mut)
     )]
     fn on_renderer_started(&mut self, result: Result<(), ViewerError>) {
@@ -178,7 +239,7 @@ impl App {
             }
             Err(e) => {
                 tracing::error!("Failed to start renderer: {e}");
-                #[cfg(target_os = "windows")]
+                #[cfg(any(target_os = "windows", target_os = "linux"))]
                 self.fall_back_to_soft_renderer(&e);
             }
         }
@@ -186,19 +247,20 @@ impl App {
 
     /// Handles a render or present failure.
     #[cfg_attr(
-        not(target_os = "windows"),
+        not(any(target_os = "windows", target_os = "linux")),
         allow(clippy::unused_self, clippy::needless_pass_by_ref_mut)
     )]
     fn on_render_error(&mut self, e: &ViewerError) {
         tracing::error!("Error rendering frame: {e}");
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         self.fall_back_to_soft_renderer(e);
     }
 
     /// The codecs to offer the host, most preferred first.
     ///
-    /// `--codec auto` on Windows leads with HEVC when this machine decodes it on
-    /// the GPU through the decoder in use, and with H.264 otherwise.
+    /// `--codec auto` on Windows and Linux leads with HEVC when this machine
+    /// decodes it on the GPU through the decoder in use, and with H.264
+    /// otherwise.
     fn offered_codecs(&self) -> Vec<String> {
         if self.config.codec_choice != crate::cli::CodecChoice::Auto {
             return self.config.codec_choice.codecs();
@@ -221,7 +283,22 @@ impl App {
             );
             crate::decode::codecs_for(hevc_in_hardware)
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        {
+            let hevc_in_hardware = self.config.config.viewer.hw_accel
+                && crate::decode::FfmpegDecoder::hevc_decodes_in_hardware();
+            tracing::info!(
+                hevc_in_hardware,
+                "{}",
+                if hevc_in_hardware {
+                    "HEVC decodes through VA-API; offering it first"
+                } else {
+                    "No VA-API HEVC decode; offering H.264 first"
+                }
+            );
+            crate::decode::codecs_for(hevc_in_hardware)
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         {
             crate::decode::preferred_codecs()
         }
@@ -362,6 +439,8 @@ impl App {
         // and initialized but never fed, and `with_decoder` had no effect on the pipeline.
         let mut decoder = std::mem::replace(&mut self.decoder, Box::new(NullDecoder::new()));
         let frame_proxy = proxy;
+        #[cfg(target_os = "linux")]
+        let refresh_conn = self.refresh_millihertz.clone();
 
         rt.spawn(async move {
             let control_client = ViewerControlClient::new(viewer_id);
@@ -435,6 +514,8 @@ impl App {
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);
 
+                        #[cfg(target_os = "linux")]
+                        let refresh = refresh_conn.clone();
                         // VsyncReporter & FeedbackExporter task (#110, #111).
                         tokio::spawn(async move {
                             use renderd_net::framing::send_control;
@@ -458,6 +539,10 @@ impl App {
                             loop {
                                 tokio::select! {
                                     _ = interval.tick() => {
+                                        #[cfg(target_os = "linux")]
+                                        vsync_reporter.set_refresh_rate_millihertz(
+                                            refresh.load(std::sync::atomic::Ordering::Relaxed),
+                                        );
                                         let report = vsync_reporter.create_vsync_report();
                                         let env = Envelope {
                                             payload: Some(Payload::VsyncReport(report)),
@@ -682,6 +767,8 @@ impl ApplicationHandler<WakeReason> for App {
                 let viewport = ws.viewport_size();
                 let window = ws.window().clone();
                 self.window_system = Some(ws);
+                #[cfg(target_os = "linux")]
+                self.update_refresh_rate();
                 let started = self
                     .renderer
                     .attach_window(window)
@@ -748,6 +835,10 @@ impl ApplicationHandler<WakeReason> for App {
             WindowEvent::RedrawRequested if self.window_system.is_some() => {
                 self.present_next_frame();
             }
+            // The window may have moved onto a monitor with another refresh
+            // rate.
+            #[cfg(target_os = "linux")]
+            WindowEvent::Moved(_) => self.update_refresh_rate(),
             _ => {}
         }
     }

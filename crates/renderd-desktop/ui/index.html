@@ -91,7 +91,7 @@
         </div>
 
         <form id="connect-form" class="connect" hidden novalidate>
-          <label for="host-input">Address of the Mac</label>
+          <label id="host-label" for="host-input">Address of the Mac</label>
           <div class="field">
             <input
               id="host-input"
@@ -111,9 +111,9 @@
     </main>
 
     <footer id="options" class="options">
-      <div class="segmented" role="radiogroup" aria-label="Display mode" data-setting="host.mode" data-role="host">
-        <button type="button" role="radio" data-value="extend" title="The PC becomes an extra display">Extend</button>
-        <button type="button" role="radio" data-value="mirror" title="The PC shows the same picture as the Mac">Mirror</button>
+      <div class="segmented" role="radiogroup" aria-label="Display mode" data-setting="host.mode" data-role="host" data-only="macos linux">
+        <button id="extend-option" type="button" role="radio" data-value="extend" title="The PC becomes an extra display">Extend</button>
+        <button id="mirror-option" type="button" role="radio" data-value="mirror" title="The PC shows the same picture as the Mac">Mirror</button>
       </div>
       <div class="segmented" role="radiogroup" aria-label="Picture" data-setting="host.smooth" data-role="host">
         <button type="button" role="radio" data-value="false" title="Keep text sharp, even in motion">Sharp</button>
@@ -124,7 +124,7 @@
         <button type="button" role="radio" data-value="true">Fullscreen</button>
       </div>
       <div class="segmented" role="radiogroup" aria-label="Codec" data-setting="viewer.codec" data-role="viewer">
-        <button type="button" role="radio" data-value="auto" title="Pick what this PC decodes best">Auto</button>
+        <button id="codec-auto" type="button" role="radio" data-value="auto" title="Pick what this PC decodes best">Auto</button>
         <button type="button" role="radio" data-value="h264">H.264</button>
         <button type="button" role="radio" data-value="hevc">HEVC</button>
       </div>
@@ -151,7 +151,7 @@
           <input id="port-input" class="number" type="number" min="1" max="65535" step="1" />
         </section>
 
-        <section class="setting" data-role="host">
+        <section class="setting" data-role="host" data-only="macos">
           <h3><label for="display-input">Display to mirror</label></h3>
           <p class="hint">0 is the main display. Only used in Mirror.</p>
           <input id="display-input" class="number" type="number" min="0" max="16" step="1" />

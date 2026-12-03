@@ -184,15 +184,15 @@ fn scale_nv12(
 // its stream (`ScreenCaptureKit` `420v` capture, BT.709 matrix); decoding it as
 // full-range BT.601 lifted every black to grey, dimmed every white and shifted hues.
 /// 255/219 << 16: stretches limited-range luma to full range.
-const YUV_Y_SCALE: i32 = 76_309;
+pub(crate) const YUV_Y_SCALE: i32 = 76_309;
 /// 1.792741 << 16
-const YUV_R_CR: i32 = 117_489;
+pub(crate) const YUV_R_CR: i32 = 117_489;
 /// 0.213249 << 16
-const YUV_G_CB: i32 = 13_975;
+pub(crate) const YUV_G_CB: i32 = 13_975;
 /// 0.532909 << 16
-const YUV_G_CR: i32 = 34_925;
+pub(crate) const YUV_G_CR: i32 = 34_925;
 /// 2.112402 << 16
-const YUV_B_CB: i32 = 138_438;
+pub(crate) const YUV_B_CB: i32 = 138_438;
 /// 0.5 in 16.16 fixed point — added before the final `>> 16` so the divide rounds
 /// to the nearest integer instead of always truncating toward zero. A plain
 /// right-shift is a floor, which biased every reconstructed pixel darker by up to
@@ -212,7 +212,7 @@ const YUV_HALF: i32 = 1 << 15;
 /// adjacent pixels share one chroma sample (true for every pair in 4:2:0), prefer
 /// [`nv12_pair_to_bgra`], which computes the chroma terms once instead of twice.
 #[inline]
-fn nv12_to_bgra(luma: u8, chroma_b: u8, chroma_r: u8, out: &mut u32) -> u8 {
+pub(crate) fn nv12_to_bgra(luma: u8, chroma_b: u8, chroma_r: u8, out: &mut u32) -> u8 {
     let luma = (i32::from(luma) - 16) * YUV_Y_SCALE;
     let chroma_b = i32::from(chroma_b) - 128;
     let chroma_r = i32::from(chroma_r) - 128;

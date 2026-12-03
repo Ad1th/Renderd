@@ -57,11 +57,12 @@ impl AbrManager {
     /// Creates an `AbrManager` from the loaded configuration.
     ///
     /// The host's `max_bitrate_kbps` is the *starting* bitrate; the ABR range comes
-    /// from the `[abr]` section, with the start clamped inside it.
+    /// from the `[abr]` section, with the start clamped inside it. `main` already
+    /// clamps it with `RenderdConfig::clamp_start_bitrate`; this keeps a config
+    /// built some other way (tests) safe too.
     #[must_use]
     pub fn from_config(abr: &AbrConfig, host: &HostConfig) -> Self {
-        let min = abr.min_bitrate_kbps.max(1_000);
-        let max = abr.max_bitrate_kbps.max(min);
+        let (min, max) = abr.range_kbps();
         let initial = host.max_bitrate_kbps.clamp(min, max);
         let step = abr.step_kbps.max(250);
         let engine = AbrEngine::new(

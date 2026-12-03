@@ -1,0 +1,172 @@
+name: Windows packages
+
+# Builds the Windows desktop app and viewer for x86_64 and aarch64 and packs
+# them three ways: an installer (renderd-setup-*.exe), a zip of the app with
+# the viewer, and the viewer-only zip older releases shipped. The x86_64
+# installer is then installed, checked and removed again on the runner.
+#
+# release.yml calls this for tags. Pull requests that touch the Windows
+# packaging run it too, so a release is built the way a pull request was
+# checked.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to put in the file names, like 1.2.0 or 0.0.0-pr.12"
+        required: true
+        type: string
+      ref:
+        description: "Git ref to build, like refs/tags/v1.2.0. Empty builds the ref that started the run."
+        required: false
+        default: ""
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/windows-packages.yml"
+      - "tools/package-windows/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/release.yml"
+
+env:
+  # Link the C runtime statically, so the binaries run on a PC that does not
+  # have the Visual C++ redistributable.
+  RUSTFLAGS: -C target-feature=+crt-static
+
+jobs:
+  lint:
+    name: Lint the PowerShell scripts
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          }
+          # These scripts print progress for a person, so Write-Host is wanted.
+          $Results = Invoke-ScriptAnalyzer -Path tools\package-windows -Recurse -Severity Warning, Error `
+            -ExcludeRule PSAvoidUsingWriteHost
+          $Results | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($Results) { Write-Error "$($Results.Count) finding(s)"; exit 1 }
+
+  package:
+    name: Package (${{ matrix.target }})
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Work out the version
+        id: version
+        shell: pwsh
+        # Read through the environment, so a tag name is never run as code.
+        env:
+          VERSION: ${{ inputs.version }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: |
+          $Version = "$env:VERSION"
+          if ($Version -eq "") { $Version = "0.0.0-pr.$env:PR_NUMBER" }
+          if ($Version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            Write-Error "Not a version: $Version"; exit 1
+          }
+          $Version = $Version.TrimStart("v")
+          "version=$Version" >> $env:GITHUB_OUTPUT
+
+      - name: Build the desktop app and the viewer
+        run: cargo build --release --target ${{ matrix.target }} -p renderd-desktop -p renderd-viewer
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - name: Download the WebView2 bootstrapper
+        # Microsoft's small online installer for the WebView2 runtime. The
+        # installer only runs it on a PC that does not have WebView2.
+        shell: pwsh
+        run: |
+          $Path = "$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe"
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $Path
+          $Signature = Get-AuthenticodeSignature $Path
+          if ($Signature.Status -ne "Valid" -or $Signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+            Write-Error "The WebView2 bootstrapper is not signed by Microsoft: $($Signature.Status) $($Signature.SignerCertificate.Subject)"
+            exit 1
+          }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $Version = "${{ steps.version.outputs.version }}"
+          $Target = "${{ matrix.target }}"
+          $BinDir = "target\$Target\release"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # The installer.
+          .\tools\package-windows\package.ps1 -Version $Version -Target $Target `
+            -WebView2 "$env:RUNNER_TEMP\MicrosoftEdgeWebview2Setup.exe"
+          Move-Item "target\dist\renderd-setup-v$Version-$Target.exe" dist\
+
+          # The app and the viewer in one folder, for people who do not want
+          # to install anything.
+          $AppName = "renderd-windows-v$Version-$Target"
+          New-Item -ItemType Directory -Force -Path "stage\$AppName" | Out-Null
+          Copy-Item "$BinDir\renderd.exe", "$BinDir\renderd-viewer.exe" "stage\$AppName\"
+          Compress-Archive -Path "stage\$AppName" -DestinationPath "dist\$AppName.zip"
+
+          # The viewer on its own, as in earlier releases.
+          $ViewerName = "renderd-viewer-v$Version-$Target"
+          New-Item -ItemType Directory -Force -Path "stage\$ViewerName" | Out-Null
+          Copy-Item "$BinDir\renderd-viewer.exe" "stage\$ViewerName\"
+          Compress-Archive -Path "stage\$ViewerName\*" -DestinationPath "dist\$ViewerName.zip"
+
+          # Read the folder list first, so the new .sha256 files are not hashed too.
+          $Files = @(Get-ChildItem dist -File)
+          $Files | ForEach-Object {
+            $Hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$Hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+          }
+          Get-ChildItem dist
+
+      - name: Install, check and remove the installer
+        # Tests a current-user and an all-users install, an upgrade over each,
+        # and the uninstaller. A release also checks that the binaries report
+        # the version in the tag.
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        env:
+          IS_RELEASE: ${{ inputs.version != '' }}
+        run: |
+          $Setup = (Get-ChildItem dist\renderd-setup-*.exe).FullName
+          $Arguments = @{ Setup = $Setup; Version = "${{ steps.version.outputs.version }}" }
+          if ($env:IS_RELEASE -eq "true") { $Arguments.CheckBinaryVersion = $true }
+          .\tools\package-windows\test-installer.ps1 @Arguments
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
