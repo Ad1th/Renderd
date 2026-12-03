@@ -36,7 +36,11 @@ pub fn platform_store() -> Option<std::sync::Arc<dyn KeychainStore>> {
     {
         Some(std::sync::Arc::new(WindowsCredentialManager::new()))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    {
+        Some(std::sync::Arc::new(LinuxKeychain::new()))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
         None
     }
