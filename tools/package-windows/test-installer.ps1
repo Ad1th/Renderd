@@ -5,7 +5,8 @@
 #
 # It checks, for a current-user install and then an all-users install:
 #   - the files, the Start menu entry and the entry in Settings, Apps
-#   - that the binaries do not need the Visual C++ runtime DLLs
+#   - that the binaries do not need the Visual C++ runtime DLLs, which a
+#     fresh Windows install does not have
 #   - that the viewer starts (and, with -CheckBinaryVersion, prints $Version)
 #   - that running the installer again (an upgrade) keeps one entry in
 #     Settings, Apps and, for all users, one firewall rule
@@ -66,10 +67,12 @@ function Test-NoVcRuntime([string]$Binary) {
         Assert-That $false "dumpbin found, to check the DLLs $([IO.Path]::GetFileName($Binary)) needs"
         return
     }
+    # The Universal C runtime (api-ms-win-crt-*.dll) is part of Windows 10 and
+    # later, which the installer requires. The Visual C++ runtime is not.
     $Imports = & $Dumpbin /nologo /dependents $Binary | Out-String
-    $Runtime = [regex]::Matches($Imports, "(?im)^\s*(vcruntime\d+\w*\.dll|msvcp\d+\w*\.dll|api-ms-win-crt-[\w-]+\.dll)\s*$") |
+    $Runtime = [regex]::Matches($Imports, "(?im)^\s*(vcruntime\d+\w*\.dll|msvcp\d+\w*\.dll)\s*$") |
         ForEach-Object { $_.Groups[1].Value }
-    Assert-That ($Runtime.Count -eq 0) "$([IO.Path]::GetFileName($Binary)) needs no C runtime DLL $($Runtime -join ' ')"
+    Assert-That ($Runtime.Count -eq 0) "$([IO.Path]::GetFileName($Binary)) needs no Visual C++ runtime DLL $($Runtime -join ' ')"
 }
 
 function Test-Install([string]$Mode, [string]$App, [string]$UninstallKey, [string]$StartMenu, [bool]$Firewall) {
