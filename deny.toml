@@ -23,6 +23,11 @@ allow = [
     "MPL-2.0",
 ]
 confidence-threshold = 0.8
+exceptions = [
+    # The Linux viewer and host's raw FFmpeg bindings. WTFPL places no
+    # conditions on use; FFmpeg itself is LGPL and linked as such.
+    { allow = ["WTFPL"], crate = "ffmpeg-sys-next" },
+]
 
 [bans]
 multiple-versions = "warn"
