@@ -68,33 +68,7 @@ impl ControlDispatcher {
             "Stream 0 accepted from viewer"
         );
 
-        let hello_env = recv_control(&mut recv_stream)
-            .await
-            .map_err(|e| HostError::Initialization(format!("Failed to read SessionHello: {e}")))?;
-
-        let hello = match hello_env.payload {
-            Some(Payload::Hello(h)) => h,
-            other => {
-                return Err(HostError::Initialization(format!(
-                    "Expected SessionHello on Stream 0, got {:?}",
-                    other.map(|p| std::mem::discriminant(&p))
-                )));
-            }
-        };
-
-        hello
-            .validate(renderd_proto::PROTOCOL_VERSION)
-            .map_err(|e| {
-                HostError::Initialization(format!("SessionHello validation failed: {e}"))
-            })?;
-
-        let viewer_uuid = Uuid::parse_str(&hello.viewer_id).map_err(|e| {
-            HostError::Initialization(format!(
-                "Invalid viewer_id UUID '{:?}': {e}",
-                hello.viewer_id
-            ))
-        })?;
-        let viewer_id = ViewerId(viewer_uuid);
+        let (hello, viewer_id) = read_hello(&mut recv_stream).await?;
 
         if let Some(auth) = auth {
             authenticate(
@@ -181,6 +155,38 @@ impl ControlDispatcher {
 
         Ok((hello, session_config, send_stream, recv_stream))
     }
+}
+
+/// Reads and validates the viewer's `SessionHello` from stream 0.
+async fn read_hello(
+    recv_stream: &mut quinn::RecvStream,
+) -> Result<(SessionHello, ViewerId), HostError> {
+    let hello_env = recv_control(recv_stream)
+        .await
+        .map_err(|e| HostError::Initialization(format!("Failed to read SessionHello: {e}")))?;
+
+    let hello = match hello_env.payload {
+        Some(Payload::Hello(h)) => h,
+        other => {
+            return Err(HostError::Initialization(format!(
+                "Expected SessionHello on Stream 0, got {:?}",
+                other.map(|p| std::mem::discriminant(&p))
+            )));
+        }
+    };
+
+    hello
+        .validate(renderd_proto::PROTOCOL_VERSION)
+        .map_err(|e| HostError::Initialization(format!("SessionHello validation failed: {e}")))?;
+
+    let viewer_uuid = Uuid::parse_str(&hello.viewer_id).map_err(|e| {
+        HostError::Initialization(format!(
+            "Invalid viewer_id UUID '{:?}': {e}",
+            hello.viewer_id
+        ))
+    })?;
+    let viewer_id = ViewerId(viewer_uuid);
+    Ok((hello, viewer_id))
 }
 
 /// Runs the #139 auth exchange for `viewer_id` on stream 0.
