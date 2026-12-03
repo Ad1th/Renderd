@@ -213,6 +213,44 @@ pub struct AbrConfig {
     pub loss_threshold: f32,
 }
 
+/// Lowest bitrate the ABR controller will use, whatever `abr.min_bitrate_kbps` says.
+pub const ABR_FLOOR_KBPS: u32 = 1_000;
+
+impl AbrConfig {
+    /// The `[min, max]` bitrate range the ABR controller works in, in kbps.
+    ///
+    /// The floor is never below [`ABR_FLOOR_KBPS`], and the ceiling never below the floor.
+    #[must_use]
+    pub fn range_kbps(&self) -> (u32, u32) {
+        let min = self.min_bitrate_kbps.max(ABR_FLOOR_KBPS);
+        (min, self.max_bitrate_kbps.max(min))
+    }
+}
+
+impl RenderdConfig {
+    /// The bitrate the encoder starts at: `host.max_bitrate_kbps`, inside the ABR range.
+    #[must_use]
+    pub fn start_bitrate_kbps(&self) -> u32 {
+        let (min, max) = self.abr.range_kbps();
+        self.host.max_bitrate_kbps.clamp(min, max)
+    }
+
+    /// Moves `host.max_bitrate_kbps` into the ABR range, so the encoder and the
+    /// start bitrate told to the viewer agree.
+    ///
+    /// A start outside the range used to be clamped only inside the ABR
+    /// controller, and the viewer was told the unclamped value. Setting just
+    /// `abr.max_bitrate_kbps` for a slow link is documented and common, so this
+    /// clamps rather than rejecting the file. Returns `(configured, used)` when
+    /// the value changed, for the caller to log.
+    pub fn clamp_start_bitrate(&mut self) -> Option<(u32, u32)> {
+        let configured = self.host.max_bitrate_kbps;
+        let used = self.start_bitrate_kbps();
+        self.host.max_bitrate_kbps = used;
+        (used != configured).then_some((configured, used))
+    }
+}
+
 impl Default for AbrConfig {
     fn default() -> Self {
         Self {
@@ -239,5 +277,45 @@ mod tests {
         assert!(config.host.adaptive_resolution);
         assert!(!config.host.smooth_motion, "sharp unless asked for smooth");
         assert!((config.abr.loss_threshold - 0.02).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn test_default_start_bitrate_is_inside_abr_range() {
+        let mut config = RenderdConfig::default();
+        assert_eq!(config.start_bitrate_kbps(), config.host.max_bitrate_kbps);
+        assert_eq!(config.clamp_start_bitrate(), None);
+    }
+
+    #[test]
+    fn test_start_above_the_ceiling_is_clamped_down() {
+        // The README's slow-link advice: lower only the ABR ceiling.
+        let mut config = RenderdConfig::default();
+        config.abr.max_bitrate_kbps = 3_000;
+        assert_eq!(config.clamp_start_bitrate(), Some((8_000, 3_000)));
+        assert_eq!(config.host.max_bitrate_kbps, 3_000);
+        assert_eq!(config.clamp_start_bitrate(), None, "stable once clamped");
+    }
+
+    #[test]
+    fn test_start_below_the_floor_is_clamped_up() {
+        let mut config = RenderdConfig::default();
+        config.abr.min_bitrate_kbps = 9_000;
+        config.abr.max_bitrate_kbps = 20_000;
+        assert_eq!(config.clamp_start_bitrate(), Some((8_000, 9_000)));
+    }
+
+    #[test]
+    fn test_abr_range_never_goes_below_the_floor() {
+        let abr = AbrConfig {
+            min_bitrate_kbps: 200,
+            max_bitrate_kbps: 800,
+            ..AbrConfig::default()
+        };
+        assert_eq!(abr.range_kbps(), (1_000, 1_000));
+        let mut config = RenderdConfig {
+            abr,
+            ..RenderdConfig::default()
+        };
+        assert_eq!(config.clamp_start_bitrate(), Some((8_000, 1_000)));
     }
 }

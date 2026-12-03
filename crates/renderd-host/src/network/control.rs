@@ -18,6 +18,39 @@ use crate::session::{auth::HostAuthenticator, HostSession};
 /// viewer's advertised preference list.
 const HOST_SUPPORTED_CODECS: [&str; 2] = ["hevc", "h264"];
 
+/// The codecs this host can encode right now.
+///
+/// On Linux that depends on the GPU and driver (HEVC needs VA-API or
+/// NVENC), so it is the subset an encoder actually opens for, worked out
+/// once per process.
+fn host_codecs() -> Vec<&'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        encodable(renderd_ffmpeg::encodable_codecs())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        HOST_SUPPORTED_CODECS.to_vec()
+    }
+}
+
+/// The entries of [`HOST_SUPPORTED_CODECS`] that are in `codecs`.
+#[cfg(target_os = "linux")]
+fn encodable(codecs: &[renderd_ffmpeg::Codec]) -> Vec<&'static str> {
+    HOST_SUPPORTED_CODECS
+        .into_iter()
+        .filter(|name| codecs.iter().any(|codec| codec.name() == *name))
+        .collect()
+}
+
+/// The first codec in `offered`, the viewer's list, that is in `supported`.
+fn select_codec(offered: &[String], supported: &[&str]) -> Option<String> {
+    offered
+        .iter()
+        .map(|c| c.to_ascii_lowercase())
+        .find(|c| supported.contains(&c.as_str()))
+}
+
 /// Host control stream dispatcher.
 #[derive(Debug, Default, Clone)]
 pub struct ControlDispatcher;
@@ -92,12 +125,8 @@ impl ControlDispatcher {
         // viewer is the side with the hard constraint — a Windows box without the HEVC
         // Video Extensions can only decode H.264 — so it lists what it wants first and
         // the host takes the first entry it can actually encode.
-        let selected_codec = hello
-            .supported_codecs
-            .iter()
-            .map(|c| c.to_ascii_lowercase())
-            .find(|c| HOST_SUPPORTED_CODECS.contains(&c.as_str()))
-            .ok_or_else(|| {
+        let selected_codec =
+            select_codec(&hello.supported_codecs, &host_codecs()).ok_or_else(|| {
                 HostError::Initialization(format!(
                     "Viewer offered no codec this host can encode: {:?}",
                     hello.supported_codecs
@@ -342,7 +371,10 @@ mod tests {
                 panic!("Expected SessionConfig");
             };
             assert!(config.validate().is_ok());
-            assert_eq!(config.selected_codec, "hevc");
+            assert_eq!(
+                config.selected_codec,
+                select_codec(&["hevc".to_string(), "h264".to_string()], &host_codecs()).unwrap()
+            );
             assert_eq!(config.width, 1920);
             assert_eq!(config.height, 1080);
         });
@@ -351,10 +383,29 @@ mod tests {
     }
 
     fn negotiate(offered: &[&str]) -> Option<String> {
-        offered
-            .iter()
-            .map(|c| c.to_ascii_lowercase())
-            .find(|c| HOST_SUPPORTED_CODECS.contains(&c.as_str()))
+        let offered: Vec<String> = offered.iter().map(ToString::to_string).collect();
+        select_codec(&offered, &HOST_SUPPORTED_CODECS)
+    }
+
+    /// A Linux host without a hardware HEVC encoder takes H.264 even from a
+    /// viewer that prefers HEVC, rather than accepting a stream it cannot
+    /// produce.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_negotiates_only_what_it_can_encode() {
+        use renderd_ffmpeg::Codec;
+        assert_eq!(encodable(&[Codec::H264]), ["h264"]);
+        assert_eq!(encodable(&[Codec::H264, Codec::Hevc]), ["hevc", "h264"]);
+        assert_eq!(encodable(&[]), [] as [&str; 0]);
+        let offered = ["hevc".to_string(), "h264".to_string()];
+        assert_eq!(
+            select_codec(&offered, &encodable(&[Codec::H264])).as_deref(),
+            Some("h264")
+        );
+        assert_eq!(
+            select_codec(&offered[..1], &encodable(&[Codec::H264])),
+            None
+        );
     }
 
     /// The viewer's order decides, so a viewer that can only really decode H.264 is not

@@ -7,7 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [1.1.0] - 2026-12-03
+
+> **Linux.** Renderd now runs on Linux as both host and viewer, on x86_64 and aarch64. Releases carry a tarball, a `.deb` and an `.rpm`, and `install.sh` installs the latest one.
+
 ### Added
+- **Linux releases.** Each release now carries `renderd-stream-<version>-linux-<arch>.tar.gz`,
+  a `.deb` and an `.rpm` (package `renderd-stream`, as Debian already has an unrelated
+  `renderd`) for x86_64 and aarch64, built on Ubuntu 22.04 so they run on glibc
+  2.35 or newer. The host and viewer link FFmpeg statically, so no FFmpeg package is needed.
+  The checksums join `SHA256SUMS.txt`. (`tools/package-linux`)
+- **`install.sh`.** `curl -fsSL https://renderd.xyz/install.sh | sh` installs the latest
+  Linux release under `~/.local` (or `/usr/local` with `--system`) after checking its
+  SHA-256, and `--uninstall` removes exactly the files it wrote. It prints the package
+  manager command for any missing library and never installs packages itself.
+- **Linux CI.** Pull requests are built, linted (`clippy -D warnings`) and tested on
+  Ubuntu 24.04 for x86_64 and aarch64, the Linux packages are built and smoke-tested on
+  every pull request, and `cargo-deny` now checks the Linux dependency tree.
+- **Desktop app on Linux.** The app can share a screen on Linux as well as view one. It
+  starts as a viewer, offers Extend and Mirror when sharing, and its wording no longer assumes a Mac and
+  a PC. The desktop portal asks which screen to share, so there is no permission step in
+  the app. ([`renderd-desktop`](crates/renderd-desktop))
+- **Linux guide.** [`docs/LINUX.md`](docs/LINUX.md) covers supported distributions and
+  desktops, VA-API and NVIDIA setup, the screen sharing prompt, firewall rules for UDP
+  4433 and 5353, connecting by address when mDNS is blocked, and troubleshooting.
 - **Desktop app.** `renderd-desktop` is a small window for macOS and Windows that starts the
   host or viewer for you, so nobody has to open a terminal. It shows the address to type on
   the other machine, the frame rate, bitrate and ping while streaming, and explains common
@@ -64,6 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [`EncodePipeline::sharpen`](crates/renderd-host/src/encode.rs))
 
 ### Fixed
+- **Start bitrate outside the ABR range.** `host.max_bitrate_kbps` is the bitrate the encoder
+  starts at, and the ABR controller keeps it inside `[abr.min_bitrate_kbps,
+  abr.max_bitrate_kbps]`. A start outside that range was clamped inside the controller without
+  a word, and the viewer was told the unclamped value. The host now moves it into the range
+  when the config loads and logs a warning, so the encoder and the viewer agree.
+  ([#148](https://github.com/Ad1th/Renderd/issues/148))
 - **Software renderer used the wrong colour maths.** The Windows software path (and the fallback
   when the D3D11 presenter cannot start) converted NV12 as full-range BT.601, but the stream is
   BT.709 limited range. Every black came out grey (16 instead of 0), every white dim (235 instead
@@ -518,7 +549,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v0.9.0-integration...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Ad1th/renderd/compare/v1.0.0...v1.1.0
 [0.9.0-integration]: https://github.com/Ad1th/renderd/compare/v0.8.0-viewer...v0.9.0-integration
 [0.8.0-viewer]: https://github.com/Ad1th/renderd/compare/v0.7.0-host...v0.8.0-viewer
 [0.7.0-host]: https://github.com/Ad1th/renderd/compare/v0.6.0-algorithms...v0.7.0-host
