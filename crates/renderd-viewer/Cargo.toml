@@ -6,6 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 description = "Windows viewer display client."
 
+[features]
+# Link FFmpeg statically from the prefix in FFMPEG_DIR, as built by
+# tools/ffmpeg-linux/build.sh, for release builds that run without the
+# distribution's FFmpeg. Linux only.
+static-ffmpeg = ["renderd-ffmpeg/static"]
+
 [dependencies]
 thiserror          = { workspace = true }
 tracing            = { workspace = true }
