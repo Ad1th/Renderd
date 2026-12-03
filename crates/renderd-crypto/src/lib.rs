@@ -1,5 +1,7 @@
 //! `SPAKE2+` pairing, `HKDF` key derivation, `TLS` cert generation, and CSPRNG helpers.
 
+pub mod auth;
+
 use hkdf::Hkdf;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
