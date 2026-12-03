@@ -36,6 +36,25 @@ env:
   RUSTFLAGS: -C target-feature=+crt-static
 
 jobs:
+  lint:
+    name: Lint the PowerShell scripts
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          }
+          # These scripts print progress for a person, so Write-Host is wanted.
+          $Results = Invoke-ScriptAnalyzer -Path tools\package-windows -Recurse -Severity Warning, Error `
+            -ExcludeRule PSAvoidUsingWriteHost
+          $Results | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($Results) { Write-Error "$($Results.Count) finding(s)"; exit 1 }
+
   package:
     name: Package (${{ matrix.target }})
     runs-on: windows-2025
@@ -131,56 +150,19 @@ jobs:
           }
           Get-ChildItem dist
 
-      - name: Install, run and remove (current user)
+      - name: Install, check and remove the installer
+        # Tests a current-user and an all-users install, an upgrade over each,
+        # and the uninstaller. A release also checks that the binaries report
+        # the version in the tag.
         if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: pwsh
+        env:
+          IS_RELEASE: ${{ inputs.version != '' }}
         run: |
           $Setup = (Get-ChildItem dist\renderd-setup-*.exe).FullName
-          $App = "$env:LOCALAPPDATA\Programs\Renderd"
-          $Process = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LOG=$env:RUNNER_TEMP\install-user.log" -Wait -PassThru
-          Get-Content "$env:RUNNER_TEMP\install-user.log" -Tail 20
-          if ($Process.ExitCode -ne 0) { Write-Error "Setup exited with $($Process.ExitCode)"; exit 1 }
-
-          foreach ($File in @("renderd.exe", "renderd-viewer.exe", "unins000.exe")) {
-            if (-not (Test-Path "$App\$File")) { Write-Error "$App\$File is missing"; exit 1 }
-          }
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Renderd.lnk")) {
-            Write-Error "The Start menu entry is missing"; exit 1
-          }
-          & "$App\renderd-viewer.exe" --version
-          if ($LASTEXITCODE -ne 0) { Write-Error "renderd-viewer --version failed"; exit 1 }
-
-          $Process = Start-Process "$App\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-          if ($Process.ExitCode -ne 0) { Write-Error "Uninstall exited with $($Process.ExitCode)"; exit 1 }
-          # The uninstaller finishes from a copy of itself in the temp folder,
-          # so give it a moment after the first process exits.
-          for ($i = 0; $i -lt 30 -and (Test-Path "$App\renderd.exe"); $i++) { Start-Sleep -Seconds 2 }
-          if (Test-Path "$App\renderd.exe") { Write-Error "Uninstall left renderd.exe behind"; exit 1 }
-
-      - name: Install, run and remove (all users)
-        if: matrix.target == 'x86_64-pc-windows-msvc'
-        shell: pwsh
-        run: |
-          $Setup = (Get-ChildItem dist\renderd-setup-*.exe).FullName
-          $App = "$env:ProgramFiles\Renderd"
-          $Process = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/LOG=$env:RUNNER_TEMP\install-all.log" -Wait -PassThru
-          Get-Content "$env:RUNNER_TEMP\install-all.log" -Tail 20
-          if ($Process.ExitCode -ne 0) { Write-Error "Setup exited with $($Process.ExitCode)"; exit 1 }
-
-          if (-not (Test-Path "$App\renderd.exe")) { Write-Error "$App\renderd.exe is missing"; exit 1 }
-          & "$App\renderd-viewer.exe" --version
-          if ($LASTEXITCODE -ne 0) { Write-Error "renderd-viewer --version failed"; exit 1 }
-          if (-not (Get-NetFirewallRule -DisplayName "Renderd viewer" -ErrorAction SilentlyContinue)) {
-            Write-Error "The firewall rule for the viewer is missing"; exit 1
-          }
-
-          $Process = Start-Process "$App\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
-          if ($Process.ExitCode -ne 0) { Write-Error "Uninstall exited with $($Process.ExitCode)"; exit 1 }
-          for ($i = 0; $i -lt 30 -and (Test-Path "$App\renderd.exe"); $i++) { Start-Sleep -Seconds 2 }
-          if (Test-Path "$App\renderd.exe") { Write-Error "Uninstall left renderd.exe behind"; exit 1 }
-          if (Get-NetFirewallRule -DisplayName "Renderd viewer" -ErrorAction SilentlyContinue) {
-            Write-Error "Uninstall left the firewall rule behind"; exit 1
-          }
+          $Arguments = @{ Setup = $Setup; Version = "${{ steps.version.outputs.version }}" }
+          if ($env:IS_RELEASE -eq "true") { $Arguments.CheckBinaryVersion = $true }
+          .\tools\package-windows\test-installer.ps1 @Arguments
 
       - name: Upload packages
         uses: actions/upload-artifact@v7
