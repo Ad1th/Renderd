@@ -29,10 +29,12 @@ switch ($Target) {
     default { Write-Error "Unsupported target $Target"; exit 1 }
 }
 
-$BinDir = "$WorkspaceRoot\target\$Target\$Profile"
+# Cargo writes the dev profile to a folder named debug.
+$ProfileDir = if ($Profile -eq "dev") { "debug" } else { $Profile }
+$BinDir = "$WorkspaceRoot\target\$Target\$ProfileDir"
 foreach ($Binary in @("renderd.exe", "renderd-viewer.exe")) {
     if (-not (Test-Path "$BinDir\$Binary")) {
-        Write-Error "$BinDir\$Binary not found. Build it first: cargo build --$Profile --target $Target -p renderd-desktop -p renderd-viewer"
+        Write-Error "$BinDir\$Binary not found. Build it first: cargo build --profile $Profile --target $Target -p renderd-desktop -p renderd-viewer"
         exit 1
     }
 }
