@@ -1,4 +1,4 @@
-//! macOS host display mirroring agent application entry point.
+//! Entry point of the display mirroring host agent for macOS and Linux.
 
 mod abr;
 mod app;
@@ -8,6 +8,8 @@ mod cli;
 mod clock;
 mod encode;
 mod error;
+#[cfg(not(target_os = "macos"))]
+mod frame;
 mod network;
 mod panic;
 mod refine;
@@ -19,7 +21,7 @@ pub use abr::AbrManager;
 pub use app::HostApp;
 pub use autostart::{AutoStart, AutoStartManager, AutoStartStatus};
 pub use capture::CapturePipeline;
-pub use cli::{DisplayMode, HostCli, LogFormat};
+pub use cli::{CaptureSource, DisplayMode, HostCli, LogFormat};
 pub use clock::ClockController;
 pub use encode::{EncodePipeline, EncodedFrame};
 pub use error::HostError;
@@ -106,6 +108,7 @@ fn main() -> Result<(), HostError> {
 
     let mut app = HostApp::new(config);
     app.set_exit_with_parent(cli.exit_with_parent);
+    app.set_capture_source(cli.source);
     app.run()
 }
 
@@ -159,6 +162,20 @@ mod tests {
         let cli = HostCli::try_parse_from(["renderd-host", "--log-format", "json"]).unwrap();
         assert_eq!(cli.log_format, LogFormat::Json);
         assert!(HostCli::try_parse_from(["renderd-host", "--log-format", "xml"]).is_err());
+    }
+
+    #[test]
+    fn test_capture_source_defaults_to_the_screen() {
+        let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
+        assert_eq!(cli.source, CaptureSource::Screen);
+        assert!(HostCli::try_parse_from(["renderd-host", "--source", "camera"]).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_capture_source_accepts_the_test_pattern_on_linux() {
+        let cli = HostCli::try_parse_from(["renderd-host", "--source", "test-pattern"]).unwrap();
+        assert_eq!(cli.source, CaptureSource::TestPattern);
     }
 
     #[test]

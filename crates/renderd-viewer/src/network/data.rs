@@ -1289,7 +1289,15 @@ mod tests {
         assert_eq!(*decoder.decoded_ids.lock().unwrap(), vec![1]);
 
         host_conn.send_datagram(frame2[1].clone()).unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        // Wait for the decoder rather than a fixed time: on a loaded machine
+        // the receive task can take longer than any fixed sleep, and closing
+        // the connection first throws the retransmitted fragment away.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while decoder.decoded_ids.lock().unwrap().len() < 3 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await;
         host_conn.close(0u32.into(), b"test done");
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), recv_task).await;
 

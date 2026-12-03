@@ -1,0 +1,45 @@
+Name:           renderd-stream
+Version:        @RPM_VERSION@
+Release:        @RPM_RELEASE@
+Summary:        Use another computer's screen as a display over your network
+License:        MIT
+URL:            https://github.com/Ad1th/Renderd
+ExclusiveArch:  @RPM_ARCH@
+# The binaries are built elsewhere and the video libraries are linked in, so
+# rpm should neither strip them nor guess dependencies from them.
+AutoReqProv:    no
+Requires:       libva
+Requires:       libdrm
+Requires:       pipewire-libs
+Requires:       libxkbcommon-x11
+Requires:       webkit2gtk4.1
+Requires:       gtk3
+Recommends:     xdg-desktop-portal
+
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+
+%description
+Renderd streams a computer's screen to another computer on the same network
+with low latency. This package holds the desktop app (renderd), the sharing
+side (renderd-host) and the viewing side (renderd-viewer). The video
+libraries are built in, so no FFmpeg package is needed.
+
+%install
+mkdir -p %{buildroot}
+cp -a @STAGE_DIR@/. %{buildroot}/
+
+%files
+%defattr(-,root,root,-)
+/usr/bin/renderd
+/usr/bin/renderd-host
+/usr/bin/renderd-viewer
+/usr/share/applications/dev.renderd.Renderd.desktop
+/usr/share/icons/hicolor/*/apps/dev.renderd.Renderd.png
+/usr/share/metainfo/dev.renderd.Renderd.metainfo.xml
+%doc /usr/share/doc/renderd-stream/README.md
+@LICENSE_LINE@
+
+%changelog
+* @RPM_DATE@ Renderd contributors <90973387+Ad1th@users.noreply.github.com> - @RPM_VERSION@-@RPM_RELEASE@
+- Release @VERSION@

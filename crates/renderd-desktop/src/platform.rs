@@ -1,4 +1,4 @@
-//! The few things that differ between macOS and Windows.
+//! The few things that differ between macOS, Windows and Linux.
 
 use serde::Serialize;
 
@@ -12,7 +12,9 @@ pub enum ScreenAccess {
     Granted,
     /// macOS has not allowed it yet.
     Denied,
-    /// This platform does not gate screen recording, or does not share at all.
+    /// This platform does not gate screen recording up front, or does not
+    /// share at all. On Linux the desktop portal asks when sharing starts, so
+    /// there is nothing to check beforehand.
     Unneeded,
 }
 

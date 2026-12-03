@@ -132,9 +132,19 @@ jobs:
             renderd-viewer-*.zip
             renderd-viewer-*.sha256
 
+  build-linux:
+    name: Build Linux (x86_64 and aarch64)
+    # Built on Ubuntu 22.04 runners so the binaries need glibc 2.35 or newer.
+    # The workflow builds static FFmpeg, packs the tarball, .deb and .rpm, and
+    # smoke-tests the .deb before anything is published.
+    needs: prepare-release-notes
+    uses: ./.github/workflows/linux-packages.yml
+    with:
+      version: ${{ needs.prepare-release-notes.outputs.version }}
+
   publish-release:
     name: Publish GitHub Release
-    needs: [prepare-release-notes, build-host-mac, build-viewer-windows]
+    needs: [prepare-release-notes, build-host-mac, build-viewer-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -163,6 +173,8 @@ jobs:
           files: |
             release-assets/*.tar.gz
             release-assets/*.zip
+            release-assets/*.deb
+            release-assets/*.rpm
             release-assets/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

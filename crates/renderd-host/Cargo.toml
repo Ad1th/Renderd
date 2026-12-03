@@ -4,7 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "macOS host display mirroring agent."
+description = "Display mirroring host agent for macOS and Linux."
+
+[features]
+# Link FFmpeg statically from the prefix in FFMPEG_DIR, as built by
+# tools/ffmpeg-linux/build.sh, for release builds that run without the
+# distribution's FFmpeg. Linux only.
+static-ffmpeg = ["renderd-ffmpeg/static"]
 
 [dependencies]
 anyhow             = { workspace = true }
@@ -35,6 +41,12 @@ objc2            = { workspace = true }
 objc2-foundation = { workspace = true }
 renderd-vt-sys   = { workspace = true }
 renderd-sc-sys   = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd    = { workspace = true }
+nix      = { workspace = true, features = ["time"] }
+pipewire = { workspace = true }
+renderd-ffmpeg = { workspace = true }
 
 [lints.rust]
 unsafe_code = "warn"

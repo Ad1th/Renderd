@@ -101,7 +101,7 @@ mod tests {
     fn test_device_registry_empty_initial_list() {
         let (registry, _) = test_registry();
         let devices = registry.list().unwrap();
-        assert!(devices.is_empty());
+        assert_eq!(devices.len(), 0);
     }
 
     #[test]
@@ -151,7 +151,7 @@ mod tests {
 
         registry.revoke(viewer_id).unwrap();
         assert!(!registry.is_paired(viewer_id).unwrap());
-        assert!(registry.list().unwrap().is_empty());
+        assert_eq!(registry.list().unwrap().len(), 0);
     }
 
     #[test]

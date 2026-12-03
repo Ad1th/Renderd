@@ -18,13 +18,17 @@ fn common_args() -> Vec<String> {
 #[must_use]
 pub fn host_args(settings: &HostSettings) -> Vec<String> {
     let mut args = common_args();
+    // A saved setting can name a mode this computer lacks.
+    let mode = settings.mode.effective();
     args.extend([
         "--port".to_string(),
         settings.port.to_string(),
         "--mode".to_string(),
-        settings.mode.as_arg().to_string(),
+        mode.as_arg().to_string(),
     ]);
-    if settings.mode == DisplayMode::Mirror {
+    // Only macOS picks a display by number. Elsewhere the desktop's own
+    // screen picker chooses what to share when the host starts.
+    if mode == DisplayMode::Mirror && cfg!(target_os = "macos") {
         args.push("--display-id".to_string());
         args.push(settings.display_id.to_string());
     }
@@ -58,6 +62,7 @@ mod tests {
     use crate::settings::Codec;
 
     #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn default_host_args_extend_on_the_standard_port() {
         assert_eq!(
             host_args(&HostSettings::default()),
@@ -74,6 +79,24 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn default_host_args_mirror_on_the_standard_port() {
+        assert_eq!(
+            host_args(&HostSettings::default()),
+            [
+                "--log-format",
+                "json",
+                "--exit-with-parent",
+                "--port",
+                "4433",
+                "--mode",
+                "mirror"
+            ]
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
     fn mirror_mode_names_the_display() {
         let settings = HostSettings {
             mode: DisplayMode::Mirror,
@@ -86,6 +109,32 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn mirror_mode_leaves_the_choice_of_screen_to_the_desktop() {
+        let settings = HostSettings {
+            mode: DisplayMode::Mirror,
+            display_id: 2,
+            ..HostSettings::default()
+        };
+        let args = host_args(&settings);
+        assert!(args.windows(2).any(|w| w == ["--mode", "mirror"]));
+        assert!(!args.contains(&"--display-id".to_string()));
+    }
+
+    #[test]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn a_saved_extend_mode_is_not_passed_where_it_cannot_work() {
+        let settings = HostSettings {
+            mode: DisplayMode::Extend,
+            ..HostSettings::default()
+        };
+        assert!(host_args(&settings)
+            .windows(2)
+            .any(|w| w == ["--mode", "mirror"]));
+    }
+
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn extend_mode_does_not_pass_a_display() {
         let settings = HostSettings {
             display_id: 2,

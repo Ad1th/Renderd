@@ -19,6 +19,13 @@ security-framework = { workspace = true }
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { workspace = true }
+tracing        = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = "3"
+
 [lints.rust]
 unsafe_code = "warn"
 
