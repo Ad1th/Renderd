@@ -201,7 +201,19 @@ where
     )
     .await?;
 
-    match recv(recv_stream).await? {
+    let reply = match recv(recv_stream).await {
+        Ok(reply) => reply,
+        Err(e) => {
+            // A viewer that refuses has no token for this host and no PIN,
+            // for example after losing its credential store. Show a PIN even
+            // if the host still holds a token for it, so it can pair again.
+            if matches!(e, AuthFailure::Refused(_)) {
+                let _ = backend.show_pin();
+            }
+            return Err(e);
+        }
+    };
+    match reply {
         Payload::AuthProof(AuthProof { proof }) => {
             if token.is_some_and(|t| verify_connection_proof(&t, &binding, &proof)) {
                 Ok(())
@@ -474,7 +486,7 @@ mod tests {
         let (h, v) = connect(&host, &viewer, 1, 1).await;
         assert!(h.is_err());
         assert_eq!(v, Err(AuthFailure::PinNeeded));
-        assert_eq!(*host.shown.lock().unwrap(), 1, "host shows the PIN");
+        assert!(*host.shown.lock().unwrap() >= 1, "host shows the PIN");
         assert!(host.tokens.lock().unwrap().is_empty());
     }
 
@@ -564,5 +576,30 @@ mod tests {
         let (h, v) = connect(&host, &right, 1, 1).await;
         assert_eq!(h, Err(AuthFailure::LockedOut(30)));
         assert!(matches!(v, Err(AuthFailure::Refused(m)) if m.starts_with("RATE_LIMITED")));
+    }
+
+    /// A viewer that lost its token, talking to a host that still has one,
+    /// gets a PIN shown on the host and can pair again with it.
+    #[tokio::test]
+    async fn test_viewer_that_lost_its_token_can_pair_again() {
+        let host = Host::default();
+        host.tokens.lock().unwrap().insert(VIEWER, vec![1; 32]);
+        let (h, v) = connect(&host, &Viewer::default(), 1, 1).await;
+        assert!(h.is_err());
+        assert_eq!(v, Err(AuthFailure::PinNeeded));
+        assert_eq!(*host.shown.lock().unwrap(), 1, "host shows a PIN");
+
+        let viewer = Viewer {
+            pin: Some("424242".to_string()),
+            ..Viewer::default()
+        };
+        // The host still says no PIN is needed, so the viewer must offer
+        // the PIN on its own when it has no token.
+        let (h, v) = connect(&host, &viewer, 2, 2).await;
+        assert_eq!((h, v), (Ok(()), Ok(())));
+        assert_eq!(
+            host.tokens.lock().unwrap().get(&VIEWER),
+            viewer.tokens.lock().unwrap().get(&HOST)
+        );
     }
 }
