@@ -332,6 +332,15 @@ cargo test --workspace
 The easiest way to use Renderd is the desktop app. It is one window with one button, and
 it starts the host or viewer for you.
 
+**Install on Windows.** From the [latest release](https://github.com/Ad1th/Renderd/releases/latest),
+download `renderd-setup-v<version>-x86_64-pc-windows-msvc.exe` (or the `aarch64` one for an
+ARM64 PC) and run it. It installs for your user without administrator rights, adds Renderd
+to the Start menu and opens the app. Pick "all users" on the first page to install into
+Program Files; that install also lets the viewer through Windows Firewall on private
+networks. Remove it from Settings, Apps. If you prefer not to install anything,
+`renderd-windows-v<version>-<target>.zip` holds the same two programs. The files are not
+signed yet, so Windows SmartScreen may ask: click More info, then Run anyway.
+
 ```bash
 cargo build --release -p renderd-desktop -p renderd-host -p renderd-viewer
 ```

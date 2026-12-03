@@ -93,44 +93,15 @@ jobs:
             renderd-host-*.sha256
 
   build-viewer-windows:
-    name: Build Viewer (Windows)
-    runs-on: windows-2025
-    strategy:
-      matrix:
-        target:
-          - x86_64-pc-windows-msvc
-          - aarch64-pc-windows-msvc
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Build renderd-viewer Release Binary
-        run: cargo build --release --target ${{ matrix.target }} --package renderd-viewer
-
-      - name: Package Viewer Artifact
-        shell: pwsh
-        run: |
-          $TagName = if ("${{ github.event.inputs.tag_name }}" -ne "") { "${{ github.event.inputs.tag_name }}" } else { "${{ github.ref_name }}" }
-          $ArchiveName = "renderd-viewer-${TagName}-${{ matrix.target }}"
-          New-Item -ItemType Directory -Force -Path $ArchiveName
-          Copy-Item "target/${{ matrix.target }}/release/renderd-viewer.exe" -Destination "$ArchiveName/"
-          if (Test-Path "LICENSE") { Copy-Item "LICENSE" -Destination "$ArchiveName/" }
-          Compress-Archive -Path "$ArchiveName/*" -DestinationPath "${ArchiveName}.zip"
-          $hash = (Get-FileHash -Algorithm SHA256 "${ArchiveName}.zip").Hash.ToLower()
-          "$hash  ${ArchiveName}.zip" | Out-File -Encoding ascii "${ArchiveName}.zip.sha256"
-
-      - name: Upload Viewer Binary Artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: viewer-${{ matrix.target }}
-          path: |
-            renderd-viewer-*.zip
-            renderd-viewer-*.sha256
+    name: Build Windows (installer, app and viewer)
+    # Builds renderd-setup-*.exe, the app zip and the viewer zip for x86_64
+    # and aarch64, and tests the x86_64 installer before anything is published.
+    needs: prepare-release-notes
+    uses: ./.github/workflows/windows-packages.yml
+    with:
+      version: ${{ needs.prepare-release-notes.outputs.version }}
+      # A manual run builds the tag it names, not the branch it was started from.
+      ref: ${{ github.event.inputs.tag_name || github.ref }}
 
   build-linux:
     name: Build Linux (x86_64 and aarch64)
@@ -171,6 +142,7 @@ jobs:
           prerelease: ${{ needs.prepare-release-notes.outputs.is_prerelease == 'true' }}
           draft: false
           files: |
+            release-assets/*.exe
             release-assets/*.tar.gz
             release-assets/*.zip
             release-assets/*.deb
