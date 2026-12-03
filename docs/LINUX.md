@@ -25,11 +25,11 @@ Add `--system` to install under `/usr/local` for every user (it uses `sudo`), `-
 Prefer your package manager? Each release has a `.deb` and an `.rpm` for both architectures:
 
 ```bash
-sudo apt install ./renderd_1.1.0_amd64.deb          # Debian, Ubuntu
-sudo dnf install ./renderd-1.1.0-1.x86_64.rpm       # Fedora
+sudo apt install ./renderd-stream_1.1.0_amd64.deb   # Debian, Ubuntu
+sudo dnf install ./renderd-stream-1.1.0-1.x86_64.rpm # Fedora
 ```
 
-Use `arm64` in the `.deb` name and `aarch64` in the `.rpm` name on ARM. Check any download against `SHA256SUMS.txt` from the same release page:
+Use `arm64` in the `.deb` name and `aarch64` in the `.rpm` name on ARM. The package is called `renderd-stream`, because Debian and Ubuntu already have an unrelated `renderd` package (a map tile server). Remove it with `sudo apt remove renderd-stream` or `sudo dnf remove renderd-stream`. Check any download against `SHA256SUMS.txt` from the same release page:
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS.txt
