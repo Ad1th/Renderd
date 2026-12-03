@@ -6,6 +6,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(unused))]
 
 pub mod error;
+pub mod interval;
 
 #[cfg(target_os = "macos")]
 pub mod filter;
@@ -20,6 +21,7 @@ pub mod stream;
 pub mod virtual_display;
 
 pub use error::ScError;
+pub use interval::FrameInterval;
 
 #[cfg(target_os = "macos")]
 pub use filter::ContentFilter;
