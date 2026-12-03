@@ -22,7 +22,7 @@ jobs:
           --package renderd-vt-sys --package renderd-sc-sys --package renderd-net
           --package renderd-keychain --package renderd-discovery
           --package renderd-abr --package renderd-clock
-          --package renderd-desktop
+          --package renderd-desktop --package latency-bench
           -- -D warnings
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
@@ -61,10 +61,8 @@ jobs:
           cargo nextest run --package renderd-frame --package renderd-crypto
           --package renderd-abr --package renderd-clock --package renderd-net
           --package renderd-keychain --package renderd-discovery
-          --package renderd-desktop
-          --profile ci
-      - name: Test (viewer reconnect flow)
-        run: cargo nextest run --package renderd-viewer --test reconnect_flow --profile ci
+          --package renderd-desktop --package renderd-viewer
+          --profile ci -E 'not package(renderd-viewer) or binary(reconnect_flow)'
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
