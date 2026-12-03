@@ -64,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [`EncodePipeline::sharpen`](crates/renderd-host/src/encode.rs))
 
 ### Fixed
+- **Capture cadence drift at 59.94 Hz and 144 Hz.** The capture interval was rounded to whole
+  microseconds, so non-integer rates lost a fraction every frame and the capture phase slid
+  against the display. Intervals are now exact fractions (`1/144`, `1001/60000`), or
+  nanoseconds for a paced interval. ([#147](https://github.com/Ad1th/Renderd/issues/147))
 - **Software renderer used the wrong colour maths.** The Windows software path (and the fallback
   when the D3D11 presenter cannot start) converted NV12 as full-range BT.601, but the stream is
   BT.709 limited range. Every black came out grey (16 instead of 0), every white dim (235 instead
