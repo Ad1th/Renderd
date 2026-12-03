@@ -757,3 +757,66 @@ mod tests {
         assert_eq!((w, h), (2, 2));
     }
 }
+
+/// Display geometry across the monitors a host may stream (#132): whatever
+/// display is picked, the encoded picture keeps its shape, has even sides and
+/// never exceeds the display.
+#[cfg(test)]
+mod display_geometry {
+    use super::stream_size;
+
+    /// Retina laptop, 4K, 1440p, ultrawide, portrait, odd-sized and tiny displays.
+    const DISPLAYS: [(u32, u32); 9] = [
+        (2880, 1800),
+        (3840, 2160),
+        (2560, 1440),
+        (3440, 1440),
+        (1080, 1920),
+        (1920, 1200),
+        (1366, 768),
+        (5120, 2880),
+        (801, 601),
+    ];
+
+    #[test]
+    fn test_every_display_keeps_its_shape_at_every_ceiling() {
+        for (w, h) in DISPLAYS {
+            for ceiling in [1_500, 3_000, 6_000, 10_000, 50_000, 200_000] {
+                for codec in ["hevc", "h264"] {
+                    let (sw, sh) = stream_size(w, h, 60, codec, ceiling, 0);
+                    assert!(sw <= w && sh <= h, "{w}x{h} -> {sw}x{sh} is larger");
+                    assert_eq!((sw % 2, sh % 2), (0, 0), "{w}x{h} -> {sw}x{sh} is odd");
+                    // Aspect ratio within the 2-pixel rounding of the width.
+                    let expected_w = f64::from(w) * f64::from(sh) / f64::from(h);
+                    assert!(
+                        (f64::from(sw) - expected_w).abs() <= 2.0,
+                        "{w}x{h} -> {sw}x{sh} changed shape at {ceiling} kbps"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_switching_displays_follows_the_new_display() {
+        // Moving the capture from a 1440p panel to a 4K one at the same
+        // ceiling: the stream takes the new display's shape, not the old size.
+        let from = stream_size(2560, 1440, 60, "hevc", 50_000, 0);
+        let to = stream_size(3840, 2160, 60, "hevc", 50_000, 0);
+        assert_eq!(from, (2560, 1440));
+        assert_eq!(to.0 * 9, to.1 * 16);
+        assert!(to.1 >= from.1);
+
+        // And to a portrait display: taller than wide.
+        let portrait = stream_size(1080, 1920, 60, "hevc", 50_000, 0);
+        assert!(portrait.1 > portrait.0);
+    }
+
+    #[test]
+    fn test_a_fixed_height_cap_applies_to_every_display() {
+        for (w, h) in DISPLAYS {
+            let (_, sh) = stream_size(w, h, 60, "hevc", 50_000, 720);
+            assert!(sh <= 720.min(h), "{w}x{h} -> height {sh} above cap");
+        }
+    }
+}
