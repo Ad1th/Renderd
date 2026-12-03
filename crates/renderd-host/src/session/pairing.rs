@@ -297,6 +297,109 @@ impl PairingHandler {
         *guard = PairingState::new();
     }
 
+    /// Returns the active PIN, or generates a new one if none is active or it
+    /// has expired. The host shows this PIN when an unpaired viewer arrives.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::EntropyUnavailable`] if a new PIN cannot be generated.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the internal state mutex is poisoned.
+    pub fn current_or_new_pin(&self) -> Result<String, PairingError> {
+        {
+            let guard = self
+                .state
+                .lock()
+                .expect("PairingState mutex is not poisoned");
+            if let (Some(pin), Some(at)) = (&guard.active_pin, guard.pin_generated_at) {
+                if at.elapsed() <= PIN_VALIDITY_DURATION {
+                    return Ok(pin.clone());
+                }
+            }
+        }
+        self.generate_pin()
+    }
+
+    /// Starts one network pairing attempt and returns the PIN to run it with.
+    ///
+    /// The attempt counts as failed from the start, because the viewer learns
+    /// whether its PIN was right from the host's reply, before the host sees
+    /// the viewer's confirmation. [`Self::finish_attempt`] clears the count
+    /// when the attempt succeeds, so lockout bounds online guessing.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::LockedOut`], [`PairingError::NoPinActive`] or
+    /// [`PairingError::PinExpired`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the internal state mutex is poisoned.
+    pub fn begin_attempt(&self) -> Result<String, PairingError> {
+        let mut guard = self
+            .state
+            .lock()
+            .expect("PairingState mutex is not poisoned");
+        Self::check_lockout_inner(&guard)?;
+        let pin = guard.active_pin.clone().ok_or(PairingError::NoPinActive)?;
+        let generated_at = guard.pin_generated_at.ok_or(PairingError::NoPinActive)?;
+        if generated_at.elapsed() > PIN_VALIDITY_DURATION {
+            guard.active_pin = None;
+            guard.pin_generated_at = None;
+            return Err(PairingError::PinExpired);
+        }
+        guard.failed_attempts += 1;
+        if guard.failed_attempts >= MAX_ATTEMPTS_BEFORE_LOCKOUT {
+            let lockout = lockout_duration(guard.failed_attempts);
+            guard.locked_until = Some(Instant::now() + lockout);
+            tracing::warn!(
+                attempts = guard.failed_attempts,
+                lockout_secs = lockout.as_secs(),
+                "Pairing locked out after repeated failures"
+            );
+        }
+        Ok(pin)
+    }
+
+    /// Completes a confirmed pairing attempt: clears the PIN and the failure
+    /// count and stores the pair token.
+    ///
+    /// # Errors
+    ///
+    /// [`PairingError::KeychainSave`] if the token cannot be stored.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the internal state mutex is poisoned.
+    pub fn finish_attempt(
+        &self,
+        host_id: HostId,
+        viewer_id: ViewerId,
+        pair_token: Vec<u8>,
+    ) -> Result<(), PairingError> {
+        {
+            let mut guard = self
+                .state
+                .lock()
+                .expect("PairingState mutex is not poisoned");
+            *guard = PairingState::new();
+        }
+        let entry = PairingEntry {
+            host_id: host_id.0,
+            viewer_id: viewer_id.0,
+            pair_token,
+            paired_at: unix_now_secs(),
+            cert_expires_at: u64::MAX,
+        };
+        self.keychain
+            .save_pairing(&entry)
+            .map_err(|e| PairingError::KeychainSave(e.to_string()))?;
+        tracing::info!(viewer_id = %viewer_id, "Viewer paired and pair token stored");
+        Ok(())
+    }
+
     /// Inner lockout checker that operates on an already-locked `PairingState`.
     fn check_lockout_inner(guard: &PairingState) -> Result<(), PairingError> {
         if let Some(locked_until) = guard.locked_until {
@@ -529,5 +632,42 @@ mod tests {
 
         // PIN cleared on host after successful verification
         assert!(host_handler.active_pin().is_none());
+    }
+
+    #[test]
+    fn test_network_attempt_counts_until_finished() {
+        let keychain = Arc::new(MockKeychain::new());
+        let handler = PairingHandler::new(keychain.clone());
+        assert_eq!(handler.begin_attempt(), Err(PairingError::NoPinActive));
+
+        let pin = handler.current_or_new_pin().unwrap();
+        assert_eq!(handler.current_or_new_pin().unwrap(), pin, "PIN is reused");
+        assert_eq!(handler.begin_attempt().unwrap(), pin);
+        assert_eq!(handler.failed_attempts(), 1);
+
+        let viewer = ViewerId(Uuid::new_v4());
+        handler
+            .finish_attempt(HostId(Uuid::new_v4()), viewer, vec![7; 32])
+            .unwrap();
+        assert_eq!(handler.failed_attempts(), 0);
+        assert!(handler.active_pin().is_none(), "PIN is single-use");
+        assert_eq!(
+            keychain.load_pairing(viewer.0).unwrap().pair_token,
+            vec![7; 32]
+        );
+    }
+
+    #[test]
+    fn test_unfinished_network_attempts_lock_out() {
+        let handler = PairingHandler::new(Arc::new(MockKeychain::new()));
+        handler.current_or_new_pin().unwrap();
+        for _ in 0..MAX_ATTEMPTS_BEFORE_LOCKOUT {
+            handler.begin_attempt().unwrap();
+        }
+        assert!(handler.is_locked_out());
+        assert!(matches!(
+            handler.begin_attempt(),
+            Err(PairingError::LockedOut { .. })
+        ));
     }
 }
