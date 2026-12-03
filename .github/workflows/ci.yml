@@ -158,7 +158,7 @@ jobs:
         run: >
           shellcheck -s sh install.sh &&
           shellcheck tools/package-linux/package.sh tools/package-linux/test-package.sh
-          tools/install-tests/run.sh
+          tools/install-tests/run.sh tools/e2e-linux/run.sh
       - name: Test the package script
         run: tools/package-linux/test-package.sh
       - name: Test the install script
