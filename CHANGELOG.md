@@ -14,6 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   geometry across monitors, and `latency-bench report`, which checks per-frame stage times
   against the latency budget. The guide also lists the hardware runs and the final smoke test.
 
+### Fixed
+- **Capture cadence drift at 59.94 Hz and 144 Hz.** The capture interval was rounded to whole
+  microseconds, so a 144 Hz rate, or a paced interval taken from a 59.94 Hz viewer's vsync,
+  lost a fraction of a microsecond every frame and the capture phase slid against the display.
+  The starting interval is now the exact `1/fps` of the negotiated whole rate, and a paced
+  interval keeps nanosecond precision (or the exact fraction, such as `1001/60000`), never
+  longer than asked. ([#147](https://github.com/Ad1th/Renderd/issues/147))
+
 ---
 
 ## [1.1.0] - 2026-12-03
