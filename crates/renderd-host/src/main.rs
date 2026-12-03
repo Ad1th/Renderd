@@ -199,7 +199,7 @@ mod tests {
             renderd_proto::types::HostId(uuid::Uuid::new_v4()),
             DeviceRegistry::new(keychain.clone()),
             PairingHandler::new(keychain),
-            std::sync::Arc::new(|_: &str| {}),
+            std::sync::Arc::new(|_: Option<&str>| {}),
         );
         let _devices_panel = DevicesPanel::new();
         let _menubar = MenuBar::new();

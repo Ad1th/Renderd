@@ -14,8 +14,9 @@ use uuid::Uuid;
 use crate::session::devices::DeviceRegistry;
 use crate::session::pairing::{PairingError, PairingHandler};
 
-/// Called with the PIN whenever an unpaired viewer needs one.
-pub type ShowPin = Arc<dyn Fn(&str) + Send + Sync>;
+/// Called with each new PIN when an unpaired viewer needs one, and with
+/// `None` once it is used, so the UI can stop showing it.
+pub type ShowPin = Arc<dyn Fn(Option<&str>) + Send + Sync>;
 
 /// Host side of viewer authentication.
 #[derive(Clone)]
@@ -60,18 +61,26 @@ impl HostAuthenticator {
 
 impl HostAuthBackend for HostAuthenticator {
     fn pair_token(&self, viewer_id: Uuid) -> Result<Option<Vec<u8>>, String> {
-        self.registry
-            .get(ViewerId(viewer_id))
-            .map(|entry| entry.map(|e| e.pair_token.clone()))
-            .map_err(|e| e.to_string())
+        // An entry that cannot be read (corrupt, or an older format) counts
+        // as no pairing, so the viewer can pair again with the PIN instead
+        // of being locked out until someone deletes it by hand.
+        match self.registry.get(ViewerId(viewer_id)) {
+            Ok(entry) => Ok(entry.map(|e| e.pair_token.clone())),
+            Err(e) => {
+                tracing::warn!(%viewer_id, "Treating an unreadable pairing as unpaired: {e}");
+                Ok(None)
+            }
+        }
     }
 
     fn show_pin(&self) -> Result<(), String> {
-        let pin = self
+        let (pin, new) = self
             .pairing
             .current_or_new_pin()
             .map_err(|e| e.to_string())?;
-        (self.show_pin)(&pin);
+        if new {
+            (self.show_pin)(Some(&pin));
+        }
         Ok(())
     }
 
@@ -86,35 +95,74 @@ impl HostAuthBackend for HostAuthenticator {
     fn finish_attempt(&self, viewer_id: Uuid, pair_token: Vec<u8>) -> Result<(), String> {
         self.pairing
             .finish_attempt(self.host_id, ViewerId(viewer_id), pair_token)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        (self.show_pin)(None);
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use renderd_keychain::MockKeychain;
+    use renderd_keychain::{KeychainError, KeychainStore, MockKeychain, PairingEntry};
     use std::sync::Mutex;
 
-    #[test]
-    fn test_backend_pairs_and_finds_the_token() {
-        let keychain = Arc::new(MockKeychain::new());
-        let shown = Arc::new(Mutex::new(Vec::<String>::new()));
-        let sink = shown.clone();
-        let auth = HostAuthenticator::new(
+    fn authenticator(keychain: Arc<dyn KeychainStore>, show_pin: ShowPin) -> HostAuthenticator {
+        HostAuthenticator::new(
             HostId(Uuid::new_v4()),
             DeviceRegistry::new(keychain.clone()),
             PairingHandler::new(keychain),
-            Arc::new(move |pin: &str| sink.lock().unwrap().push(pin.to_string())),
+            show_pin,
+        )
+    }
+
+    #[test]
+    fn test_backend_pairs_and_finds_the_token() {
+        let shown = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+        let sink = shown.clone();
+        let auth = authenticator(
+            Arc::new(MockKeychain::new()),
+            Arc::new(move |pin: Option<&str>| sink.lock().unwrap().push(pin.map(str::to_string))),
         );
         let viewer = Uuid::new_v4();
         assert_eq!(auth.pair_token(viewer), Ok(None));
         assert_eq!(auth.begin_attempt(), Err(PinRefusal::NoPin));
 
         auth.show_pin().unwrap();
-        let pin = shown.lock().unwrap()[0].clone();
+        auth.show_pin().unwrap();
+        assert_eq!(shown.lock().unwrap().len(), 1, "each PIN is announced once");
+        let pin = shown.lock().unwrap()[0].clone().unwrap();
         assert_eq!(auth.begin_attempt(), Ok(pin));
         auth.finish_attempt(viewer, vec![5; 32]).unwrap();
         assert_eq!(auth.pair_token(viewer), Ok(Some(vec![5; 32])));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&None),
+            "UI clears the used PIN"
+        );
+    }
+
+    /// A store whose entries cannot be read, like a corrupt credential.
+    struct Corrupt;
+
+    impl KeychainStore for Corrupt {
+        fn save_pairing(&self, _: &PairingEntry) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn load_pairing(&self, _: Uuid) -> Result<PairingEntry, KeychainError> {
+            Err(KeychainError::Serialization("bad blob".to_string()))
+        }
+        fn delete_pairing(&self, _: Uuid) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn list_pairings(&self) -> Result<Vec<PairingEntry>, KeychainError> {
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn test_unreadable_entry_counts_as_unpaired() {
+        let auth = authenticator(Arc::new(Corrupt), Arc::new(|_: Option<&str>| {}));
+        assert_eq!(auth.pair_token(Uuid::new_v4()), Ok(None));
     }
 }

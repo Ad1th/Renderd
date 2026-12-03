@@ -298,7 +298,8 @@ impl PairingHandler {
     }
 
     /// Returns the active PIN, or generates a new one if none is active or it
-    /// has expired. The host shows this PIN when an unpaired viewer arrives.
+    /// has expired. The flag is `true` when the PIN is new, so the host
+    /// announces each PIN once rather than on every connection attempt.
     ///
     /// # Errors
     ///
@@ -307,7 +308,7 @@ impl PairingHandler {
     /// # Panics
     ///
     /// Panics if the internal state mutex is poisoned.
-    pub fn current_or_new_pin(&self) -> Result<String, PairingError> {
+    pub fn current_or_new_pin(&self) -> Result<(String, bool), PairingError> {
         {
             let guard = self
                 .state
@@ -315,11 +316,11 @@ impl PairingHandler {
                 .expect("PairingState mutex is not poisoned");
             if let (Some(pin), Some(at)) = (&guard.active_pin, guard.pin_generated_at) {
                 if at.elapsed() <= PIN_VALIDITY_DURATION {
-                    return Ok(pin.clone());
+                    return Ok((pin.clone(), false));
                 }
             }
         }
-        self.generate_pin()
+        self.generate_pin().map(|pin| (pin, true))
     }
 
     /// Starts one network pairing attempt and returns the PIN to run it with.
@@ -640,8 +641,13 @@ mod tests {
         let handler = PairingHandler::new(keychain.clone());
         assert_eq!(handler.begin_attempt(), Err(PairingError::NoPinActive));
 
-        let pin = handler.current_or_new_pin().unwrap();
-        assert_eq!(handler.current_or_new_pin().unwrap(), pin, "PIN is reused");
+        let (pin, new) = handler.current_or_new_pin().unwrap();
+        assert!(new);
+        assert_eq!(
+            handler.current_or_new_pin().unwrap(),
+            (pin.clone(), false),
+            "PIN is reused"
+        );
         assert_eq!(handler.begin_attempt().unwrap(), pin);
         assert_eq!(handler.failed_attempts(), 1);
 

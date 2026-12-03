@@ -645,12 +645,14 @@ impl HostApp {
             HostId(host_id),
             DeviceRegistry::new(keychain.clone()),
             PairingHandler::new(keychain),
-            Arc::new(move |pin: &str| {
-                tracing::warn!(
-                    "Pairing PIN: {pin}. On the viewer, run: renderd-viewer --pin {pin} (valid 60 s)"
-                );
-                menu_bar.set_pin(Some(pin));
-                notifications.notify_pairing_pin(pin);
+            Arc::new(move |pin: Option<&str>| {
+                if let Some(pin) = pin {
+                    tracing::warn!(
+                        "Pairing PIN: {pin}. On the viewer, run: renderd-viewer --pin {pin} (valid 60 s)"
+                    );
+                    notifications.notify_pairing_pin(pin);
+                }
+                menu_bar.set_pin(pin);
             }),
         )
     }
