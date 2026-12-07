@@ -14,14 +14,17 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use renderd_proto::generated::renderd::{
-    input_event::Event, InputEvent, MouseButton, PointerButton, PointerMove, ReleaseAll, Scroll,
+    input_event::Event, InputEvent, KeyEvent, MouseButton, PointerButton, PointerMove, ReleaseAll,
+    Scroll,
 };
 use tokio::sync::mpsc;
 use winit::event::{MouseButton as WinitButton, MouseScrollDelta};
+use winit::keyboard::PhysicalKey;
 
 use super::coalesce::PointerCoalescer;
 use super::geometry::{picture_rect, to_normalized, to_normalized_clamped, PictureRect};
 use super::held::HeldInputs;
+use super::keymap::keycode_to_hid;
 
 /// The most pointer moves that may wait in the channel at once.
 pub const MAX_QUEUED_MOVES: usize = 512;
@@ -282,6 +285,26 @@ impl InputForwarder {
     fn cursor_over_picture(&self) -> bool {
         self.cursor
             .is_some_and(|pos| to_normalized(self.rect, pos).is_some())
+    }
+
+    /// A key went down (`pressed`) or up. Keys are sent by physical
+    /// position as HID usages; a key with no usage stays local.
+    pub fn on_key(&mut self, key: PhysicalKey, pressed: bool) {
+        if !self.is_enabled() {
+            return;
+        }
+        let PhysicalKey::Code(code) = key else {
+            return;
+        };
+        let Some(usage) = keycode_to_hid(code) else {
+            return;
+        };
+        if pressed {
+            self.held.press_key(usage);
+        } else {
+            self.held.release_key(usage);
+        }
+        self.send(Event::Key(KeyEvent { usage, pressed }));
     }
 
     /// Sends the coalesced move when it is due. Call it from every event
@@ -591,6 +614,40 @@ mod tests {
         fwd.on_cursor_moved((-5.0, 250.0), Instant::now());
         fwd.on_scroll(MouseScrollDelta::LineDelta(0.0, 1.0));
         assert_eq!(drain(&mut source), vec![]);
+    }
+
+    use winit::keyboard::{KeyCode, NativeKeyCode};
+
+    fn key_event(usage: u32, pressed: bool) -> Event {
+        Event::Key(KeyEvent { usage, pressed })
+    }
+
+    #[test]
+    fn keys_go_as_hid_usages() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true);
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), false);
+        assert_eq!(
+            drain(&mut source),
+            vec![key_event(0x04, true), key_event(0x04, false)]
+        );
+    }
+
+    #[test]
+    fn unmapped_keys_stay_local() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_key(
+            PhysicalKey::Unidentified(NativeKeyCode::Windows(0x1234)),
+            true,
+        );
+        assert_eq!(drain(&mut source), vec![]);
+    }
+
+    #[test]
+    fn keys_are_dropped_while_disabled() {
+        let mut fwd = InputForwarder::new();
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true);
+        assert!(!fwd.is_enabled());
     }
 
     #[test]
