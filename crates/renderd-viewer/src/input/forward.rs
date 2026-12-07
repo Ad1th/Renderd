@@ -117,7 +117,9 @@ pub struct SessionInput {
     /// Where input goes, `None` when the host does not take input or no
     /// session is up.
     pub sink: Option<InputSink>,
-    /// The size of the streamed picture from `SessionConfig`.
+    /// The session size from `SessionConfig` (`width`, `height`). It stays
+    /// fixed for the session, unlike the decoded size, which follows
+    /// adaptive resolution.
     pub picture: Option<(u32, u32)>,
 }
 
@@ -208,7 +210,11 @@ pub struct InputForwarder {
     /// The last cursor position in window pixels, `None` once it left.
     cursor: Option<(f64, f64)>,
     window: (u32, u32),
+    /// The decoded picture size, which sets where the picture sits.
     picture: (u32, u32),
+    /// The session size from `SessionConfig`, which precise scroll is
+    /// measured in. `None` until a session gives one.
+    session: Option<(u32, u32)>,
     rect: PictureRect,
 }
 
@@ -234,6 +240,7 @@ impl InputForwarder {
             cursor: None,
             window,
             picture,
+            session: None,
             rect: picture_rect(window, picture),
         }
     }
@@ -360,7 +367,7 @@ impl InputForwarder {
                 precise: false,
             },
             MouseScrollDelta::PixelDelta(delta) => {
-                let (dx, dy) = self.window_to_picture_pixels(delta.x, delta.y);
+                let (dx, dy) = self.window_to_session_pixels(delta.x, delta.y);
                 Scroll {
                     dx,
                     dy,
@@ -375,11 +382,19 @@ impl InputForwarder {
         self.send(Event::Scroll(scroll));
     }
 
-    /// A distance in window pixels as pixels of the streamed picture.
+    /// A distance in window pixels as pixels of the session.
+    ///
+    /// Contract with the host: a precise [`Scroll`]'s `dx`/`dy` are pixels
+    /// of the fixed session size from `SessionConfig` (`width` x `height`),
+    /// not of the decoded frame, whose size changes with adaptive
+    /// resolution. The host turns them into its own points with that same
+    /// session size. The decoded picture has the session's aspect, so the
+    /// on-screen rect it sets scales the same in both directions.
     #[allow(clippy::cast_possible_truncation)]
-    fn window_to_picture_pixels(&self, dx: f64, dy: f64) -> (f32, f32) {
-        let sx = f64::from(self.picture.0.max(1)) / self.rect.w.max(1.0);
-        let sy = f64::from(self.picture.1.max(1)) / self.rect.h.max(1.0);
+    fn window_to_session_pixels(&self, dx: f64, dy: f64) -> (f32, f32) {
+        let (width, height) = self.session.unwrap_or(self.picture);
+        let sx = f64::from(width.max(1)) / self.rect.w.max(1.0);
+        let sy = f64::from(height.max(1)) / self.rect.h.max(1.0);
         ((dx * sx) as f32, (dy * sy) as f32)
     }
 
@@ -520,6 +535,12 @@ impl InputForwarder {
         }
         self.picture = (width, height);
         self.rect = picture_rect(self.window, self.picture);
+    }
+
+    /// The session size from `SessionConfig`, which precise scroll is
+    /// measured in (see [`on_scroll`](Self::on_scroll)).
+    pub fn set_session_size(&mut self, width: u32, height: u32) {
+        self.session = Some((width, height));
     }
 
     /// Where the picture sits in the window.
@@ -791,11 +812,28 @@ mod tests {
     }
 
     #[test]
-    fn touchpad_pixels_scale_to_picture_pixels() {
+    fn touchpad_pixels_scale_to_session_pixels() {
         let (mut fwd, mut source) = attached();
         fwd.on_cursor_moved((500.0, 250.0), Instant::now());
         drain(&mut source);
         // The picture is shown at half size, so one window pixel is two.
+        fwd.on_scroll(MouseScrollDelta::PixelDelta(
+            winit::dpi::PhysicalPosition::new(3.0, -10.0),
+        ));
+        assert_eq!(
+            drain(&mut source),
+            vec![moved(0.5, 0.5), scrolled(6.0, -20.0, true)]
+        );
+    }
+
+    #[test]
+    fn touchpad_pixels_use_the_session_size_not_the_decoded_size() {
+        let (mut fwd, mut source) = attached();
+        fwd.set_session_size(2000, 1000);
+        // Adaptive resolution drops the decoded picture to half the session.
+        fwd.set_picture_size(1000, 500);
+        fwd.on_cursor_moved((500.0, 250.0), Instant::now());
+        drain(&mut source);
         fwd.on_scroll(MouseScrollDelta::PixelDelta(
             winit::dpi::PhysicalPosition::new(3.0, -10.0),
         ));

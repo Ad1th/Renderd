@@ -785,6 +785,9 @@ impl App {
     fn sync_session_input(&mut self) {
         let session = self.session_link.get();
         if let Some((width, height)) = session.picture {
+            // Until a frame is decoded the session size places the picture;
+            // precise scroll is always measured in it.
+            self.input.set_session_size(width, height);
             self.input.set_picture_size(width, height);
         }
         self.input.attach(session.sink);
