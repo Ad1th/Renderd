@@ -239,6 +239,9 @@ export function describe(status, access = "unneeded", platform = "windows") {
       : { text: "macOS has not allowed Renderd to record the screen yet.", action: "Allow", run: "grant" };
   const live = status.phase !== "failed" && status.phase !== "stopped";
 
+  // The host asks a new viewer for this PIN when control from the PC is on.
+  view.pin = status.role === "host" && live ? (status.pin ?? null) : null;
+
   if (status.role === "host" && access === "denied" && status.phase !== "streaming") {
     view.notice = grant;
   } else if (status.problem && live) {
