@@ -340,7 +340,12 @@ pub struct ModifierState {
 
 impl ModifierState {
     /// Records a key press or release. Keys that are not modifiers are
-    /// ignored. A Caps Lock press toggles Caps Lock.
+    /// ignored. A Caps Lock press toggles Caps Lock and its release is
+    /// ignored.
+    ///
+    /// This relies on the viewer's contract for Caps Lock: on every viewer
+    /// OS it sends one press followed by one release per toggle, never a
+    /// press to turn it on and a release to turn it off.
     pub fn update(&mut self, usage: u32, pressed: bool) {
         if usage == 0x39 {
             if pressed {

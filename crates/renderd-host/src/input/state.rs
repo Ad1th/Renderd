@@ -524,7 +524,9 @@ mod tests {
     const USAGE_A: u32 = 0x04;
     const USAGE_LEFT_SHIFT: u32 = 0xE1;
     const USAGE_LEFT_GUI: u32 = 0xE3;
+    const USAGE_CAPS_LOCK: u32 = 0x39;
     const KEY_A: u16 = 0;
+    const KEY_CAPS_LOCK: u16 = 57;
     const KEY_SHIFT: u16 = 56;
     const KEY_COMMAND: u16 = 55;
 
@@ -535,6 +537,7 @@ mod tests {
             USAGE_A => Some(KEY_A),
             USAGE_LEFT_SHIFT => Some(KEY_SHIFT),
             USAGE_LEFT_GUI => Some(KEY_COMMAND),
+            USAGE_CAPS_LOCK => Some(KEY_CAPS_LOCK),
             _ => None,
         }
     }
@@ -945,6 +948,37 @@ mod tests {
         );
         // The single release left nothing held.
         assert!(c.held.is_empty());
+    }
+
+    /// The viewer sends Caps Lock as a press and a release per toggle, on
+    /// every viewer OS. The press toggles the lock, the release only lifts
+    /// the key, and a repeated press while it is held toggles nothing.
+    #[test]
+    fn test_caps_lock_toggles_once_per_press_and_release() {
+        let mut c = controller();
+        let caps = flags_with(&[USAGE_CAPS_LOCK]);
+        c.handle(&key(USAGE_CAPS_LOCK, true));
+        c.handle(&key(USAGE_CAPS_LOCK, true));
+        c.handle(&key(USAGE_CAPS_LOCK, false));
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(USAGE_A, false));
+        c.handle(&key(USAGE_CAPS_LOCK, true));
+        c.handle(&key(USAGE_CAPS_LOCK, false));
+        c.handle(&key(USAGE_A, true));
+        assert_ne!(caps, 0);
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Key(KEY_CAPS_LOCK, true, false, caps),
+                Call::Key(KEY_CAPS_LOCK, true, true, caps),
+                Call::Key(KEY_CAPS_LOCK, false, false, caps),
+                Call::Key(KEY_A, true, false, caps),
+                Call::Key(KEY_A, false, false, caps),
+                Call::Key(KEY_CAPS_LOCK, true, false, 0),
+                Call::Key(KEY_CAPS_LOCK, false, false, 0),
+                Call::Key(KEY_A, true, false, 0),
+            ]
+        );
     }
 
     /// Holds Shift, A, and a double-clicked left button at the display's
