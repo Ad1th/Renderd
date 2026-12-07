@@ -53,16 +53,20 @@ pub const fn request_screen_access() -> ScreenAccess {
     ScreenAccess::Unneeded
 }
 
-/// Opens the Screen Recording page of System Settings.
-///
-/// # Errors
-/// Returns a sentence for the window if the page could not be opened.
+/// Screen Recording page of System Settings.
+const SCREEN_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+
+/// Accessibility page of System Settings. The host needs this permission to
+/// move the mouse and type when control from the PC is allowed.
+const ACCESSIBILITY_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+/// Opens a page of System Settings.
 #[cfg(target_os = "macos")]
-pub fn open_screen_settings() -> Result<(), String> {
-    const PANE: &str =
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+fn open_settings_pane(pane: &str) -> Result<(), String> {
     std::process::Command::new("/usr/bin/open")
-        .arg(PANE)
+        .arg(pane)
         .status()
         .map_err(|error| format!("Could not open System Settings: {error}"))
         .and_then(|status| {
@@ -74,14 +78,35 @@ pub fn open_screen_settings() -> Result<(), String> {
         })
 }
 
-/// Opens the screen recording settings. There are none on this platform.
-///
-/// # Errors
-/// Never fails here; the signature matches the macOS version.
+/// There is no System Settings off macOS.
 #[cfg(not(target_os = "macos"))]
 #[allow(clippy::unnecessary_wraps)]
-pub const fn open_screen_settings() -> Result<(), String> {
+const fn open_settings_pane(_pane: &str) -> Result<(), String> {
     Ok(())
+}
+
+/// Opens the Screen Recording page of System Settings.
+///
+/// Does nothing off macOS.
+///
+/// # Errors
+/// Returns a sentence for the window if the page could not be opened.
+// Trivial off macOS, but `open` there can never be const.
+#[allow(clippy::missing_const_for_fn)]
+pub fn open_screen_settings() -> Result<(), String> {
+    open_settings_pane(SCREEN_PANE)
+}
+
+/// Opens the Accessibility page of System Settings.
+///
+/// Does nothing off macOS.
+///
+/// # Errors
+/// Returns a sentence for the window if the page could not be opened.
+// Trivial off macOS, but `open` there can never be const.
+#[allow(clippy::missing_const_for_fn)]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    open_settings_pane(ACCESSIBILITY_PANE)
 }
 
 /// Short name of the operating system, for the window to adapt its wording.

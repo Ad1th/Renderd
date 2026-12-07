@@ -143,3 +143,14 @@ pub fn request_screen_access() -> ScreenAccess {
 pub fn open_screen_settings() -> Result<(), String> {
     platform::open_screen_settings()
 }
+
+/// Opens the Accessibility page of System Settings.
+///
+/// The host needs Accessibility to move the mouse and type for the PC.
+///
+/// # Errors
+/// Returns a sentence for the window if the page could not be opened.
+#[tauri::command]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    platform::open_accessibility_settings()
+}

@@ -65,6 +65,7 @@ fn main() {
             commands::screen_access,
             commands::request_screen_access,
             commands::open_screen_settings,
+            commands::open_accessibility_settings,
         ])
         .build(context())
         .expect("the Renderd window could not be created");
