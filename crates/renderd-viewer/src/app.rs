@@ -84,6 +84,8 @@ pub struct App {
     session_link: SessionLink,
     /// Turns window input into events for the host.
     input: InputForwarder,
+    /// Whether the local cursor is hidden because the host draws its own.
+    cursor_hidden: bool,
 }
 
 /// The next event from `source`, or never when there is none.
@@ -161,6 +163,7 @@ impl App {
             refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             session_link: SessionLink::default(),
             input: InputForwarder::new(),
+            cursor_hidden: false,
         }
     }
 
@@ -772,6 +775,21 @@ impl App {
             self.input.set_picture_size(width, height);
         }
         self.input.attach(session.sink);
+        self.update_cursor();
+    }
+
+    /// Hides the local cursor while it is over the picture and input goes to
+    /// the host, which draws its own cursor into the video; shows it
+    /// everywhere else.
+    fn update_cursor(&mut self) {
+        let hide = self.input.wants_cursor_hidden();
+        if hide == self.cursor_hidden {
+            return;
+        }
+        if let Some(ref ws) = self.window_system {
+            ws.window().set_cursor_visible(!hide);
+            self.cursor_hidden = hide;
+        }
     }
 
     /// Stops the session, releases the renderer and ends the event loop.
@@ -909,6 +927,7 @@ impl ApplicationHandler<WakeReason> for App {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         self.input
             .handle_window_event(&event, std::time::Instant::now());
+        self.update_cursor();
         match event {
             WindowEvent::CloseRequested => {
                 tracing::info!("Close requested by user; shutting down viewer app");
