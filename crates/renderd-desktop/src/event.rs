@@ -96,6 +96,8 @@ pub enum Event {
     ConnectFailed(String),
     /// Screen capture could not start.
     CaptureFailed(String),
+    /// The host made a pairing PIN for a new viewer to type.
+    PairingPin(String),
     /// The child was asked to stop and is shutting down.
     Stopping,
 }
@@ -115,6 +117,23 @@ impl StreamInfo {
 /// Text after `prefix` in a message that was built with `format!`.
 fn after<'a>(message: &'a str, prefix: &str) -> Option<&'a str> {
     message.strip_prefix(prefix).map(str::trim)
+}
+
+/// Start of the host's message when it makes a pairing PIN.
+///
+/// The host writes `Pairing PIN: 123456. On the viewer, run: ...`, so the
+/// PIN is the six digits right after this prefix.
+const PIN_PREFIX: &str = "Pairing PIN:";
+
+/// Reads the PIN out of the host's pairing line.
+///
+/// A `pin` field wins over the message text, so the host can move to a
+/// structured field without breaking the app.
+fn pairing_pin(line: &LogLine) -> Option<String> {
+    let rest = after(&line.message, PIN_PREFIX)?;
+    let pin = line.text("pin").unwrap_or(rest);
+    let digits: String = pin.chars().take_while(char::is_ascii_digit).collect();
+    (digits.len() == crate::pin::PIN_LENGTH).then_some(digits)
 }
 
 /// Interprets a line written by `renderd-host`.
@@ -167,6 +186,9 @@ pub fn host_event(line: &LogLine) -> Option<Event> {
     }
     if message.starts_with("Received shutdown signal") {
         return Some(Event::Stopping);
+    }
+    if let Some(pin) = pairing_pin(line) {
+        return Some(Event::PairingPin(pin));
     }
     None
 }
@@ -377,6 +399,51 @@ mod tests {
             host_event(&line),
             Some(Event::CaptureFailed("permission denied".to_string()))
         );
+    }
+
+    const PIN_LINE: &str = r#"{"timestamp":"2026-12-08T10:10:10.1Z","level":"WARN","fields":{"message":"Pairing PIN: 042917. On the viewer, run: renderd-viewer --pin 042917 (valid 60 s)"},"target":"renderd_host::app"}"#;
+
+    #[test]
+    fn host_pairing_pin_is_read_from_the_log() {
+        let line = LogLine::parse(PIN_LINE);
+        assert_eq!(
+            host_event(&line),
+            Some(Event::PairingPin("042917".to_string()))
+        );
+    }
+
+    #[test]
+    fn host_pairing_pin_works_as_plain_text_too() {
+        let line = LogLine::plain(
+            "Pairing PIN: 123456. On the viewer, run: renderd-viewer --pin 123456 (valid 60 s)",
+        );
+        assert_eq!(
+            host_event(&line),
+            Some(Event::PairingPin("123456".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_pin_field_is_preferred_over_the_message() {
+        let line = LogLine::parse(
+            r#"{"level":"INFO","fields":{"message":"Pairing PIN: shown in the menu bar","pin":"654321"},"target":"t"}"#,
+        );
+        assert_eq!(
+            host_event(&line),
+            Some(Event::PairingPin("654321".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_malformed_pin_is_ignored() {
+        for message in ["Pairing PIN: 12345.", "Pairing PIN: abcdef", "Pairing PIN:"] {
+            assert_eq!(host_event(&LogLine::plain(message)), None, "{message}");
+        }
+    }
+
+    #[test]
+    fn the_viewer_never_reports_a_pin() {
+        assert_eq!(viewer_event(&LogLine::parse(PIN_LINE)), None);
     }
 
     #[test]
