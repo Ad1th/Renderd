@@ -817,7 +817,11 @@ impl HostApp {
                 return None;
             }
         };
-        let controller = InputController::new(injector).with_picture_size(cfg.width, cfg.height);
+        // Precise scroll deltas arrive in pixels of the session size, the
+        // SessionConfig width and height, never of the frames the viewer
+        // decodes: the resolution governor changes the encode size during the
+        // session, but this conversion must not follow it.
+        let controller = InputController::new(injector).with_session_size(cfg.width, cfg.height);
         match InputWorker::spawn(controller) {
             Ok(worker) => {
                 tracing::info!(display_id, "Replaying the viewer's mouse and keyboard");
