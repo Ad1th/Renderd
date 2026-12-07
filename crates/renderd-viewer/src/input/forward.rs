@@ -12,8 +12,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use renderd_proto::generated::renderd::{input_event::Event, InputEvent};
+use renderd_proto::generated::renderd::{input_event::Event, InputEvent, ReleaseAll};
 use tokio::sync::mpsc;
+
+use super::coalesce::PointerCoalescer;
+use super::geometry::{picture_rect, PictureRect};
+use super::held::HeldInputs;
 
 /// The most pointer moves that may wait in the channel at once.
 pub const MAX_QUEUED_MOVES: usize = 512;
@@ -100,6 +104,93 @@ impl InputSource {
     }
 }
 
+/// Window input to host [`InputEvent`]s, on the UI thread.
+///
+/// Inert until [`attach`](Self::attach) gets a sink, which the app does only
+/// when the host's `SessionConfig.input_enabled` is true.
+pub struct InputForwarder {
+    sink: Option<InputSink>,
+    held: HeldInputs,
+    coalescer: PointerCoalescer,
+    window: (u32, u32),
+    picture: (u32, u32),
+    rect: PictureRect,
+}
+
+impl Default for InputForwarder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InputForwarder {
+    /// A forwarder with no session.
+    #[must_use]
+    pub fn new() -> Self {
+        let window = (1, 1);
+        let picture = (1, 1);
+        Self {
+            sink: None,
+            held: HeldInputs::default(),
+            coalescer: PointerCoalescer::default(),
+            window,
+            picture,
+            rect: picture_rect(window, picture),
+        }
+    }
+
+    /// Whether input goes to a host now.
+    #[must_use]
+    pub const fn is_enabled(&self) -> bool {
+        self.sink.is_some()
+    }
+
+    /// Starts sending to `sink`, or stops with `None`. A new session starts
+    /// with nothing held.
+    pub fn attach(&mut self, sink: Option<InputSink>) {
+        if let (Some(old), Some(new)) = (&self.sink, &sink) {
+            if old.same_channel(new) {
+                return;
+            }
+        }
+        self.release_all();
+        self.held.clear();
+        self.coalescer = PointerCoalescer::default();
+        self.sink = sink;
+    }
+
+    /// The window's inner size in physical pixels.
+    pub fn set_window_size(&mut self, width: u32, height: u32) {
+        self.window = (width, height);
+        self.rect = picture_rect(self.window, self.picture);
+    }
+
+    /// The size of the streamed picture in its own pixels.
+    pub fn set_picture_size(&mut self, width: u32, height: u32) {
+        self.picture = (width, height);
+        self.rect = picture_rect(self.window, self.picture);
+    }
+
+    /// Where the picture sits in the window.
+    #[must_use]
+    pub const fn picture_rect(&self) -> PictureRect {
+        self.rect
+    }
+
+    /// Sends `ReleaseAll` when a session is attached.
+    fn release_all(&self) {
+        self.send(Event::ReleaseAll(ReleaseAll {}));
+    }
+
+    fn send(&self, event: Event) {
+        if let Some(sink) = &self.sink {
+            if !sink.send(InputEvent { event: Some(event) }) {
+                tracing::trace!("input event not queued");
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +242,57 @@ mod tests {
         assert!(sink.is_closed());
         assert!(!sink.send(key(4)));
         assert!(!sink.send(pointer(0.1)));
+    }
+
+    fn drain(source: &mut InputSource) -> Vec<Event> {
+        std::iter::from_fn(|| source.try_recv())
+            .filter_map(|e| e.event)
+            .collect()
+    }
+
+    /// A forwarder with a 1000x500 window showing a 2000x1000 picture, so
+    /// the picture fills the window at half scale.
+    fn attached() -> (InputForwarder, InputSource) {
+        let (sink, mut source) = input_channel();
+        let mut fwd = InputForwarder::new();
+        fwd.set_window_size(1000, 500);
+        fwd.set_picture_size(2000, 1000);
+        fwd.attach(Some(sink));
+        drain(&mut source);
+        (fwd, source)
+    }
+
+    #[test]
+    fn starts_disabled() {
+        assert!(!InputForwarder::new().is_enabled());
+        let (fwd, _source) = attached();
+        assert!(fwd.is_enabled());
+    }
+
+    #[test]
+    fn detach_releases_everything() {
+        let (mut fwd, mut source) = attached();
+        fwd.attach(None);
+        assert!(!fwd.is_enabled());
+        // The sink is gone with the detach, so nothing can follow it.
+        assert_eq!(drain(&mut source), vec![Event::ReleaseAll(ReleaseAll {})]);
+    }
+
+    #[test]
+    fn attaching_the_same_sink_again_changes_nothing() {
+        let (sink, mut source) = input_channel();
+        let mut fwd = InputForwarder::new();
+        fwd.attach(Some(sink.clone()));
+        fwd.attach(Some(sink));
+        assert_eq!(drain(&mut source), vec![]);
+    }
+
+    #[test]
+    fn picture_rect_follows_window_and_picture() {
+        let mut fwd = InputForwarder::new();
+        fwd.set_window_size(1000, 1000);
+        fwd.set_picture_size(2000, 1000);
+        let rect = fwd.picture_rect();
+        assert!((rect.y - 250.0).abs() < 1e-9 && (rect.h - 500.0).abs() < 1e-9);
     }
 }
