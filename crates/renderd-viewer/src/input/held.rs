@@ -1,8 +1,9 @@
 //! Keys and mouse buttons the viewer has told the host are down.
 //!
 //! The host injects exactly what it is sent, so a lost release leaves a key
-//! stuck on the Mac. Tracking what was sent lets the viewer drop repeats and
-//! stray releases, and know when a `ReleaseAll` is needed.
+//! stuck on the Mac. Tracking what was sent lets the viewer drop stray
+//! releases, send auto-repeat only for keys the host has down, and know when
+//! a `ReleaseAll` is needed.
 
 use std::collections::BTreeSet;
 
@@ -22,11 +23,19 @@ impl HeldInputs {
         Self::default()
     }
 
-    /// Records a key press. Returns `true` when the press should be sent:
-    /// `false` for a key already down, such as an OS auto-repeat, because the
-    /// host repeats held keys itself.
+    /// Records a key press. Returns `true` when the key was up and is now
+    /// down, `false` when it was already down. An OS auto-repeat of a held
+    /// key is still sent by the caller (see [`is_key_down`](Self::is_key_down)):
+    /// macOS does not repeat keys posted with `CGEventPost`, so the viewer's
+    /// own repeats are what make a held key repeat on the host.
     pub fn press_key(&mut self, usage: u32) -> bool {
         self.keys.insert(usage)
+    }
+
+    /// Whether the host has `usage` down.
+    #[must_use]
+    pub fn is_key_down(&self, usage: u32) -> bool {
+        self.keys.contains(&usage)
     }
 
     /// Records a key release. Returns `true` when the release should be sent:
@@ -76,11 +85,14 @@ mod tests {
     }
 
     #[test]
-    fn test_key_repeat_is_not_sent() {
+    fn test_second_press_is_not_new_and_key_stays_down() {
         let mut held = HeldInputs::new();
+        assert!(!held.is_key_down(0xE1));
         assert!(held.press_key(0xE1));
         assert!(!held.press_key(0xE1));
+        assert!(held.is_key_down(0xE1));
         assert!(held.release_key(0xE1));
+        assert!(!held.is_key_down(0xE1));
     }
 
     #[test]

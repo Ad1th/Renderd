@@ -361,10 +361,16 @@ impl InputForwarder {
     }
 
     /// A key went down (`pressed`) or up. Keys are sent by physical
-    /// position as HID usages; a key with no usage stays local. Auto-repeat
-    /// (`repeat`) is not sent: the host repeats a held key itself.
+    /// position as HID usages; a key with no usage stays local.
+    ///
+    /// An OS auto-repeat (`repeat`) of a key the host has down is sent as
+    /// one more press: macOS does not repeat keys posted with `CGEventPost`,
+    /// so without these a held Backspace would delete one character. The
+    /// host marks a press of a key already down as an auto-repeat. A repeat
+    /// of a key the host never saw go down stays local, and the release is
+    /// sent once.
     pub fn on_key(&mut self, key: PhysicalKey, pressed: bool, repeat: bool) {
-        if !self.is_enabled() || repeat {
+        if !self.is_enabled() {
             return;
         }
         let PhysicalKey::Code(code) = key else {
@@ -376,18 +382,21 @@ impl InputForwarder {
         let Some(usage) = keycode_to_hid(code) else {
             return;
         };
-        // A release whose press the host never saw (the key went down before
-        // input was on, or before the window had focus) stays local, and so
-        // does a second press of a key that is already down.
-        let changed = if pressed {
-            self.held.press_key(usage)
-        } else {
+        let send = if !pressed {
+            // A release whose press the host never saw (the key went down
+            // before input was on, or before the window had focus) stays
+            // local.
             self.held.release_key(usage)
+        } else if repeat {
+            self.held.is_key_down(usage)
+        } else {
+            // A second plain press of a key already down is not a repeat
+            // and is dropped.
+            self.held.press_key(usage)
         };
-        if !changed {
-            return;
+        if send {
+            self.send(Event::Key(KeyEvent { usage, pressed }));
         }
-        self.send(Event::Key(KeyEvent { usage, pressed }));
     }
 
     /// The cursor left the window. During a drag the last position is kept,
@@ -779,17 +788,33 @@ mod tests {
     }
 
     #[test]
-    fn auto_repeat_is_left_to_the_host() {
+    fn auto_repeat_of_a_held_key_is_sent_as_presses() {
         let (mut fwd, mut source) = attached();
-        let a = PhysicalKey::Code(KeyCode::KeyA);
-        fwd.on_key(a, true, false);
-        fwd.on_key(a, true, true);
-        fwd.on_key(a, true, true);
-        fwd.on_key(a, false, false);
+        let backspace = PhysicalKey::Code(KeyCode::Backspace);
+        fwd.on_key(backspace, true, false);
+        fwd.on_key(backspace, true, true);
+        fwd.on_key(backspace, true, true);
+        fwd.on_key(backspace, false, false);
+        fwd.on_key(backspace, false, false);
         assert_eq!(
             drain(&mut source),
-            vec![key_event(0x04, true), key_event(0x04, false)]
+            vec![
+                key_event(0x2A, true),
+                key_event(0x2A, true),
+                key_event(0x2A, true),
+                key_event(0x2A, false),
+            ]
         );
+    }
+
+    #[test]
+    fn auto_repeat_of_a_key_the_host_never_saw_stays_local() {
+        let (mut fwd, mut source) = attached();
+        let a = PhysicalKey::Code(KeyCode::KeyA);
+        // A went down before input was on, so only its repeats arrive.
+        fwd.on_key(a, true, true);
+        fwd.on_key(a, false, false);
+        assert_eq!(drain(&mut source), vec![]);
     }
 
     #[test]
