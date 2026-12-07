@@ -300,10 +300,16 @@ impl InputForwarder {
         let Some(usage) = keycode_to_hid(code) else {
             return;
         };
-        if pressed {
-            self.held.press_key(usage);
+        // A release whose press the host never saw (the key went down before
+        // input was on, or before the window had focus) stays local, and so
+        // does a second press of a key that is already down.
+        let changed = if pressed {
+            self.held.press_key(usage)
         } else {
-            self.held.release_key(usage);
+            self.held.release_key(usage)
+        };
+        if !changed {
+            return;
         }
         self.send(Event::Key(KeyEvent { usage, pressed }));
     }
@@ -646,6 +652,13 @@ mod tests {
             drain(&mut source),
             vec![key_event(0x04, true), key_event(0x04, false)]
         );
+    }
+
+    #[test]
+    fn a_release_without_a_sent_press_stays_local() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_key(PhysicalKey::Code(KeyCode::Enter), false, false);
+        assert_eq!(drain(&mut source), vec![]);
     }
 
     #[test]
