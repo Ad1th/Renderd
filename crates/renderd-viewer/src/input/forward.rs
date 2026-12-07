@@ -150,6 +150,32 @@ impl SessionLink {
 /// screen toggle), add it here so the host does not get it too.
 pub const LOCAL_SHORTCUTS: &[KeyCode] = &[];
 
+/// Whether winit reports Caps Lock as its lock state (Pressed when it turns
+/// on, Released when it turns off) instead of one Pressed and one Released
+/// per tap. macOS does the former.
+#[cfg(target_os = "macos")]
+const CAPS_EVENTS_ARE_STATE: bool = true;
+#[cfg(not(target_os = "macos"))]
+const CAPS_EVENTS_ARE_STATE: bool = false;
+
+/// The Caps Lock key states to send for one winit Caps Lock event.
+///
+/// The host gets Caps Lock as a press followed by a release for every
+/// toggle, whatever the viewer's OS. Where winit gives a Pressed and a
+/// Released per tap, each event goes as it is. Where winit's events are the
+/// lock state (`caps_events_are_state`), every event, Pressed or Released,
+/// is one tap and goes as a press then a release.
+#[must_use]
+pub const fn caps_lock_states(pressed: bool, caps_events_are_state: bool) -> &'static [bool] {
+    if caps_events_are_state {
+        &[true, false]
+    } else if pressed {
+        &[true]
+    } else {
+        &[false]
+    }
+}
+
 /// Maps a winit mouse button to the protocol's, `None` for buttons the
 /// protocol has no name for.
 #[must_use]
@@ -175,6 +201,8 @@ pub struct InputForwarder {
     /// drag may leave the picture, and its moves are clamped to the edge.
     buttons_down: u32,
     coalescer: PointerCoalescer,
+    /// See [`CAPS_EVENTS_ARE_STATE`].
+    caps_events_are_state: bool,
     /// A move went into the coalescer and has not come out yet.
     move_pending: bool,
     /// The last cursor position in window pixels, `None` once it left.
@@ -201,6 +229,7 @@ impl InputForwarder {
             held: HeldInputs::default(),
             buttons_down: 0,
             coalescer: PointerCoalescer::default(),
+            caps_events_are_state: CAPS_EVENTS_ARE_STATE,
             move_pending: false,
             cursor: None,
             window,
@@ -382,6 +411,20 @@ impl InputForwarder {
         let Some(usage) = keycode_to_hid(code) else {
             return;
         };
+        if code == KeyCode::CapsLock {
+            // Caps Lock toggles on the press; its repeats would toggle again.
+            if !repeat {
+                for &state in caps_lock_states(pressed, self.caps_events_are_state) {
+                    self.send_key(usage, state, false);
+                }
+            }
+            return;
+        }
+        self.send_key(usage, pressed, repeat);
+    }
+
+    /// Sends one key event for `usage` if the host should get it.
+    fn send_key(&mut self, usage: u32, pressed: bool, repeat: bool) {
         let send = if !pressed {
             // A release whose press the host never saw (the key went down
             // before input was on, or before the window had focus) stays
@@ -815,6 +858,38 @@ mod tests {
         fwd.on_key(a, true, true);
         fwd.on_key(a, false, false);
         assert_eq!(drain(&mut source), vec![]);
+    }
+
+    #[test]
+    fn caps_lock_states_are_a_tap_per_toggle() {
+        assert_eq!(caps_lock_states(true, false), &[true]);
+        assert_eq!(caps_lock_states(false, false), &[false]);
+        assert_eq!(caps_lock_states(true, true), &[true, false]);
+        assert_eq!(caps_lock_states(false, true), &[true, false]);
+    }
+
+    #[test]
+    fn caps_lock_taps_go_as_press_then_release() {
+        let caps = PhysicalKey::Code(KeyCode::CapsLock);
+        let tap = vec![key_event(0x39, true), key_event(0x39, false)];
+        for state_events in [false, true] {
+            let (mut fwd, mut source) = attached();
+            fwd.caps_events_are_state = state_events;
+            // With state events this is Caps turning on, then off; with
+            // tap events it is one whole tap.
+            fwd.on_key(caps, true, false);
+            fwd.on_key(caps, true, true);
+            fwd.on_key(caps, false, false);
+            if !state_events {
+                fwd.on_key(caps, true, false);
+                fwd.on_key(caps, false, false);
+            }
+            assert_eq!(
+                drain(&mut source),
+                [tap.clone(), tap.clone()].concat(),
+                "caps events are state: {state_events}"
+            );
+        }
     }
 
     #[test]
