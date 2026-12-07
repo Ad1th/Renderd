@@ -18,6 +18,9 @@ pub enum ProblemKind {
     MissingBinary,
     /// The viewer could not reach the host.
     HostUnreachable,
+    /// The host asked for a pairing PIN and the viewer had none, or a wrong
+    /// or expired one.
+    PairingFailed,
     /// The child process ended without being asked to.
     Crashed,
     /// Anything else. The detail carries the raw message.
@@ -58,10 +61,30 @@ impl ProblemKind {
             Self::PortInUse => "Another app is already using this port",
             Self::MissingBinary => "Part of Renderd is missing",
             Self::HostUnreachable => "Could not reach that computer",
+            Self::PairingFailed => "The Mac did not accept the PIN",
             Self::Crashed => "Renderd stopped unexpectedly",
             Self::Other => "Something went wrong",
         }
     }
+}
+
+/// Whether a message says the host refused to pair with the viewer.
+///
+/// Matches the reasons `renderd-net` gives: no PIN, a wrong or expired PIN,
+/// too many wrong PINs, and a viewer the host does not know.
+#[must_use]
+pub fn is_pairing_failure(message: &str) -> bool {
+    let lowered = message.to_ascii_lowercase();
+    [
+        "pairing failed",
+        "pairing_failed",
+        "needs a pin",
+        "wrong pin",
+        "invalid pin",
+        "it is not paired",
+    ]
+    .iter()
+    .any(|needle| lowered.contains(needle))
 }
 
 /// Works out what kind of problem an error message describes.
@@ -70,6 +93,8 @@ pub fn diagnose(message: &str) -> Problem {
     let lowered = message.to_ascii_lowercase();
     let kind = if lowered.contains("address already in use") || lowered.contains("os error 10048") {
         ProblemKind::PortInUse
+    } else if is_pairing_failure(message) {
+        ProblemKind::PairingFailed
     } else if lowered.contains("screen recording")
         || lowered.contains("screen capture")
         || lowered.contains("not authorized")
@@ -163,5 +188,27 @@ mod tests {
     fn other_capture_errors_stay_generic() {
         let problem = diagnose_capture("stream stopped: encoder went away");
         assert_eq!(problem.kind, ProblemKind::CaptureFailed);
+    }
+
+    #[test]
+    fn pairing_refusals_are_recognised() {
+        for message in [
+            "Stream 0 negotiation failed: Network error: pairing failed: the PIN is wrong or has expired",
+            "Stream 0 negotiation failed: Network error: this host needs a PIN: start the viewer with --pin and the 6-digit PIN shown on the host",
+            "Stream 0 negotiation failed: Network error: too many wrong PINs: try again in 30 s",
+            "Stream 0 negotiation failed: Network error: the host refused this viewer: it is not paired",
+            "Network error: the peer refused authentication: PAIRING_FAILED: wrong PIN",
+        ] {
+            assert!(is_pairing_failure(message), "{message}");
+            assert_eq!(diagnose(message).kind, ProblemKind::PairingFailed);
+        }
+    }
+
+    #[test]
+    fn other_handshake_errors_are_not_pairing_failures() {
+        assert!(!is_pairing_failure(
+            "Stream 0 negotiation failed: Network error: Failed to read SessionConfig: closed"
+        ));
+        assert!(!is_pairing_failure("Paired with host; pair token stored"));
     }
 }
