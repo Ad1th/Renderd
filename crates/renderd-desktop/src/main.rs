@@ -46,7 +46,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // `renderd --start` goes straight to sharing (or viewing), for login
     // items and shortcuts. A failure shows in the window like any other.
     if std::env::args().any(|arg| arg == START_FLAG) {
-        let _ = commands::start_session(&app.state::<AppState>(), None);
+        let _ = commands::start_session(&app.state::<AppState>(), None, None);
     }
     Ok(())
 }
