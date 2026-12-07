@@ -78,7 +78,7 @@ pub fn get_logs(state: State<'_, AppState>) -> Vec<LogLine> {
 /// Returns a sentence for the window when the typed address is not usable.
 pub fn start_session(state: &AppState, host: Option<&str>) -> Result<Status, String> {
     let mut settings = state.settings();
-    let launch = launch::plan(&settings, host)?;
+    let launch = launch::plan(&settings, host, None)?;
 
     if let Some(addr) = launch.host.as_deref() {
         settings.viewer.remember_host(addr);
