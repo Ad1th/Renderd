@@ -1,8 +1,5 @@
-//! Pure, platform-independent helpers for remote mouse and keyboard control.
-//!
-//! The viewer turns local winit events into `InputEvent` messages for the
-//! host. The pieces here hold no window or network state, so they are tested
-//! without a display.
+//! Remote mouse and keyboard control: turns local window input into
+//! [`InputEvent`](renderd_proto::generated::renderd::InputEvent)s for the host.
 
 pub mod coalesce;
 pub mod geometry;
