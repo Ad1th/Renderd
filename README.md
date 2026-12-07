@@ -371,7 +371,9 @@ screen when it does not; Mirror lets you pick the screen in the desktop's dialog
 
 The two switches at the bottom cover the options most people change: Extend or Mirror,
 Sharp or Smooth on the Mac, and Window or Fullscreen plus the codec on the PC. The port,
-the display to mirror and an activity log are behind the settings button.
+the display to mirror, **Allow control from the PC** and an activity log are behind the
+settings button. When the Mac shows a pairing PIN, type it in the PIN field on the PC before
+you connect.
 
 `renderd --start` opens the app and starts straight away, which is handy as a login item.
 
