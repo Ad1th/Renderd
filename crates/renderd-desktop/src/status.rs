@@ -144,6 +144,9 @@ impl Status {
             Event::CaptureFailed(detail) => self.problem = Some(diagnose_capture(detail)),
             Event::PairingPin(pin) => self.pin = Some(pin.clone()),
             Event::Authenticated => self.pin = None,
+            Event::PairingFailed(detail) => {
+                self.problem = Some(Problem::new(ProblemKind::PairingFailed, detail.clone()));
+            }
             Event::Stopping => self.phase = Phase::Stopping,
         }
     }
@@ -369,6 +372,21 @@ mod tests {
         assert_eq!(status.pin.as_deref(), Some("042917"));
         status.apply(&Event::Streaming);
         assert_eq!(status.pin, None);
+    }
+
+    #[test]
+    fn a_refused_pairing_is_shown_while_the_viewer_retries() {
+        let mut status = Status::new(Role::Viewer);
+        status.begin();
+        status.apply(&Event::PairingFailed(
+            "pairing failed: the PIN is wrong or has expired".to_string(),
+        ));
+        let problem = status.problem.clone().unwrap();
+        assert_eq!(problem.kind, ProblemKind::PairingFailed);
+        assert_eq!(problem.title, "The Mac did not accept the PIN");
+        assert!(status.phase.is_running());
+        status.apply(&Event::Streaming);
+        assert!(status.problem.is_none());
     }
 
     #[test]

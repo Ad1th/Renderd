@@ -100,6 +100,8 @@ pub enum Event {
     PairingPin(String),
     /// The host let a viewer in, by its PIN or an earlier pairing.
     Authenticated,
+    /// The host would not pair with the viewer: no PIN, or a wrong one.
+    PairingFailed(String),
     /// The child was asked to stop and is shutting down.
     Stopping,
 }
@@ -245,6 +247,9 @@ pub fn viewer_event(line: &LogLine) -> Option<Event> {
     }
     if message.starts_with("QUIC connection to ") {
         return Some(Event::ConnectFailed(message.to_string()));
+    }
+    if crate::problem::is_pairing_failure(message) {
+        return Some(Event::PairingFailed(message.to_string()));
     }
     None
 }
@@ -393,6 +398,23 @@ mod tests {
             Some(Event::ConnectFailed(detail)) => assert!(detail.contains("timed out")),
             other => panic!("unexpected event: {other:?}"),
         }
+    }
+
+    #[test]
+    fn viewer_pairing_failure_is_reported() {
+        let line = LogLine::parse(
+            r#"{"level":"WARN","fields":{"message":"Stream 0 negotiation failed: Network error: pairing failed: the PIN is wrong or has expired"},"target":"renderd_viewer::app"}"#,
+        );
+        match viewer_event(&line) {
+            Some(Event::PairingFailed(detail)) => assert!(detail.contains("wrong or has expired")),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn other_negotiation_failures_are_not_pairing_failures() {
+        let line = LogLine::plain("Stream 0 negotiation failed: Network error: stream closed");
+        assert_eq!(viewer_event(&line), None);
     }
 
     #[test]
