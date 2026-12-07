@@ -787,7 +787,7 @@ mod tests {
             rx.frame(id, 2, false);
             assert_eq!(rx.delivered(), vec![id]);
         }
-        assert!(rx.nacks().is_empty());
+        assert_eq!(rx.nacks().len(), 0);
         assert!(!rx.take_keyframe_request());
         assert_eq!(rx.window.held_frames(), 0);
     }
@@ -797,7 +797,7 @@ mod tests {
         let mut rx = Rx::new();
         rx.frame(1, 1, false);
         rx.frame(2, 1, false);
-        assert!(rx.delivered().is_empty());
+        assert_eq!(rx.delivered().len(), 0);
         rx.frame(3, 2, true);
         assert_eq!(rx.delivered(), vec![3]);
         rx.frame(4, 1, false);
@@ -821,7 +821,7 @@ mod tests {
         );
         // Fragment 3 is merely not here yet: nothing proves it lost.
         rx.frag(2, 1, 4, false);
-        assert!(rx.nacks().is_empty());
+        assert_eq!(rx.nacks().len(), 0);
         rx.frag(2, 3, 4, false);
         assert_eq!(rx.delivered(), vec![2]);
     }
@@ -909,12 +909,12 @@ mod tests {
         rx.advance(100);
         assert!(rx.take_keyframe_request());
         assert_eq!(rx.window.lost_frames(), 1);
-        assert!(rx.delivered().is_empty());
+        assert_eq!(rx.delivered().len(), 0);
 
         // A late retransmit of the abandoned frame changes nothing.
         rx.frag(2, 1, 2, false);
         rx.frame(4, 1, false);
-        assert!(rx.delivered().is_empty());
+        assert_eq!(rx.delivered().len(), 0);
 
         rx.frame(5, 3, true);
         assert_eq!(rx.delivered(), vec![5]);
@@ -947,7 +947,7 @@ mod tests {
         rx.frame(1, 1, true);
         rx.delivered();
         rx.frag(5, 0, 3, true);
-        assert!(rx.nacks().is_empty());
+        assert_eq!(rx.nacks().len(), 0);
         rx.frag(5, 1, 3, true);
         rx.frag(5, 2, 3, true);
         assert_eq!(rx.delivered(), vec![5]);
@@ -961,7 +961,7 @@ mod tests {
         rx.frame(1, 1, true);
         rx.delivered();
         rx.frag(2, 0, 3, false);
-        assert!(rx.nacks().is_empty());
+        assert_eq!(rx.nacks().len(), 0);
         // The host re-sends frame 2's last fragment after going quiet.
         rx.frag(2, 2, 3, false);
         assert_eq!(
@@ -1016,7 +1016,7 @@ mod tests {
         rx.frame(1, 1, true);
         rx.delivered();
         rx.frame(500, 1, false);
-        assert!(rx.nacks().is_empty());
+        assert_eq!(rx.nacks().len(), 0);
         assert!(rx.take_keyframe_request());
         rx.frame(501, 1, true);
         assert_eq!(rx.delivered(), vec![501]);
@@ -1073,7 +1073,7 @@ mod tests {
         rx.window.require_keyframe(rx.now);
         assert_eq!(rx.window.held_frames(), 0);
         rx.frame(3, 1, false);
-        assert!(rx.delivered().is_empty());
+        assert_eq!(rx.delivered().len(), 0);
         rx.frame(4, 1, true);
         assert_eq!(rx.delivered(), vec![4]);
     }
