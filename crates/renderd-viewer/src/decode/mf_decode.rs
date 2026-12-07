@@ -997,7 +997,7 @@ mod tests {
     #[test]
     fn test_new_decoder_is_empty() {
         let decoder = MediaFoundationDecoder::new();
-        assert!(decoder.codec().is_empty());
+        assert_eq!(decoder.codec(), "");
         assert_eq!(decoder.decoded_count(), 0);
         assert_eq!(decoder.output_dimensions(), (0, 0));
     }

@@ -402,7 +402,7 @@ mod tests {
             vec![0x40, 1, 0xAA, 0x42, 1, 0xBB, 0x44, 1, 0xCC]
         );
         // A P-frame slice alone carries none.
-        assert!(parameter_sets(&[0, 0, 0, 1, 0x02, 1, 0xEE], true).is_empty());
+        assert_eq!(parameter_sets(&[0, 0, 0, 1, 0x02, 1, 0xEE], true).len(), 0);
         // H.264 SPS (7) and PPS (8).
         let h264 = [
             0, 0, 0, 1, 0x67, 0x11, 0, 0, 0, 1, 0x68, 0x22, 0, 0, 0, 1, 0x65, 0x33,

@@ -104,6 +104,6 @@ mod tests {
 
         overlay.update_from_state(ConnectionState::Connected);
         assert!(!overlay.is_visible());
-        assert!(overlay.message().is_empty());
+        assert_eq!(overlay.message(), "");
     }
 }
