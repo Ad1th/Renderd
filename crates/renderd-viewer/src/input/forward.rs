@@ -314,6 +314,19 @@ impl InputForwarder {
         self.send(Event::Key(KeyEvent { usage, pressed }));
     }
 
+    /// The window gained or lost keyboard focus. On a loss the host lets go
+    /// of everything, since the key and button releases now go to another
+    /// window.
+    pub fn on_focus(&mut self, focused: bool) {
+        if focused || !self.is_enabled() {
+            return;
+        }
+        self.flush_move();
+        self.release_all();
+        self.held.clear();
+        self.buttons_down = 0;
+    }
+
     /// Sends the coalesced move when it is due. Call it from every event
     /// loop pass.
     pub fn tick(&mut self, now: Instant) {
@@ -659,6 +672,28 @@ mod tests {
         let (mut fwd, mut source) = attached();
         fwd.on_key(PhysicalKey::Code(KeyCode::Enter), false, false);
         assert_eq!(drain(&mut source), vec![]);
+    }
+
+    #[test]
+    fn losing_focus_releases_everything_once() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((500.0, 250.0), Instant::now());
+        fwd.on_key(PhysicalKey::Code(KeyCode::ShiftLeft), true, false);
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_focus(false);
+        // The releases arrive after focus moved on: the host already let go.
+        fwd.on_key(PhysicalKey::Code(KeyCode::ShiftLeft), false, false);
+        fwd.on_mouse_button(WinitButton::Left, false);
+        fwd.on_focus(true);
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                key_event(0xE1, true),
+                moved(0.5, 0.5),
+                button(MouseButton::Left, true, 0.5, 0.5),
+                Event::ReleaseAll(ReleaseAll {}),
+            ]
+        );
     }
 
     #[test]
