@@ -377,6 +377,44 @@ the display to mirror and an activity log are behind the settings button.
 The app runs the same `renderd-host` and `renderd-viewer` binaries described below, so
 everything in the rest of this section still applies if you prefer a terminal.
 
+### Control the Mac from the PC
+
+The PC can also use the Mac's mouse and keyboard. This is off by default, because it gives
+the PC full control of the Mac.
+
+**Turn it on** in one of three ways:
+
+- In the desktop app on the Mac, open settings and set **Allow control from the PC** to On.
+- From a terminal, start the host with `renderd-host --remote-input`.
+- In the host config file, set `remote_input = true` under `[host]`.
+
+**Allow Accessibility.** macOS only lets an app move the mouse and type if it has the
+Accessibility permission. Allow Renderd under System Settings, Privacy & Security,
+Accessibility (the app has a button that opens this page), then stop and start the host so
+the permission takes effect.
+
+**Pair with a PIN.** Control always turns on PIN pairing. When a new PC connects, the Mac
+shows a 6-digit PIN in the app window, the menu bar and its log. The PIN works for 60
+seconds. Type it into the PIN field in the app on the PC, or start the viewer with it:
+
+```bash
+renderd-viewer --pin 123456
+```
+
+The viewer also reads the PIN from the `RENDERD_PIN` environment variable. A PC pairs once;
+after that it connects without a PIN.
+
+**Control the real screen.** In Extend, the PC is an extra display, so you control that
+extra display. To control the Mac's own screen, use Mirror (`extend_display = false`, or
+**Mirror** in the app).
+
+**Keys.** The Windows key works as Command. Windows keeps a few key combinations for itself
+and never passes them on, such as Ctrl+Alt+Del and Win+L, and in some cases Alt+Tab.
+
+**Across networks.** Renderd has no relay server. To use it between two networks, put both
+computers on a VPN such as [Tailscale](https://tailscale.com) and connect to the Mac's VPN
+address. Never open UDP port 4433 to the internet.
+
 ### Running the Applications
 
 **On the macOS host**, start the daemon. It grants itself no permissions — macOS will
@@ -433,6 +471,7 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--log-level <LEVEL>` | `info` | Logging verbosity. |
 | `--log-format <text\|json>` | `text` | `json` writes one object per line, for tools that read the logs. |
 | `--smooth` | off | Favour smooth motion over a sharp picture on a slow link (see below). |
+| `--remote-input` | off | Let the viewer control the mouse and keyboard. Turns on PIN pairing. Same as `host.remote_input = true`. See [Control the Mac from the PC](#control-the-mac-from-the-pc). |
 | `--exit-with-parent` | off | Stop when standard input closes. The desktop app uses this so the daemon never outlives it. |
 
 #### If nothing appears
