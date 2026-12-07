@@ -13,11 +13,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use renderd_proto::generated::renderd::{input_event::Event, InputEvent, PointerMove, ReleaseAll};
+use renderd_proto::generated::renderd::{
+    input_event::Event, InputEvent, MouseButton, PointerButton, PointerMove, ReleaseAll,
+};
 use tokio::sync::mpsc;
+use winit::event::MouseButton as WinitButton;
 
 use super::coalesce::PointerCoalescer;
-use super::geometry::{picture_rect, to_normalized, PictureRect};
+use super::geometry::{picture_rect, to_normalized, to_normalized_clamped, PictureRect};
 use super::held::HeldInputs;
 
 /// The most pointer moves that may wait in the channel at once.
@@ -105,6 +108,20 @@ impl InputSource {
     }
 }
 
+/// Maps a winit mouse button to the protocol's, `None` for buttons the
+/// protocol has no name for.
+#[must_use]
+pub const fn map_button(button: WinitButton) -> Option<MouseButton> {
+    match button {
+        WinitButton::Left => Some(MouseButton::Left),
+        WinitButton::Right => Some(MouseButton::Right),
+        WinitButton::Middle => Some(MouseButton::Middle),
+        WinitButton::Back => Some(MouseButton::Back),
+        WinitButton::Forward => Some(MouseButton::Forward),
+        WinitButton::Other(_) => None,
+    }
+}
+
 /// Window input to host [`InputEvent`]s, on the UI thread.
 ///
 /// Inert until [`attach`](Self::attach) gets a sink, which the app does only
@@ -177,6 +194,39 @@ impl InputForwarder {
             self.coalescer.push(x, y, now);
             self.move_pending = true;
         }
+    }
+
+    /// A mouse button went down (`pressed`) or up. A press outside the
+    /// picture stays local; a release goes to the host only when its press
+    /// did.
+    pub fn on_mouse_button(&mut self, button: WinitButton, pressed: bool) {
+        if !self.is_enabled() {
+            return;
+        }
+        let (Some(mapped), Some(pos)) = (map_button(button), self.cursor) else {
+            return;
+        };
+        let code = mapped as i32;
+        let (x, y) = if pressed {
+            let Some(at) = to_normalized(self.rect, pos) else {
+                return;
+            };
+            if !self.held.press_button(code) {
+                return;
+            }
+            at
+        } else {
+            if !self.held.release_button(code) {
+                return;
+            }
+            to_normalized_clamped(self.rect, pos)
+        };
+        self.send(Event::PointerButton(PointerButton {
+            button: code,
+            pressed,
+            x,
+            y,
+        }));
     }
 
     /// Sends the coalesced move when it is due. Call it from every event
@@ -347,6 +397,65 @@ mod tests {
         let mut fwd = InputForwarder::new();
         fwd.on_cursor_moved((10.0, 10.0), Instant::now());
         assert!(!fwd.has_pending_move());
+    }
+
+    fn button(button: MouseButton, pressed: bool, x: f32, y: f32) -> Event {
+        Event::PointerButton(PointerButton {
+            button: button as i32,
+            pressed,
+            x,
+            y,
+        })
+    }
+
+    #[test]
+    fn buttons_map_to_the_protocol() {
+        assert_eq!(map_button(WinitButton::Left), Some(MouseButton::Left));
+        assert_eq!(map_button(WinitButton::Right), Some(MouseButton::Right));
+        assert_eq!(map_button(WinitButton::Middle), Some(MouseButton::Middle));
+        assert_eq!(map_button(WinitButton::Back), Some(MouseButton::Back));
+        assert_eq!(map_button(WinitButton::Forward), Some(MouseButton::Forward));
+        assert_eq!(map_button(WinitButton::Other(7)), None);
+    }
+
+    #[test]
+    fn a_click_inside_goes_to_the_host() {
+        let (mut fwd, mut source) = attached();
+        let now = Instant::now();
+        fwd.on_cursor_moved((500.0, 250.0), now);
+        fwd.tick(now + std::time::Duration::from_secs(1));
+        fwd.on_mouse_button(WinitButton::Right, true);
+        fwd.on_mouse_button(WinitButton::Right, false);
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                moved(0.5, 0.5),
+                button(MouseButton::Right, true, 0.5, 0.5),
+                button(MouseButton::Right, false, 0.5, 0.5),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_click_outside_the_picture_stays_local() {
+        let (sink, mut source) = input_channel();
+        let mut fwd = InputForwarder::new();
+        // A 2000x1000 picture in a square window: bars above and below.
+        fwd.set_window_size(1000, 1000);
+        fwd.set_picture_size(2000, 1000);
+        fwd.attach(Some(sink));
+        drain(&mut source);
+        fwd.on_cursor_moved((500.0, 100.0), Instant::now());
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_mouse_button(WinitButton::Left, false);
+        assert_eq!(drain(&mut source), vec![]);
+    }
+
+    #[test]
+    fn a_click_before_any_move_is_ignored() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_mouse_button(WinitButton::Left, true);
+        assert_eq!(drain(&mut source), vec![]);
     }
 
     #[test]
