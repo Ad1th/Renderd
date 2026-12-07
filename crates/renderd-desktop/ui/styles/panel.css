@@ -218,6 +218,10 @@ h1 {
   text-transform: uppercase;
 }
 
+.connect label.next {
+  margin-top: 16px;
+}
+
 .field {
   display: flex;
   border: 1px solid var(--line);

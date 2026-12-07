@@ -112,6 +112,19 @@
           </div>
           <p id="host-error" class="field-error" role="alert" hidden></p>
           <div id="recent" class="chips"></div>
+          <label id="pin-label" class="next" for="pin-input">PIN from the Mac</label>
+          <div class="field">
+            <input
+              id="pin-input"
+              type="text"
+              inputmode="numeric"
+              maxlength="7"
+              placeholder="Only if the Mac shows one"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </div>
+          <p id="pin-error" class="field-error" role="alert" hidden></p>
         </form>
 
         <button id="primary" class="primary" type="button"></button>
