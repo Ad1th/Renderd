@@ -84,7 +84,7 @@ mod tests {
             self.0.lock().unwrap().push((b, down));
         }
         fn scroll(&mut self, _dx: f32, _dy: f32, _precise: bool, _flags: u64) {}
-        fn key(&mut self, _keycode: u16, _down: bool, _flags: u64) {}
+        fn key(&mut self, _keycode: u16, _down: bool, _repeat: bool, _flags: u64) {}
     }
 
     #[test]

@@ -43,6 +43,8 @@ const EVENT_SOURCE_STATE_HID_SYSTEM: i32 = 1;
 const HID_EVENT_TAP: u32 = 0;
 /// `kCGMouseEventClickState`.
 const FIELD_MOUSE_CLICK_STATE: u32 = 1;
+/// `kCGKeyboardEventAutorepeat`: 1 on a key down sent by key repeat.
+const FIELD_KEYBOARD_AUTOREPEAT: u32 = 8;
 /// `kCGScrollEventUnitPixel`.
 const SCROLL_UNIT_PIXEL: u32 = 0;
 /// `kCGScrollEventUnitLine`.
@@ -207,6 +209,14 @@ impl Event {
         unsafe { CGEventSetIntegerValueField(self.0, FIELD_MOUSE_CLICK_STATE, count) };
     }
 
+    /// Marks a key down as sent by key repeat.
+    fn set_autorepeat(&self, repeat: bool) {
+        // SAFETY: self.0 is a live CGEvent we own.
+        unsafe {
+            CGEventSetIntegerValueField(self.0, FIELD_KEYBOARD_AUTOREPEAT, i64::from(repeat));
+        };
+    }
+
     /// Posts the event to the HID tap with modifier `flags`.
     fn post(self, flags: u64) {
         // SAFETY: self.0 is a live CGEvent we own; posting does not take
@@ -338,10 +348,17 @@ impl InputInjector for MacInjector {
         }
     }
 
-    fn key(&mut self, keycode: u16, down: bool, flags: u64) {
+    /// A repeat goes out as another key down with the autorepeat field set,
+    /// as macOS sends its own key repeat, so apps that ignore repeats (or
+    /// act on them differently, like a game or a text field) see the
+    /// difference.
+    fn key(&mut self, keycode: u16, down: bool, repeat: bool, flags: u64) {
         // SAFETY: the source is ours or null, which CoreGraphics accepts.
         let raw = unsafe { CGEventCreateKeyboardEvent(self.source, keycode, down) };
         if let Some(event) = Event::from_raw(raw) {
+            if down {
+                event.set_autorepeat(repeat);
+            }
             event.post(flags);
         }
     }

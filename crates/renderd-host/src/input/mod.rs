@@ -43,7 +43,11 @@ pub trait InputInjector {
     fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64);
 
     /// Presses or releases the key with macOS virtual key code `keycode`.
-    fn key(&mut self, keycode: u16, down: bool, flags: u64);
+    ///
+    /// `repeat` marks a press of a key that is already down: the viewer's
+    /// auto-repeat, posted as another key down flagged as a repeat. It is
+    /// always `false` for a release.
+    fn key(&mut self, keycode: u16, down: bool, repeat: bool, flags: u64);
 }
 
 impl<T: InputInjector + ?Sized> InputInjector for Box<T> {
@@ -59,8 +63,8 @@ impl<T: InputInjector + ?Sized> InputInjector for Box<T> {
     fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64) {
         (**self).scroll(dx, dy, precise, flags);
     }
-    fn key(&mut self, keycode: u16, down: bool, flags: u64) {
-        (**self).key(keycode, down, flags);
+    fn key(&mut self, keycode: u16, down: bool, repeat: bool, flags: u64) {
+        (**self).key(keycode, down, repeat, flags);
     }
 }
 
