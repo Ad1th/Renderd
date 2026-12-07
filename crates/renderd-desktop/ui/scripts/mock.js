@@ -1,6 +1,7 @@
 // A pretend backend for opening index.html straight in a browser.
 //
 //   index.html?role=viewer&phase=streaming&platform=windows (or macos, linux)
+//   index.html?phase=waiting&pin=042917 (a host asking for a pairing PIN)
 //
 // Query parameters pick the starting state. Pressing start walks through a
 // session on a timer, so the motion can be looked at too.
@@ -16,10 +17,16 @@ function emptyStatus(role) {
     stream: null,
     metrics: { fps: null, bitrate_kbps: null, rtt_ms: null, send_queue_kb: null, decode_ms: null, lost_frames: null },
     problem: null,
+    pin: null,
   };
 }
 
 const PROBLEMS = {
+  pin: {
+    kind: "pairing_failed",
+    title: "The Mac did not accept the PIN",
+    detail: "Stream 0 negotiation failed: Network error: pairing failed: the PIN is wrong or has expired",
+  },
   port: {
     kind: "port_in_use",
     title: "Another app is already using this port",
@@ -65,7 +72,7 @@ export function createMock(query) {
     const states = {
       stopped: emptyStatus(status.role),
       starting: { phase },
-      waiting: { phase, address },
+      waiting: { phase, address, pin: query.get("pin") },
       connecting: { phase, address, peer: host ? live.peer : null },
       reconnecting: { phase, address: live.peer },
       streaming: { phase, ...live, address: host ? address : live.peer, metrics },
