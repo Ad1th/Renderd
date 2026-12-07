@@ -25,6 +25,7 @@ use crate::decoder::{Decoder, NullDecoder};
 use crate::discovery::DiscoveryManager;
 use crate::error::ViewerError;
 use crate::frame_queue::FrameQueue;
+use crate::input::forward::{input_channel, InputSource, SessionInput, SessionLink};
 use crate::network::{DatagramReceiver, ViewerControlClient};
 use crate::platform::init_platform;
 use crate::renderer::{Renderer, SoftRenderer, ViewportSize};
@@ -71,6 +72,18 @@ pub struct App {
     /// than an assumed 60 Hz.
     #[cfg(target_os = "linux")]
     refresh_millihertz: Arc<std::sync::atomic::AtomicU32>,
+    /// The current session's input state, published by the network task.
+    session_link: SessionLink,
+}
+
+/// The next event from `source`, or never when there is none.
+async fn next_input(
+    source: &mut Option<InputSource>,
+) -> Option<renderd_proto::generated::renderd::InputEvent> {
+    match source {
+        Some(source) => source.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 impl App {
@@ -136,6 +149,7 @@ impl App {
             gpu_presenter,
             #[cfg(target_os = "linux")]
             refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            session_link: SessionLink::default(),
         }
     }
 
@@ -457,6 +471,7 @@ impl App {
         let frame_proxy = proxy;
         #[cfg(target_os = "linux")]
         let refresh_conn = self.refresh_millihertz.clone();
+        let session_link = self.session_link.clone();
 
         rt.spawn(async move {
             let control_client = ViewerControlClient::new(viewer_id).with_auth(credentials);
@@ -527,6 +542,20 @@ impl App {
                             "Stream 0 handshake completed with host"
                         );
 
+                        // Input goes to the host only when it said it will act
+                        // on it. The events ride Stream 0 in order with the rest
+                        // of the control traffic.
+                        let (input_sink, mut input_source) = if session_config.input_enabled {
+                            let (sink, source) = input_channel();
+                            (Some(sink), Some(source))
+                        } else {
+                            (None, None)
+                        };
+                        session_link.set(SessionInput {
+                            sink: input_sink,
+                            picture: Some((session_config.width, session_config.height)),
+                        });
+
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);
 
@@ -587,6 +616,19 @@ impl App {
                                             if send_control(&mut send_stream, &env).await.is_err() {
                                                 break;
                                             }
+                                        }
+                                    }
+                                    event = next_input(&mut input_source) => {
+                                        let Some(event) = event else {
+                                            // The UI thread let go of the sink.
+                                            input_source = None;
+                                            continue;
+                                        };
+                                        let env = Envelope {
+                                            payload: Some(Payload::Input(event)),
+                                        };
+                                        if send_control(&mut send_stream, &env).await.is_err() {
+                                            break;
                                         }
                                     }
                                     Some(signal) = loss_rx.recv() => {
