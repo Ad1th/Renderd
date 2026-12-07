@@ -131,6 +131,7 @@ function renderOptions() {
   $("role-setting").hidden = state.info.roles.length < 2;
   $("port-input").value = state.settings.host.port;
   $("display-input").value = state.settings.host.display_id;
+  $("accessibility-row").hidden = !state.settings.host.allow_control;
   $("port-input").disabled = running();
   $("display-input").disabled = running();
 }
@@ -256,6 +257,8 @@ function bind() {
       settings.host.display_id = display >= 0 ? display : 0;
     });
   });
+
+  $("open-accessibility").addEventListener("click", () => api.openAccessibilitySettings());
 
   $("open-settings").addEventListener("click", () => toggleSheet(true));
   $("close-settings").addEventListener("click", () => toggleSheet(false));
