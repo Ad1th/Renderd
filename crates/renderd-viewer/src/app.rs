@@ -25,7 +25,9 @@ use crate::decoder::{Decoder, NullDecoder};
 use crate::discovery::DiscoveryManager;
 use crate::error::ViewerError;
 use crate::frame_queue::FrameQueue;
-use crate::input::forward::{input_channel, InputSource, SessionInput, SessionLink};
+use crate::input::forward::{
+    input_channel, InputForwarder, InputSource, SessionInput, SessionLink,
+};
 use crate::network::{DatagramReceiver, ViewerControlClient};
 use crate::platform::init_platform;
 use crate::renderer::{Renderer, SoftRenderer, ViewportSize};
@@ -46,6 +48,8 @@ pub enum WakeReason {
     Frame,
     /// The connection state changed; refresh the status overlay.
     ConnectionChanged,
+    /// The session's input state changed; read it from the session link.
+    InputChanged,
     /// Whoever started the viewer is gone; close as if the window was closed.
     Quit,
 }
@@ -74,6 +78,8 @@ pub struct App {
     refresh_millihertz: Arc<std::sync::atomic::AtomicU32>,
     /// The current session's input state, published by the network task.
     session_link: SessionLink,
+    /// Turns window input into events for the host.
+    input: InputForwarder,
 }
 
 /// The next event from `source`, or never when there is none.
@@ -150,6 +156,7 @@ impl App {
             #[cfg(target_os = "linux")]
             refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             session_link: SessionLink::default(),
+            input: InputForwarder::new(),
         }
     }
 
@@ -555,6 +562,7 @@ impl App {
                             sink: input_sink,
                             picture: Some((session_config.width, session_config.height)),
                         });
+                        let _ = frame_proxy.send_event(WakeReason::InputChanged);
 
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);
@@ -753,6 +761,15 @@ impl App {
         Ok(())
     }
 
+    /// Takes up the input state the network task published.
+    fn sync_session_input(&mut self) {
+        let session = self.session_link.get();
+        if let Some((width, height)) = session.picture {
+            self.input.set_picture_size(width, height);
+        }
+        self.input.attach(session.sink);
+    }
+
     /// Stops the session, releases the renderer and ends the event loop.
     fn shut_down(&mut self, event_loop: &ActiveEventLoop) {
         self.state.stop();
@@ -867,6 +884,7 @@ impl ApplicationHandler<WakeReason> for App {
                     ws.window().request_redraw();
                 }
             }
+            WakeReason::InputChanged => self.sync_session_input(),
             WakeReason::Quit => self.shut_down(event_loop),
         }
     }
