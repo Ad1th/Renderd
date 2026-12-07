@@ -54,6 +54,12 @@ pub struct Status {
     pub metrics: Metrics,
     /// The most recent problem, if it still applies.
     pub problem: Option<Problem>,
+    /// Host only: the pairing PIN a new viewer has to type.
+    ///
+    /// Set when the host logs one, cleared once the viewer gets in or the
+    /// session ends. The host makes a new PIN after 60 s, so the window also
+    /// stops showing it after that long.
+    pub pin: Option<String>,
 }
 
 impl Status {
@@ -68,6 +74,7 @@ impl Status {
             stream: None,
             metrics: Metrics::default(),
             problem: None,
+            pin: None,
         }
     }
 }
@@ -121,6 +128,7 @@ impl Status {
             Event::Streaming => {
                 self.phase = Phase::Streaming;
                 self.problem = None;
+                self.pin = None;
             }
             Event::Metrics(sample) => self.metrics = self.metrics.merged(*sample),
             Event::Resized { width, height } => {
@@ -134,7 +142,7 @@ impl Status {
                 self.problem = Some(Problem::new(ProblemKind::HostUnreachable, detail.clone()));
             }
             Event::CaptureFailed(detail) => self.problem = Some(diagnose_capture(detail)),
-            Event::PairingPin(_) => {}
+            Event::PairingPin(pin) => self.pin = Some(pin.clone()),
             Event::Stopping => self.phase = Phase::Stopping,
         }
     }
@@ -159,6 +167,7 @@ impl Status {
         let wanted = self.phase == Phase::Stopping;
         self.clear_session();
         self.address = None;
+        self.pin = None;
         if wanted || success {
             self.phase = Phase::Stopped;
             self.problem = None;
@@ -180,6 +189,7 @@ impl Status {
     pub fn fail(&mut self, problem: Problem) {
         self.clear_session();
         self.address = None;
+        self.pin = None;
         self.phase = Phase::Failed;
         self.problem = Some(problem);
     }
@@ -345,5 +355,42 @@ mod tests {
         assert_eq!(json["phase"], "starting");
         assert_eq!(json["role"], "host");
         assert!(json["metrics"]["fps"].is_null());
+    }
+
+    #[test]
+    fn the_host_pin_shows_until_the_viewer_gets_in() {
+        let mut status = Status::new(Role::Host);
+        status.begin();
+        status.apply(&Event::PairingPin("042917".to_string()));
+        assert_eq!(status.pin.as_deref(), Some("042917"));
+        // A wrong PIN drops the viewer, but the same PIN stays valid.
+        status.apply(&Event::PeerLost);
+        assert_eq!(status.pin.as_deref(), Some("042917"));
+        status.apply(&Event::Streaming);
+        assert_eq!(status.pin, None);
+    }
+
+    #[test]
+    fn the_host_pin_goes_when_the_session_ends() {
+        let mut status = Status::new(Role::Host);
+        status.begin();
+        status.apply(&Event::PairingPin("042917".to_string()));
+        status.exited(true, None);
+        assert_eq!(status.pin, None);
+
+        status.begin();
+        status.apply(&Event::PairingPin("111111".to_string()));
+        status.fail(Problem::new(ProblemKind::Crashed, "gone"));
+        assert_eq!(status.pin, None);
+    }
+
+    #[test]
+    fn a_new_run_starts_without_a_pin() {
+        let mut status = Status::new(Role::Host);
+        status.begin();
+        status.apply(&Event::PairingPin("042917".to_string()));
+        status.begin();
+        assert_eq!(status.pin, None);
+        assert!(serde_json::to_value(&status).unwrap()["pin"].is_null());
     }
 }
