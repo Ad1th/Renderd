@@ -746,6 +746,10 @@ impl App {
                             "Host stream ended — clearing stale frames and re-discovering"
                         );
                         frame_queue.clear();
+                        // Input stops with the session: the UI thread sends a
+                        // last ReleaseAll, shows the cursor, and drops the sink.
+                        session_link.set(SessionInput::default());
+                        let _ = frame_proxy.send_event(WakeReason::InputChanged);
                         state_conn
                             .set_connection_state(crate::state::ConnectionState::Reconnecting);
                         let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
