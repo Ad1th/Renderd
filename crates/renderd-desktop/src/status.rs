@@ -383,7 +383,8 @@ mod tests {
         ));
         let problem = status.problem.clone().unwrap();
         assert_eq!(problem.kind, ProblemKind::PairingFailed);
-        assert_eq!(problem.title, "The Mac did not accept the PIN");
+        assert_eq!(problem.title, ProblemKind::PairingFailed.title());
+        assert!(problem.title.ends_with("did not accept the PIN"));
         assert!(status.phase.is_running());
         status.apply(&Event::Streaming);
         assert!(status.problem.is_none());

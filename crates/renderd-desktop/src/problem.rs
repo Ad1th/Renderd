@@ -51,9 +51,16 @@ impl Problem {
 }
 
 impl ProblemKind {
-    /// The sentence shown for this kind of problem.
+    /// The sentence shown for this kind of problem on this computer.
     #[must_use]
     pub const fn title(self) -> &'static str {
+        self.title_on(cfg!(target_os = "linux"))
+    }
+
+    /// The sentence shown for this kind of problem. On Linux the host may be
+    /// any computer, not a Mac, so the wording stays general there.
+    #[must_use]
+    pub const fn title_on(self, linux: bool) -> &'static str {
         match self {
             Self::ScreenRecording => "Renderd needs permission to record the screen",
             Self::ExtendFailed => "macOS did not bring up the extra display",
@@ -61,6 +68,7 @@ impl ProblemKind {
             Self::PortInUse => "Another app is already using this port",
             Self::MissingBinary => "Part of Renderd is missing",
             Self::HostUnreachable => "Could not reach that computer",
+            Self::PairingFailed if linux => "The other computer did not accept the PIN",
             Self::PairingFailed => "The Mac did not accept the PIN",
             Self::Crashed => "Renderd stopped unexpectedly",
             Self::Other => "Something went wrong",
@@ -133,6 +141,26 @@ pub fn diagnose_capture(message: &str) -> Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_pin_names_the_mac_only_off_linux() {
+        assert_eq!(
+            ProblemKind::PairingFailed.title_on(false),
+            "The Mac did not accept the PIN"
+        );
+        let linux = ProblemKind::PairingFailed.title_on(true);
+        assert_eq!(linux, "The other computer did not accept the PIN");
+        for kind in [
+            ProblemKind::ScreenRecording,
+            ProblemKind::PortInUse,
+            ProblemKind::HostUnreachable,
+            ProblemKind::PairingFailed,
+            ProblemKind::Crashed,
+        ] {
+            let title = kind.title_on(true);
+            assert!(!title.contains("Mac") && !title.contains("PC"), "{title}");
+        }
+    }
 
     #[test]
     fn a_taken_port_is_recognised() {
