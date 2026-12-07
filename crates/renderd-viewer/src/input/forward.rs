@@ -254,13 +254,28 @@ impl InputForwarder {
                 dy,
                 precise: false,
             },
-            MouseScrollDelta::PixelDelta(_) => return,
+            MouseScrollDelta::PixelDelta(delta) => {
+                let (dx, dy) = self.window_to_picture_pixels(delta.x, delta.y);
+                Scroll {
+                    dx,
+                    dy,
+                    precise: true,
+                }
+            }
         };
         if scroll.dx == 0.0 && scroll.dy == 0.0 {
             return;
         }
         self.flush_move();
         self.send(Event::Scroll(scroll));
+    }
+
+    /// A distance in window pixels as pixels of the streamed picture.
+    #[allow(clippy::cast_possible_truncation)]
+    fn window_to_picture_pixels(&self, dx: f64, dy: f64) -> (f32, f32) {
+        let sx = f64::from(self.picture.0.max(1)) / self.rect.w.max(1.0);
+        let sy = f64::from(self.picture.1.max(1)) / self.rect.h.max(1.0);
+        ((dx * sx) as f32, (dy * sy) as f32)
     }
 
     /// Whether the last cursor position is on the picture.
@@ -552,6 +567,21 @@ mod tests {
         assert_eq!(
             drain(&mut source),
             vec![moved(0.5, 0.5), scrolled(0.0, -2.0, false)]
+        );
+    }
+
+    #[test]
+    fn touchpad_pixels_scale_to_picture_pixels() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((500.0, 250.0), Instant::now());
+        drain(&mut source);
+        // The picture is shown at half size, so one window pixel is two.
+        fwd.on_scroll(MouseScrollDelta::PixelDelta(
+            winit::dpi::PhysicalPosition::new(3.0, -10.0),
+        ));
+        assert_eq!(
+            drain(&mut source),
+            vec![moved(0.5, 0.5), scrolled(6.0, -20.0, true)]
         );
     }
 
