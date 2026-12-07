@@ -35,6 +35,15 @@ wildcards         = "allow"
 
 [advisories]
 db-urls = ["https://github.com/rustsec/advisory-db"]
+ignore = [
+    # curve25519-dalek 4.1.3, pulled in by spake2 0.4 for PIN pairing. The
+    # bug is only in the AVX-512 backend, which 4.x selects only on a
+    # nightly compiler. Renderd builds on stable with no backend cfg and no
+    # target-cpu=native, so it uses the serial or AVX2 backend. The fix is
+    # in 5.1.0, and no spake2 release uses it yet. Remove this entry when
+    # spake2 moves to curve25519-dalek 5.1 or later.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only; Renderd builds on stable without it. Waiting on spake2 to use curve25519-dalek 5.1." },
+]
 
 [sources]
 unknown-registry = "deny"
