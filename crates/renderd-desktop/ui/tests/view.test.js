@@ -194,3 +194,22 @@ test("Enter connects only from the address and PIN fields", () => {
   assert.equal(enter("host-input", { isComposing: true }), false);
   assert.equal(enter("host-input", { key: "a" }), false);
 });
+
+test("a refused PIN on Linux does not name a Mac", () => {
+  const linuxRefused = { ...refused, title: "The other computer did not accept the PIN" };
+  const midway = describe(status("viewer", "connecting", { problem: linuxRefused }), "unneeded", "linux");
+  assert.doesNotMatch(midway.notice.text, /Mac|PC/);
+  assert.match(midway.notice.text, /other computer did not accept the PIN/);
+  const failed = describe(status("viewer", "failed", { problem: linuxRefused }), "unneeded", "linux");
+  assert.doesNotMatch(`${failed.title} ${failed.lede}`, /Mac|PC/);
+  assert.match(failed.lede, /PIN the other computer shows/);
+});
+
+test("the PIN fields name the host by platform", () => {
+  assert.equal(labels("windows").pinFrom, "PIN from the Mac");
+  assert.equal(labels("windows").pinPlaceholder, "Only if the Mac shows one");
+  assert.equal(labels("macos").pinFor, "PIN for the PC");
+  for (const text of [labels("linux").pinFrom, labels("linux").pinPlaceholder, labels("linux").pinFor]) {
+    assert.doesNotMatch(text, /Mac|PC/);
+  }
+});

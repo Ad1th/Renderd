@@ -42,6 +42,9 @@ export function labels(platform) {
       : "The PC becomes an extra display",
     mirrorHint: linux ? "The other computer shows the same picture as one of this computer's screens" : "The PC shows the same picture as the Mac",
     codecHint: `Pick what this ${names(platform).here} decodes best`,
+    pinFrom: linux ? "PIN from the other computer" : "PIN from the Mac",
+    pinPlaceholder: linux ? "Only if the other computer shows one" : "Only if the Mac shows one",
+    pinFor: linux ? "PIN for the other computer" : "PIN for the PC",
   };
 }
 
@@ -59,6 +62,14 @@ const ENTER_FIELDS = ["host-input", "pin-input"];
  */
 export function connectsOnEnter(event) {
   return event.key === "Enter" && !event.isComposing && ENTER_FIELDS.includes(event.target?.id);
+}
+
+/**
+ * The computer that shows the pairing PIN, as the viewer calls it. Only a Mac
+ * shares to a PC, but on Linux the host could be any computer.
+ */
+function pinShownBy(platform) {
+  return platform === "linux" ? "other computer" : "Mac";
 }
 
 /** What to do about a refused screen share, which differs by platform. */
@@ -80,7 +91,7 @@ function failure(status, platform) {
     host_unreachable: `Check that both computers are on the same network and that Renderd is sharing on the ${
       platform === "linux" ? "other computer" : "Mac"
     }.`,
-    pairing_failed: "Type the 6-digit PIN the Mac shows now, then connect again. A PIN works for 60 seconds.",
+    pairing_failed: `Type the 6-digit PIN the ${pinShownBy(platform)} shows now, then connect again. A PIN works for 60 seconds.`,
     crashed: "Try again. If it keeps happening, the activity log in settings says why.",
     other: problem.detail,
   };
@@ -232,12 +243,17 @@ const ONGOING = {
     run: null,
   },
   host_unreachable: { text: "No answer from that address yet. Still trying.", action: null, run: null },
-  pairing_failed: {
-    text: "The Mac did not accept the PIN. Cancel, type the PIN the Mac shows now, and connect again.",
-    action: null,
-    run: null,
-  },
 };
+
+/** Notices for problems the session carries on through, worded for `platform`. */
+function ongoing(kind, platform) {
+  if (kind === "pairing_failed") {
+    const host = pinShownBy(platform);
+    const text = `The ${host} did not accept the PIN. Cancel, type the PIN the ${host} shows now, and connect again.`;
+    return { text, action: null, run: null };
+  }
+  return ONGOING[kind];
+}
 
 /**
  * Everything the panel shows for `status`.
@@ -263,7 +279,7 @@ export function describe(status, access = "unneeded", platform = "windows") {
     view.notice = grant;
   } else if (status.problem && live) {
     // A problem that did not end the session, like a dial that will be retried.
-    view.notice = ONGOING[status.problem.kind] ?? { text: status.problem.title, action: null, run: null };
+    view.notice = ongoing(status.problem.kind, platform) ?? { text: status.problem.title, action: null, run: null };
     if (status.problem.kind === "screen_recording") view.notice = grant;
   }
   return view;
