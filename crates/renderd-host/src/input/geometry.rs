@@ -42,4 +42,33 @@ impl DisplayBounds {
             height,
         }
     }
+
+    /// Whether the bounds describe a real, finite area.
+    #[must_use]
+    pub fn is_usable(self) -> bool {
+        [self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|v| v.is_finite())
+            && self.width > 0.0
+            && self.height > 0.0
+    }
+
+    /// The global point at (`nx`, `ny`) of this display, where (0, 0) is its
+    /// top-left corner and (1, 1) its bottom-right.
+    ///
+    /// Values outside 0..1 are clamped, so a drag that leaves the viewer's
+    /// window stops at the edge of this display instead of moving onto
+    /// another one. The far edges map to the last point inside the display,
+    /// because `x + width` is already the first column of its neighbour.
+    /// Returns `None` for a NaN or infinite coordinate, or unusable bounds.
+    #[must_use]
+    pub fn to_global(self, nx: f32, ny: f32) -> Option<Point> {
+        if !nx.is_finite() || !ny.is_finite() || !self.is_usable() {
+            return None;
+        }
+        let span = |extent: f64| (extent - 1.0).max(0.0);
+        let x = f64::from(nx.clamp(0.0, 1.0)).mul_add(span(self.width), self.x);
+        let y = f64::from(ny.clamp(0.0, 1.0)).mul_add(span(self.height), self.y);
+        Some(Point::new(x, y))
+    }
 }
