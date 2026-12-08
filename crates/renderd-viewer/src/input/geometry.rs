@@ -177,4 +177,28 @@ mod tests {
             (0.0, 60.0, 1920.0, 1080.0)
         );
     }
+
+    #[test]
+    fn test_zero_sizes_draw_nothing() {
+        for (window, picture) in [
+            ((0, 0), (1920, 1080)),
+            ((0, 1080), (1920, 1080)),
+            ((1920, 0), (1920, 1080)),
+            ((1920, 1080), (0, 0)),
+            ((1920, 1080), (1920, 0)),
+        ] {
+            let rect = picture_rect(window, picture);
+            assert!(rect.is_empty(), "{window:?} {picture:?}");
+            assert_eq!(to_normalized(rect, (0.0, 0.0)), None);
+            assert_eq!(to_normalized_clamped(rect, (10.0, 10.0)), (0.5, 0.5));
+        }
+    }
+
+    #[test]
+    fn test_tiny_window_still_draws_a_pixel() {
+        // compute_aspect_fit_rect keeps at least one pixel on each side.
+        let rect = picture_rect((1, 1), (1920, 1080));
+        assert!(!rect.is_empty());
+        assert_eq!(to_normalized(rect, (0.0, 0.0)), Some((0.0, 0.0)));
+    }
 }
