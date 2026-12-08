@@ -101,6 +101,16 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::F22 => 0x71,
         KeyCode::F23 => 0x72,
         KeyCode::F24 => 0x73,
+        // Print Screen, Scroll Lock, Pause and the navigation block.
+        KeyCode::PrintScreen => 0x46,
+        KeyCode::ScrollLock => 0x47,
+        KeyCode::Pause => 0x48,
+        KeyCode::Insert => 0x49,
+        KeyCode::Home => 0x4A,
+        KeyCode::PageUp => 0x4B,
+        KeyCode::Delete => 0x4C,
+        KeyCode::End => 0x4D,
+        KeyCode::PageDown => 0x4E,
         _ => return None,
     };
     Some(usage)
@@ -244,6 +254,24 @@ mod tests {
             assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
         }
         assert_eq!(keycode_to_hid(KeyCode::F25), None);
+    }
+
+    #[test]
+    fn test_system_and_navigation_keys() {
+        let keys = [
+            KeyCode::PrintScreen,
+            KeyCode::ScrollLock,
+            KeyCode::Pause,
+            KeyCode::Insert,
+            KeyCode::Home,
+            KeyCode::PageUp,
+            KeyCode::Delete,
+            KeyCode::End,
+            KeyCode::PageDown,
+        ];
+        for (i, code) in (0x46u32..).zip(keys) {
+            assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
+        }
     }
 
     #[test]
