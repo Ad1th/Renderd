@@ -239,6 +239,9 @@ impl HostApp {
             tracing::warn!("Could not keep a stable host id ({e}); using a new one for this run");
             Uuid::new_v4()
         });
+        if enforce_pairing_for_input(&mut self.config) {
+            tracing::warn!("remote input is on: PIN pairing is enforced");
+        }
         let auth = self
             .config
             .crypto
@@ -839,6 +842,15 @@ impl HostApp {
     }
 }
 
+/// Turns on PIN pairing when remote input is on, so only a viewer that
+/// paired with this host can control it. Returns whether remote input is on.
+const fn enforce_pairing_for_input(config: &mut RenderdConfig) -> bool {
+    if config.host.remote_input {
+        config.crypto.require_pairing = true;
+    }
+    config.host.remote_input
+}
+
 /// Shell command that prints this machine's LAN address, for the `--host` hint.
 #[cfg(target_os = "linux")]
 const LAN_ADDRESS_HINT: &str = "hostname -I";
@@ -877,6 +889,17 @@ mod tests {
             assert!(!ip.is_loopback(), "must not advertise loopback: {ip}");
             assert!(!ip.is_unspecified(), "must not advertise 0.0.0.0: {ip}");
         }
+    }
+
+    #[test]
+    fn test_remote_input_forces_pin_pairing() {
+        let mut config = RenderdConfig::default();
+        assert!(!enforce_pairing_for_input(&mut config));
+        assert!(!config.crypto.require_pairing);
+
+        config.host.remote_input = true;
+        assert!(enforce_pairing_for_input(&mut config));
+        assert!(config.crypto.require_pairing);
     }
 
     #[test]
