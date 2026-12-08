@@ -33,6 +33,7 @@ pub struct DisplayBounds {
 
 impl DisplayBounds {
     /// Bounds with the top-left corner at (`x`, `y`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     #[must_use]
     pub const fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
         Self {

@@ -6,6 +6,8 @@
 //! are tested on any machine.
 
 pub mod geometry;
+// The key table offers more than the controller uses.
+#[allow(dead_code)]
 pub mod keymap;
 #[cfg(target_os = "macos")]
 mod macos;
