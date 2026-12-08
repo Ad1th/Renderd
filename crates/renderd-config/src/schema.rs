@@ -74,6 +74,14 @@ pub struct HostConfig {
     /// fewer pixels keep motion responsive.
     #[serde(default)]
     pub smooth_motion: bool,
+
+    /// Let the viewer control this computer: its mouse, keyboard and scroll
+    /// events are replayed on the streamed display. Off by default. Turning it
+    /// on also turns on PIN pairing (`crypto.require_pairing`), so only a viewer
+    /// that paired with this host's PIN can type or click here. On macOS the
+    /// host also needs the Accessibility permission.
+    #[serde(default)]
+    pub remote_input: bool,
 }
 
 const fn default_extend_display() -> bool {
@@ -96,6 +104,7 @@ impl Default for HostConfig {
             max_stream_height: 0,
             adaptive_resolution: true,
             smooth_motion: false,
+            remote_input: false,
         }
     }
 }
