@@ -68,6 +68,12 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::Comma => 0x36,
         KeyCode::Period => 0x37,
         KeyCode::Slash => 0x38,
+        // International keys on ISO, JIS and Korean keyboards.
+        KeyCode::IntlBackslash => 0x64,
+        KeyCode::IntlRo => 0x87,
+        KeyCode::IntlYen => 0x89,
+        KeyCode::Lang1 => 0x90,
+        KeyCode::Lang2 => 0x91,
         _ => return None,
     };
     Some(usage)
@@ -158,6 +164,15 @@ mod tests {
         for (code, usage) in expected {
             assert_eq!(keycode_to_hid(code), Some(usage), "{code:?}");
         }
+    }
+
+    #[test]
+    fn test_international_keys() {
+        assert_eq!(keycode_to_hid(KeyCode::IntlBackslash), Some(0x64));
+        assert_eq!(keycode_to_hid(KeyCode::IntlRo), Some(0x87));
+        assert_eq!(keycode_to_hid(KeyCode::IntlYen), Some(0x89));
+        assert_eq!(keycode_to_hid(KeyCode::Lang1), Some(0x90));
+        assert_eq!(keycode_to_hid(KeyCode::Lang2), Some(0x91));
     }
 
     #[test]
