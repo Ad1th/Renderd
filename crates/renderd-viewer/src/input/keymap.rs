@@ -88,6 +88,19 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::F10 => 0x43,
         KeyCode::F11 => 0x44,
         KeyCode::F12 => 0x45,
+        // F13 to F24.
+        KeyCode::F13 => 0x68,
+        KeyCode::F14 => 0x69,
+        KeyCode::F15 => 0x6A,
+        KeyCode::F16 => 0x6B,
+        KeyCode::F17 => 0x6C,
+        KeyCode::F18 => 0x6D,
+        KeyCode::F19 => 0x6E,
+        KeyCode::F20 => 0x6F,
+        KeyCode::F21 => 0x70,
+        KeyCode::F22 => 0x71,
+        KeyCode::F23 => 0x72,
+        KeyCode::F24 => 0x73,
         _ => return None,
     };
     Some(usage)
@@ -209,6 +222,28 @@ mod tests {
         for (i, code) in (0x3Au32..).zip(keys) {
             assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
         }
+    }
+
+    #[test]
+    fn test_f13_to_f24() {
+        let keys = [
+            KeyCode::F13,
+            KeyCode::F14,
+            KeyCode::F15,
+            KeyCode::F16,
+            KeyCode::F17,
+            KeyCode::F18,
+            KeyCode::F19,
+            KeyCode::F20,
+            KeyCode::F21,
+            KeyCode::F22,
+            KeyCode::F23,
+            KeyCode::F24,
+        ];
+        for (i, code) in (0x68u32..).zip(keys) {
+            assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
+        }
+        assert_eq!(keycode_to_hid(KeyCode::F25), None);
     }
 
     #[test]
