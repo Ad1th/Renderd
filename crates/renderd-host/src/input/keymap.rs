@@ -80,6 +80,14 @@ const KVK_F12: u16 = 0x6F;
 const KVK_F4: u16 = 0x76;
 const KVK_F2: u16 = 0x78;
 const KVK_F1: u16 = 0x7A;
+const KVK_F17: u16 = 0x40;
+const KVK_F18: u16 = 0x4F;
+const KVK_F19: u16 = 0x50;
+const KVK_F20: u16 = 0x5A;
+const KVK_F13: u16 = 0x69;
+const KVK_F16: u16 = 0x6A;
+const KVK_F14: u16 = 0x6B;
+const KVK_F15: u16 = 0x71;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -161,6 +169,17 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x43 => KVK_F10,
         0x44 => KVK_F11,
         0x45 => KVK_F12,
+        // F13 to F20: HID 0x68 to 0x6F. Macs have no Print Screen, Scroll
+        // Lock or Pause; Apple extended keyboards put F13 to F15 in their
+        // place, so those keys share the codes.
+        0x46 | 0x68 => KVK_F13,
+        0x47 | 0x69 => KVK_F14,
+        0x48 | 0x6A => KVK_F15,
+        0x6B => KVK_F16,
+        0x6C => KVK_F17,
+        0x6D => KVK_F18,
+        0x6E => KVK_F19,
+        0x6F => KVK_F20,
         // MARK: more rows
         _ => return None,
     };
@@ -266,5 +285,29 @@ mod tests {
         }
         assert_eq!(map(0x3A), 0x7A); // F1
         assert_eq!(map(0x45), 0x6F); // F12
+    }
+
+    #[test]
+    fn function_keys_f13_to_f20() {
+        let expected = [
+            KVK_F13, KVK_F14, KVK_F15, KVK_F16, KVK_F17, KVK_F18, KVK_F19, KVK_F20,
+        ];
+        for (usage, code) in (0x68..=0x6F).zip(expected) {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
+    }
+
+    #[test]
+    fn print_scroll_pause_use_f13_to_f15() {
+        assert_eq!(map(0x46), KVK_F13, "Print Screen");
+        assert_eq!(map(0x47), KVK_F14, "Scroll Lock");
+        assert_eq!(map(0x48), KVK_F15, "Pause");
+    }
+
+    #[test]
+    fn f21_to_f24_are_not_mapped() {
+        for usage in 0x70..=0x73 {
+            assert_eq!(hid_to_mac_keycode(usage), None, "usage {usage:#04x}");
+        }
     }
 }
