@@ -598,4 +598,22 @@ mod tests {
             )]
         );
     }
+
+    #[test]
+    fn test_moves_drag_while_a_button_is_held() {
+        let mut c = controller();
+        c.handle(&btn(MouseButton::Left, true, 0.0, 0.0));
+        c.handle(&mv(0.25, 0.0));
+        c.handle(&btn(MouseButton::Left, false, 0.25, 0.0));
+        c.handle(&mv(0.5, 0.0));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Button(Button::Left, true, Point::new(100.0, 50.0), 1, 0),
+                Call::Move(Point::new(350.0, 50.0), Some(Button::Left), 0),
+                Call::Button(Button::Left, false, Point::new(350.0, 50.0), 1, 0),
+                Call::Move(Point::new(600.0, 50.0), None, 0),
+            ]
+        );
+    }
 }
