@@ -45,6 +45,13 @@ adaptive_resolution = true
 # second at 2 Mbps, so fewer pixels keep motion snappy.
 smooth_motion = false
 
+# Let the viewer control this computer with its mouse and keyboard. Off by
+# default. Turning it on also turns on PIN pairing (crypto.require_pairing), so
+# only a viewer that paired with the PIN this host shows can type or click
+# here. macOS asks for the Accessibility permission the first time; restart
+# the host after you allow it.
+remote_input = false
+
 [network]
 # IP address string to bind host daemon socket
 bind_address = "0.0.0.0"
