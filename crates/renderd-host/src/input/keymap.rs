@@ -505,4 +505,57 @@ mod tests {
         }
         assert_eq!(hid_to_mac_keycode(0xE8), None);
     }
+
+    #[test]
+    fn unknown_usages_are_not_mapped() {
+        // Reserved, error and undefined usages.
+        for usage in [
+            0x00, 0x01, 0x02, 0x03, 0x74, 0x7E, 0x82, 0xA5, 0xDF, 0xE8, 0xFF,
+        ] {
+            assert_eq!(hid_to_mac_keycode(usage), None, "usage {usage:#04x}");
+        }
+    }
+
+    #[test]
+    fn out_of_range_usages_are_not_mapped() {
+        // A page-7 usage fits in a byte; never truncate a larger value.
+        for usage in [0x100, 0x104, 0x1E0, 0x0007_0004, 0xFFFF_FF04, u32::MAX] {
+            assert_eq!(hid_to_mac_keycode(usage), None, "usage {usage:#x}");
+        }
+    }
+
+    #[test]
+    fn no_two_keys_share_a_code_unless_intended() {
+        // Pairs that map to one Mac key on purpose.
+        let shared = [(0x31, 0x32), (0x46, 0x68), (0x47, 0x69), (0x48, 0x6A)];
+        let mut seen = std::collections::HashMap::new();
+        for usage in 0..=0xFF_u32 {
+            let Some(code) = hid_to_mac_keycode(usage) else {
+                continue;
+            };
+            if let Some(first) = seen.insert(code, usage) {
+                assert!(
+                    shared.contains(&(first, usage)),
+                    "usages {first:#04x} and {usage:#04x} both map to {code:#04x}"
+                );
+            }
+        }
+        // Every mapped usage is in the table above; this catches a row that
+        // was dropped or added by mistake.
+        let mapped = (0..=0xFF_u32)
+            .filter(|&u| hid_to_mac_keycode(u).is_some())
+            .count();
+        assert_eq!(mapped, 121);
+        assert_eq!(seen.len(), mapped - shared.len());
+    }
+
+    #[test]
+    fn every_code_is_a_valid_virtual_key() {
+        // Virtual key codes are seven bits.
+        for usage in 0..=0xFF_u32 {
+            if let Some(code) = hid_to_mac_keycode(usage) {
+                assert!(code <= 0x7F, "usage {usage:#04x} gives {code:#x}");
+            }
+        }
+    }
 }
