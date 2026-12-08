@@ -76,3 +76,34 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
     };
     Some(code)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(usage: u32) -> u16 {
+        hid_to_mac_keycode(usage).unwrap_or_else(|| panic!("usage {usage:#04x} is not mapped"))
+    }
+
+    #[test]
+    fn letters_map_to_ansi_positions() {
+        let expected = [
+            KVK_ANSI_A, KVK_ANSI_B, KVK_ANSI_C, KVK_ANSI_D, KVK_ANSI_E, KVK_ANSI_F, KVK_ANSI_G,
+            KVK_ANSI_H, KVK_ANSI_I, KVK_ANSI_J, KVK_ANSI_K, KVK_ANSI_L, KVK_ANSI_M, KVK_ANSI_N,
+            KVK_ANSI_O, KVK_ANSI_P, KVK_ANSI_Q, KVK_ANSI_R, KVK_ANSI_S, KVK_ANSI_T, KVK_ANSI_U,
+            KVK_ANSI_V, KVK_ANSI_W, KVK_ANSI_X, KVK_ANSI_Y, KVK_ANSI_Z,
+        ];
+        for (usage, code) in (0x04..=0x1D).zip(expected) {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
+    }
+
+    #[test]
+    fn letter_codes_match_events_h() {
+        // Spot checks against the raw values in Events.h.
+        assert_eq!(map(0x04), 0x00); // A
+        assert_eq!(map(0x16), 0x01); // S
+        assert_eq!(map(0x1A), 0x0D); // W
+        assert_eq!(map(0x1D), 0x06); // Z
+    }
+}
