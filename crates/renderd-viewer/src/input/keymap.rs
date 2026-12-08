@@ -49,6 +49,12 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::Digit8 => 0x25,
         KeyCode::Digit9 => 0x26,
         KeyCode::Digit0 => 0x27,
+        // Whitespace and editing.
+        KeyCode::Enter => 0x28,
+        KeyCode::Escape => 0x29,
+        KeyCode::Backspace => 0x2A,
+        KeyCode::Tab => 0x2B,
+        KeyCode::Space => 0x2C,
         _ => return None,
     };
     Some(usage)
@@ -110,6 +116,15 @@ mod tests {
         for (i, code) in (0x1Eu32..).zip(digits) {
             assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
         }
+    }
+
+    #[test]
+    fn test_whitespace_and_editing_keys() {
+        assert_eq!(keycode_to_hid(KeyCode::Enter), Some(0x28));
+        assert_eq!(keycode_to_hid(KeyCode::Escape), Some(0x29));
+        assert_eq!(keycode_to_hid(KeyCode::Backspace), Some(0x2A));
+        assert_eq!(keycode_to_hid(KeyCode::Tab), Some(0x2B));
+        assert_eq!(keycode_to_hid(KeyCode::Space), Some(0x2C));
     }
 
     #[test]
