@@ -172,6 +172,17 @@ mod tests {
     }
 
     #[test]
+    fn test_remote_input_is_off_unless_asked_for() {
+        let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
+        assert!(!cli.remote_input);
+        assert!(
+            HostCli::try_parse_from(["renderd-host", "--remote-input"])
+                .unwrap()
+                .remote_input
+        );
+    }
+
+    #[test]
     fn test_log_format_defaults_to_text_and_accepts_json() {
         let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
         assert_eq!(cli.log_format, LogFormat::Text);
