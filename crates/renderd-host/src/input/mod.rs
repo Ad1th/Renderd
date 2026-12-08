@@ -10,6 +10,7 @@ pub mod keymap;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod state;
+pub mod worker;
 
 pub use geometry::{DisplayBounds, Point};
 pub use state::Button;
