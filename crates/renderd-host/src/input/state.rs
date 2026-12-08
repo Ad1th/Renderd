@@ -420,7 +420,7 @@ impl<I: InputInjector> InputController<I> {
 mod tests {
     use super::*;
     use crate::input::geometry::DisplayBounds;
-    use renderd_proto::generated::renderd::{PointerButton, PointerMove, Scroll};
+    use renderd_proto::generated::renderd::{KeyEvent, PointerButton, PointerMove, Scroll};
 
     /// One call the controller made on the injector.
     #[derive(Debug, Clone, PartialEq)]
@@ -457,8 +457,39 @@ mod tests {
         }
     }
 
+    const USAGE_A: u32 = 0x04;
+    const USAGE_LEFT_SHIFT: u32 = 0xE1;
+    const USAGE_LEFT_GUI: u32 = 0xE3;
+    const KEY_A: u16 = 0;
+    const KEY_SHIFT: u16 = 56;
+    const KEY_COMMAND: u16 = 55;
+
+    /// A key table with just the keys these tests press, so they do not
+    /// depend on the full table.
+    const fn test_keymap(usage: u32) -> Option<u16> {
+        match usage {
+            USAGE_A => Some(KEY_A),
+            USAGE_LEFT_SHIFT => Some(KEY_SHIFT),
+            USAGE_LEFT_GUI => Some(KEY_COMMAND),
+            _ => None,
+        }
+    }
+
+    /// The flags the real modifier state reports with `usages` held.
+    fn flags_with(usages: &[u32]) -> u64 {
+        let mut state = ModifierState::default();
+        for &usage in usages {
+            state.update(usage, true);
+        }
+        state.flags()
+    }
+
     fn controller() -> InputController<Recorder> {
-        InputController::new(Recorder::default())
+        InputController::new(Recorder::default()).with_keymap(test_keymap)
+    }
+
+    fn key(usage: u32, pressed: bool) -> InputEvent {
+        ev(Event::Key(KeyEvent { usage, pressed }))
     }
 
     fn calls(c: &InputController<Recorder>) -> &[Call] {
@@ -722,6 +753,56 @@ mod tests {
             [
                 Call::Scroll(50.0, -20.0, true, 0),
                 Call::Scroll(0.0, 2500.0, true, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_shift_a_carries_the_shift_flag_until_shift_goes_up() {
+        let mut c = controller();
+        c.handle(&key(USAGE_LEFT_SHIFT, true));
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(USAGE_A, false));
+        c.handle(&key(USAGE_LEFT_SHIFT, false));
+        let shift = flags_with(&[USAGE_LEFT_SHIFT]);
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Key(KEY_SHIFT, true, shift),
+                Call::Key(KEY_A, true, shift),
+                Call::Key(KEY_A, false, shift),
+                Call::Key(KEY_SHIFT, false, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_command_click_carries_the_command_flag() {
+        let mut c = controller();
+        c.handle(&key(USAGE_LEFT_GUI, true));
+        c.handle_at(&btn(MouseButton::Left, true, 0.0, 0.0), at(0));
+        let command = flags_with(&[USAGE_LEFT_GUI]);
+        assert_eq!(
+            calls(&c)[1],
+            Call::Button(Button::Left, true, Point::new(100.0, 50.0), 1, command)
+        );
+    }
+
+    #[test]
+    fn test_key_repeats_resend_and_stray_keys_are_dropped() {
+        let mut c = controller();
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(0x3A, true));
+        c.handle(&key(USAGE_LEFT_SHIFT, false));
+        c.handle(&key(USAGE_A, false));
+        c.handle(&key(USAGE_A, false));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Key(KEY_A, true, 0),
+                Call::Key(KEY_A, true, 0),
+                Call::Key(KEY_A, false, 0),
             ]
         );
     }
