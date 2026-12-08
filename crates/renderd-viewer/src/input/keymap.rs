@@ -156,6 +156,16 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::AudioVolumeMute => 0x7F,
         KeyCode::AudioVolumeUp => 0x80,
         KeyCode::AudioVolumeDown => 0x81,
+        // Modifiers: 0xE0 to 0xE7. winit 0.30 calls the Windows/Command key
+        // Super; Left/Right GUI reaches macOS as Command.
+        KeyCode::ControlLeft => 0xE0,
+        KeyCode::ShiftLeft => 0xE1,
+        KeyCode::AltLeft => 0xE2,
+        KeyCode::SuperLeft => 0xE3,
+        KeyCode::ControlRight => 0xE4,
+        KeyCode::ShiftRight => 0xE5,
+        KeyCode::AltRight => 0xE6,
+        KeyCode::SuperRight => 0xE7,
         _ => return None,
     };
     Some(usage)
@@ -382,6 +392,23 @@ mod tests {
         assert_eq!(keycode_to_hid(KeyCode::AudioVolumeMute), Some(0x7F));
         assert_eq!(keycode_to_hid(KeyCode::AudioVolumeUp), Some(0x80));
         assert_eq!(keycode_to_hid(KeyCode::AudioVolumeDown), Some(0x81));
+    }
+
+    #[test]
+    fn test_modifier_keys() {
+        let keys = [
+            KeyCode::ControlLeft,
+            KeyCode::ShiftLeft,
+            KeyCode::AltLeft,
+            KeyCode::SuperLeft,
+            KeyCode::ControlRight,
+            KeyCode::ShiftRight,
+            KeyCode::AltRight,
+            KeyCode::SuperRight,
+        ];
+        for (i, code) in (0xE0u32..).zip(keys) {
+            assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
+        }
     }
 
     #[test]
