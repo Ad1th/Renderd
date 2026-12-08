@@ -72,3 +72,32 @@ impl DisplayBounds {
         Some(Point::new(x, y))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAIN: DisplayBounds = DisplayBounds::new(0.0, 0.0, 1920.0, 1080.0);
+
+    fn close(a: Point, b: Point) -> bool {
+        (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9
+    }
+
+    #[test]
+    fn test_corners_and_centre_of_the_main_display() {
+        assert_eq!(MAIN.to_global(0.0, 0.0), Some(Point::new(0.0, 0.0)));
+        assert_eq!(MAIN.to_global(1.0, 1.0), Some(Point::new(1919.0, 1079.0)));
+        assert!(close(
+            MAIN.to_global(0.5, 0.5).unwrap(),
+            Point::new(959.5, 539.5)
+        ));
+    }
+
+    #[test]
+    fn test_offset_display_adds_its_origin() {
+        // A virtual display to the left of and above the main one.
+        let left = DisplayBounds::new(-2560.0, -200.0, 2560.0, 1440.0);
+        assert_eq!(left.to_global(0.0, 0.0), Some(Point::new(-2560.0, -200.0)));
+        assert_eq!(left.to_global(1.0, 1.0), Some(Point::new(-1.0, 1239.0)));
+    }
+}
