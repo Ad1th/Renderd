@@ -92,6 +92,9 @@ fn main() -> Result<(), HostError> {
     if cli.smooth {
         config.host.smooth_motion = true;
     }
+    if cli.remote_input {
+        config.host.remote_input = true;
+    }
 
     // Validate after CLI overrides, not just the loaded file: a bad --port or
     // out-of-range flag should be rejected the same as a bad config file value,
@@ -115,6 +118,7 @@ fn main() -> Result<(), HostError> {
         listen_port = config.network.listen_port,
         extend_display = config.host.extend_display,
         smooth_motion = config.host.smooth_motion,
+        remote_input = config.host.remote_input,
         "Configuration loaded successfully"
     );
 

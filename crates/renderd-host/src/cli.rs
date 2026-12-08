@@ -54,6 +54,15 @@ pub struct HostCli {
     #[arg(long)]
     pub smooth: bool,
 
+    /// Let a paired viewer control this Mac's mouse and keyboard.
+    ///
+    /// Turns on PIN pairing as well, so only a viewer that paired with this
+    /// host can type or click here. macOS asks for the Accessibility
+    /// permission the first time. Same as `host.remote_input = true` in the
+    /// config file.
+    #[arg(long)]
+    pub remote_input: bool,
+
     /// Where the picture comes from.
     ///
     /// `screen` (default) captures the desktop. On Linux, `test-pattern`
