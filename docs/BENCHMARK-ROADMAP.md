@@ -68,7 +68,7 @@ Micro-benchmarks measure CPU-bound data plane operations in isolation.
 
 > **Updated after Milestone 9 (2026-08-07).**  
 > The micro-benchmarks in `renderd-frame`, `renderd-clock`, `renderd-abr`, and `renderd-net`
-> are implemented and tracked by the nightly `bench.yml` CI workflow.  
+> are implemented and tracked by the weekly `bench.yml` CI workflow.  
 > Hardware pipeline benchmarks (Milestones 4–6) were intentionally **deferred** in favour of
 > completing end-to-end macOS streaming integration. They are scheduled for the Windows
 > cross-platform validation phase.

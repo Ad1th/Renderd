@@ -1,8 +1,14 @@
 name: Benchmarks
+# Weekly, and by hand from the Actions tab. The benchmarks measure crate code
+# that only changes with a commit, so a daily run on the same commit adds
+# nothing. History is kept in the Actions cache, not on a gh-pages branch.
 on:
   schedule:
-    - cron: "0 2 * * *"
+    - cron: "0 2 * * 1"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   bench-host:
@@ -12,30 +18,29 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run benchmarks
-        run: |
-          BENCH_FOUND=0
-          for crate in crates/renderd-frame crates/renderd-net crates/renderd-crypto crates/renderd-abr crates/renderd-clock; do
-            if [ -d "$crate/benches" ]; then
-              BENCH_FOUND=1
-              break
-            fi
-          done
-
-          if [ "$BENCH_FOUND" -eq 1 ]; then
-            cargo bench --package renderd-frame --package renderd-net \
-              --package renderd-crypto --package renderd-abr --package renderd-clock \
-              -- --output-format bencher | tee bench-output.txt
-          else
-            echo "No benchmark targets scaffolded yet; skipping."
-          fi
-      - name: Store results
-        if: hashFiles('bench-output.txt') != ''
+        # --bench '*' runs only the Criterion targets in benches/. The
+        # library test harness does not know --output-format.
+        run: >
+          cargo bench --package renderd-frame --package renderd-net
+          --package renderd-abr --package renderd-clock --bench '*'
+          -- --output-format bencher | tee bench-output.txt
+      - name: Restore earlier results
+        uses: actions/cache/restore@v5
+        with:
+          path: ./bench-history
+          key: bench-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: bench-${{ runner.os }}-
+      - name: Compare with earlier results
         uses: benchmark-action/github-action-benchmark@v1
         with:
           tool: cargo
           output-file-path: bench-output.txt
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          auto-push: true
+          external-data-json-path: ./bench-history/benchmark-data.json
           alert-threshold: "110%"
-          comment-on-alert: true
           fail-on-alert: false
+          summary-always: true
+      - name: Save results
+        uses: actions/cache/save@v5
+        with:
+          path: ./bench-history
+          key: bench-${{ runner.os }}-${{ github.run_id }}
