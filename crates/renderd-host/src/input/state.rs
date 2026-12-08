@@ -49,6 +49,76 @@ impl Button {
     }
 }
 
+/// The keys and buttons the viewer holds down on the host, in press order.
+///
+/// The host must release all of them when the viewer lets go of its window
+/// or goes away; otherwise a key stays down on the Mac with nobody there to
+/// lift it.
+#[derive(Debug, Default)]
+pub struct HeldInputs {
+    /// HID usage and the macOS key code it was pressed as.
+    keys: Vec<(u32, u16)>,
+    buttons: Vec<Button>,
+}
+
+impl HeldInputs {
+    /// Records that `usage` went down as `keycode`. Returns `false` when it
+    /// was already down (a key repeat).
+    pub fn press_key(&mut self, usage: u32, keycode: u16) -> bool {
+        if self.keys.iter().any(|&(held, _)| held == usage) {
+            return false;
+        }
+        self.keys.push((usage, keycode));
+        true
+    }
+
+    /// Records that `usage` went up and returns the key code it was pressed
+    /// as, or `None` when it was not down.
+    pub fn release_key(&mut self, usage: u32) -> Option<u16> {
+        let index = self.keys.iter().position(|&(held, _)| held == usage)?;
+        Some(self.keys.remove(index).1)
+    }
+
+    /// Records that `button` went down. Returns `false` when it was already
+    /// down.
+    pub fn press_button(&mut self, button: Button) -> bool {
+        if self.buttons.contains(&button) {
+            return false;
+        }
+        self.buttons.push(button);
+        true
+    }
+
+    /// Records that `button` went up. Returns `false` when it was not down.
+    pub fn release_button(&mut self, button: Button) -> bool {
+        let Some(index) = self.buttons.iter().position(|&held| held == button) else {
+            return false;
+        };
+        self.buttons.remove(index);
+        true
+    }
+
+    /// The button a pointer move drags with: the first one still held.
+    #[must_use]
+    pub fn dragging(&self) -> Option<Button> {
+        self.buttons.first().copied()
+    }
+
+    /// Whether nothing is held.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty() && self.buttons.is_empty()
+    }
+
+    /// Forgets everything held and returns the key codes and buttons to
+    /// release, each latest press first.
+    pub fn take_all(&mut self) -> (Vec<u16>, Vec<Button>) {
+        let keys = self.keys.drain(..).rev().map(|(_, code)| code).collect();
+        let buttons = self.buttons.drain(..).rev().collect();
+        (keys, buttons)
+    }
+}
+
 /// Largest scroll, in wheel lines, one event may ask for.
 pub const MAX_SCROLL_LINES: f32 = 50.0;
 
