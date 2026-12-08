@@ -2,7 +2,23 @@
 //! counting, scroll limits, and the controller that turns the viewer's
 //! `InputEvent`s into injector calls.
 
+use std::time::{Duration, Instant};
+
 use renderd_proto::generated::renderd::MouseButton;
+
+use super::geometry::Point;
+
+/// Longest gap between two presses of one button that still counts them as
+/// one double or triple click.
+pub const MULTI_CLICK_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Farthest the pointer may move, in points, between the presses of a double
+/// or triple click.
+pub const MULTI_CLICK_DISTANCE: f64 = 4.0;
+
+/// Highest click count sent: a triple click selects a paragraph, and no
+/// macOS app does more with a fourth.
+pub const MAX_CLICK_COUNT: i64 = 3;
 
 /// A mouse button the host can press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -30,6 +46,66 @@ impl Button {
             MouseButton::Back => Self::Back,
             MouseButton::Forward => Self::Forward,
         })
+    }
+}
+
+/// Counts presses into single, double and triple clicks.
+///
+/// The viewer sends plain presses; macOS needs each press to say which click
+/// of a series it is, or a double click selects nothing.
+#[derive(Debug, Default)]
+pub struct ClickTracker {
+    last: Option<LastPress>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LastPress {
+    button: Button,
+    at: Instant,
+    point: Point,
+    count: i64,
+}
+
+impl ClickTracker {
+    /// Records a press of `button` at `point` at time `now` and returns its
+    /// click count.
+    ///
+    /// A press continues the series when it is the same button, within
+    /// [`MULTI_CLICK_INTERVAL`] of the last press and within
+    /// [`MULTI_CLICK_DISTANCE`] of it; the count stops at
+    /// [`MAX_CLICK_COUNT`].
+    pub fn press(&mut self, button: Button, point: Point, now: Instant) -> i64 {
+        let count = match self.last {
+            Some(last)
+                if last.button == button
+                    && now.saturating_duration_since(last.at) <= MULTI_CLICK_INTERVAL
+                    && (point.x - last.point.x).hypot(point.y - last.point.y)
+                        <= MULTI_CLICK_DISTANCE =>
+            {
+                (last.count + 1).min(MAX_CLICK_COUNT)
+            }
+            _ => 1,
+        };
+        self.last = Some(LastPress {
+            button,
+            at: now,
+            point,
+            count,
+        });
+        count
+    }
+
+    /// The count of the latest press of `button`, which its release repeats.
+    #[must_use]
+    pub fn count_for(&self, button: Button) -> i64 {
+        self.last
+            .filter(|last| last.button == button)
+            .map_or(1, |last| last.count)
+    }
+
+    /// Ends any series, so the next press is a single click.
+    pub const fn reset(&mut self) {
+        self.last = None;
     }
 }
 
