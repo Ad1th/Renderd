@@ -151,6 +151,11 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::NumpadMemorySubtract => 0xD4,
         KeyCode::NumpadClear => 0xD8,
         KeyCode::NumpadClearEntry => 0xD9,
+        // Context menu and volume keys.
+        KeyCode::ContextMenu => 0x65,
+        KeyCode::AudioVolumeMute => 0x7F,
+        KeyCode::AudioVolumeUp => 0x80,
+        KeyCode::AudioVolumeDown => 0x81,
         _ => return None,
     };
     Some(usage)
@@ -369,6 +374,14 @@ mod tests {
             assert_eq!(keycode_to_hid(code), Some(usage), "{code:?}");
         }
         assert_eq!(keycode_to_hid(KeyCode::NumpadStar), None);
+    }
+
+    #[test]
+    fn test_context_menu_and_volume_keys() {
+        assert_eq!(keycode_to_hid(KeyCode::ContextMenu), Some(0x65));
+        assert_eq!(keycode_to_hid(KeyCode::AudioVolumeMute), Some(0x7F));
+        assert_eq!(keycode_to_hid(KeyCode::AudioVolumeUp), Some(0x80));
+        assert_eq!(keycode_to_hid(KeyCode::AudioVolumeDown), Some(0x81));
     }
 
     #[test]
