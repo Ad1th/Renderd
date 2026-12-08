@@ -316,6 +316,83 @@ impl<I: InputInjector> InputController<I> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::geometry::DisplayBounds;
+    use renderd_proto::generated::renderd::PointerMove;
+
+    /// One call the controller made on the injector.
+    #[derive(Debug, Clone, PartialEq)]
+    enum Call {
+        Move(Point, Option<Button>, u64),
+        Button(Button, bool, Point, i64, u64),
+        Scroll(f32, f32, bool, u64),
+        Key(u16, bool, u64),
+    }
+
+    /// Records every call, on a 1000 x 500 point display at (100, 50).
+    #[derive(Debug, Default)]
+    struct Recorder {
+        calls: Vec<Call>,
+        gone: bool,
+    }
+
+    impl InputInjector for Recorder {
+        fn bounds(&self) -> Option<DisplayBounds> {
+            (!self.gone).then_some(DisplayBounds::new(100.0, 50.0, 1001.0, 501.0))
+        }
+        fn move_to(&mut self, p: Point, dragging: Option<Button>, flags: u64) {
+            self.calls.push(Call::Move(p, dragging, flags));
+        }
+        fn button(&mut self, b: Button, down: bool, p: Point, click_count: i64, flags: u64) {
+            self.calls
+                .push(Call::Button(b, down, p, click_count, flags));
+        }
+        fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64) {
+            self.calls.push(Call::Scroll(dx, dy, precise, flags));
+        }
+        fn key(&mut self, keycode: u16, down: bool, flags: u64) {
+            self.calls.push(Call::Key(keycode, down, flags));
+        }
+    }
+
+    fn controller() -> InputController<Recorder> {
+        InputController::new(Recorder::default())
+    }
+
+    fn calls(c: &InputController<Recorder>) -> &[Call] {
+        &c.injector().calls
+    }
+
+    fn ev(event: Event) -> InputEvent {
+        InputEvent { event: Some(event) }
+    }
+
+    fn mv(x: f32, y: f32) -> InputEvent {
+        ev(Event::PointerMove(PointerMove { x, y }))
+    }
+
+    #[test]
+    fn test_moves_land_on_the_captured_display() {
+        let mut c = controller();
+        c.handle(&mv(0.0, 0.0));
+        c.handle(&mv(0.5, 1.0));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Move(Point::new(100.0, 50.0), None, 0),
+                Call::Move(Point::new(600.0, 550.0), None, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_bad_moves_are_dropped() {
+        let mut c = controller();
+        c.handle(&mv(f32::NAN, 0.5));
+        c.handle(&InputEvent { event: None });
+        c.injector.gone = true;
+        c.handle(&mv(0.5, 0.5));
+        assert_eq!(calls(&c), []);
+    }
 
     #[test]
     fn test_buttons_follow_the_wire_values() {
