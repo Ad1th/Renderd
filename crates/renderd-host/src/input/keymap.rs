@@ -99,10 +99,30 @@ const KVK_LEFT_ARROW: u16 = 0x7B;
 const KVK_RIGHT_ARROW: u16 = 0x7C;
 const KVK_DOWN_ARROW: u16 = 0x7D;
 const KVK_UP_ARROW: u16 = 0x7E;
+const KVK_ANSI_KEYPAD_DECIMAL: u16 = 0x41;
+const KVK_ANSI_KEYPAD_MULTIPLY: u16 = 0x43;
+const KVK_ANSI_KEYPAD_PLUS: u16 = 0x45;
+/// Clear sits where PC keypads have Num Lock.
+const KVK_ANSI_KEYPAD_CLEAR: u16 = 0x47;
+const KVK_ANSI_KEYPAD_DIVIDE: u16 = 0x4B;
+const KVK_ANSI_KEYPAD_ENTER: u16 = 0x4C;
+const KVK_ANSI_KEYPAD_MINUS: u16 = 0x4E;
+const KVK_ANSI_KEYPAD_EQUALS: u16 = 0x51;
+const KVK_ANSI_KEYPAD_0: u16 = 0x52;
+const KVK_ANSI_KEYPAD_1: u16 = 0x53;
+const KVK_ANSI_KEYPAD_2: u16 = 0x54;
+const KVK_ANSI_KEYPAD_3: u16 = 0x55;
+const KVK_ANSI_KEYPAD_4: u16 = 0x56;
+const KVK_ANSI_KEYPAD_5: u16 = 0x57;
+const KVK_ANSI_KEYPAD_6: u16 = 0x58;
+const KVK_ANSI_KEYPAD_7: u16 = 0x59;
+const KVK_ANSI_KEYPAD_8: u16 = 0x5B;
+const KVK_ANSI_KEYPAD_9: u16 = 0x5C;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
 #[must_use]
+#[allow(clippy::too_many_lines)] // one arm per key reads best as a table
 pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
     let code = match usage {
         // Letters: HID 0x04 (A) to 0x1D (Z).
@@ -202,6 +222,25 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x50 => KVK_LEFT_ARROW,
         0x51 => KVK_DOWN_ARROW,
         0x52 => KVK_UP_ARROW,
+        // Keypad.
+        0x53 => KVK_ANSI_KEYPAD_CLEAR,
+        0x54 => KVK_ANSI_KEYPAD_DIVIDE,
+        0x55 => KVK_ANSI_KEYPAD_MULTIPLY,
+        0x56 => KVK_ANSI_KEYPAD_MINUS,
+        0x57 => KVK_ANSI_KEYPAD_PLUS,
+        0x58 => KVK_ANSI_KEYPAD_ENTER,
+        0x59 => KVK_ANSI_KEYPAD_1,
+        0x5A => KVK_ANSI_KEYPAD_2,
+        0x5B => KVK_ANSI_KEYPAD_3,
+        0x5C => KVK_ANSI_KEYPAD_4,
+        0x5D => KVK_ANSI_KEYPAD_5,
+        0x5E => KVK_ANSI_KEYPAD_6,
+        0x5F => KVK_ANSI_KEYPAD_7,
+        0x60 => KVK_ANSI_KEYPAD_8,
+        0x61 => KVK_ANSI_KEYPAD_9,
+        0x62 => KVK_ANSI_KEYPAD_0,
+        0x63 => KVK_ANSI_KEYPAD_DECIMAL,
+        0x67 => KVK_ANSI_KEYPAD_EQUALS,
         // MARK: more rows
         _ => return None,
     };
@@ -354,5 +393,40 @@ mod tests {
             [map(0x50), map(0x4F), map(0x51), map(0x52)],
             [0x7B, 0x7C, 0x7D, 0x7E]
         );
+    }
+
+    #[test]
+    fn keypad_operators() {
+        assert_eq!(map(0x53), KVK_ANSI_KEYPAD_CLEAR, "Num Lock");
+        assert_eq!(map(0x54), KVK_ANSI_KEYPAD_DIVIDE);
+        assert_eq!(map(0x55), KVK_ANSI_KEYPAD_MULTIPLY);
+        assert_eq!(map(0x56), KVK_ANSI_KEYPAD_MINUS);
+        assert_eq!(map(0x57), KVK_ANSI_KEYPAD_PLUS);
+        assert_eq!(map(0x58), KVK_ANSI_KEYPAD_ENTER);
+        assert_eq!(map(0x63), KVK_ANSI_KEYPAD_DECIMAL);
+        assert_eq!(map(0x67), KVK_ANSI_KEYPAD_EQUALS);
+        assert_ne!(map(0x58), map(0x28), "keypad Enter is not Return");
+    }
+
+    #[test]
+    fn keypad_digits() {
+        let expected = [
+            KVK_ANSI_KEYPAD_1,
+            KVK_ANSI_KEYPAD_2,
+            KVK_ANSI_KEYPAD_3,
+            KVK_ANSI_KEYPAD_4,
+            KVK_ANSI_KEYPAD_5,
+            KVK_ANSI_KEYPAD_6,
+            KVK_ANSI_KEYPAD_7,
+            KVK_ANSI_KEYPAD_8,
+            KVK_ANSI_KEYPAD_9,
+            KVK_ANSI_KEYPAD_0,
+        ];
+        for (usage, code) in (0x59..=0x62).zip(expected) {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
+        // Events.h skips 0x5A (F20) between keypad 7 and 8.
+        assert_eq!(map(0x5F), 0x59); // keypad 7
+        assert_eq!(map(0x60), 0x5B); // keypad 8
     }
 }
