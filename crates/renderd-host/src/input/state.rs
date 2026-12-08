@@ -328,7 +328,27 @@ impl<I: InputInjector> InputController<I> {
             }
             Some(Event::Scroll(s)) => self.scroll(s.dx, s.dy, s.precise),
             Some(Event::Key(k)) => self.key(k.usage, k.pressed),
-            _ => {}
+            Some(Event::ReleaseAll(_)) => self.release_all(),
+            None => {}
+        }
+    }
+
+    /// Releases every button and key the viewer holds, latest press first,
+    /// and clears the modifiers and the click series.
+    ///
+    /// Runs on `ReleaseAll`, when the session ends, and on drop, so nothing
+    /// stays pressed on the host after the viewer is gone.
+    pub fn release_all(&mut self) {
+        let (keys, buttons) = self.held.take_all();
+        self.modifiers.reset();
+        self.clicks.reset();
+        if let Some(p) = self.last_point {
+            for button in buttons {
+                self.injector.button(button, false, p, 1, 0);
+            }
+        }
+        for keycode in keys {
+            self.injector.key(keycode, false, 0);
         }
     }
 
@@ -413,6 +433,12 @@ impl<I: InputInjector> InputController<I> {
         }
         let flags = self.modifiers.flags();
         self.injector.scroll(dx, dy, precise, flags);
+    }
+}
+
+impl<I: InputInjector> Drop for InputController<I> {
+    fn drop(&mut self) {
+        self.release_all();
     }
 }
 
