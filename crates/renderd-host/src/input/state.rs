@@ -291,9 +291,15 @@ impl<I: InputInjector> InputController<I> {
     }
 
     /// Replays `event` as if it arrived at `now`.
-    pub fn handle_at(&mut self, event: &InputEvent, _now: Instant) {
-        if let Some(Event::PointerMove(m)) = event.event {
-            self.pointer_move(m.x, m.y);
+    pub fn handle_at(&mut self, event: &InputEvent, now: Instant) {
+        match event.event {
+            Some(Event::PointerMove(m)) => self.pointer_move(m.x, m.y),
+            Some(Event::PointerButton(b)) => {
+                if let Some(button) = Button::from_proto(b.button) {
+                    self.pointer_button(button, b.pressed, b.x, b.y, now);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -310,6 +316,29 @@ impl<I: InputInjector> InputController<I> {
         self.last_point = Some(p);
         let flags = self.modifiers.flags();
         self.injector.move_to(p, self.held.dragging(), flags);
+    }
+
+    /// Presses or releases `button` at (`x`, `y`). A press of a button
+    /// already down, or a release of one that is not, is dropped so the
+    /// host never sees an unbalanced pair.
+    fn pointer_button(&mut self, button: Button, pressed: bool, x: f32, y: f32, now: Instant) {
+        let Some(p) = self.point(x, y) else {
+            return;
+        };
+        let count = if pressed {
+            if !self.held.press_button(button) {
+                return;
+            }
+            self.clicks.press(button, p, now)
+        } else {
+            if !self.held.release_button(button) {
+                return;
+            }
+            self.clicks.count_for(button)
+        };
+        self.last_point = Some(p);
+        let flags = self.modifiers.flags();
+        self.injector.button(button, pressed, p, count, flags);
     }
 }
 
