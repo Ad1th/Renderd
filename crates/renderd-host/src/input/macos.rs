@@ -8,6 +8,9 @@
 
 use std::ffi::c_void;
 
+use super::state::ScrollAccumulator;
+use super::{Button, DisplayBounds, InputInjector, Point};
+
 type CGEventRef = *mut c_void;
 type CGEventSourceRef = *mut c_void;
 type CFTypeRef = *const c_void;
@@ -79,6 +82,58 @@ extern "C" {
     fn CFRelease(cf: CFTypeRef);
 }
 
+/// `CGEventType` values for mouse events.
+mod event_type {
+    pub const LEFT_MOUSE_DOWN: u32 = 1;
+    pub const LEFT_MOUSE_UP: u32 = 2;
+    pub const RIGHT_MOUSE_DOWN: u32 = 3;
+    pub const RIGHT_MOUSE_UP: u32 = 4;
+    pub const MOUSE_MOVED: u32 = 5;
+    pub const LEFT_MOUSE_DRAGGED: u32 = 6;
+    pub const RIGHT_MOUSE_DRAGGED: u32 = 7;
+    pub const OTHER_MOUSE_DOWN: u32 = 25;
+    pub const OTHER_MOUSE_UP: u32 = 26;
+    pub const OTHER_MOUSE_DRAGGED: u32 = 27;
+}
+
+/// The `CGMouseButton` number of `button`.
+const fn cg_button(button: Button) -> u32 {
+    match button {
+        Button::Left => 0,
+        Button::Right => 1,
+        Button::Middle => 2,
+        Button::Back => 3,
+        Button::Forward => 4,
+    }
+}
+
+/// The event type for pressing (`down`) or releasing `button`.
+const fn button_event_type(button: Button, down: bool) -> u32 {
+    use event_type::{
+        LEFT_MOUSE_DOWN, LEFT_MOUSE_UP, OTHER_MOUSE_DOWN, OTHER_MOUSE_UP, RIGHT_MOUSE_DOWN,
+        RIGHT_MOUSE_UP,
+    };
+    match (button, down) {
+        (Button::Left, true) => LEFT_MOUSE_DOWN,
+        (Button::Left, false) => LEFT_MOUSE_UP,
+        (Button::Right, true) => RIGHT_MOUSE_DOWN,
+        (Button::Right, false) => RIGHT_MOUSE_UP,
+        (_, true) => OTHER_MOUSE_DOWN,
+        (_, false) => OTHER_MOUSE_UP,
+    }
+}
+
+/// The event type for moving the pointer, dragging with `dragging` if set.
+const fn move_event_type(dragging: Option<Button>) -> u32 {
+    use event_type::{LEFT_MOUSE_DRAGGED, MOUSE_MOVED, OTHER_MOUSE_DRAGGED, RIGHT_MOUSE_DRAGGED};
+    match dragging {
+        None => MOUSE_MOVED,
+        Some(Button::Left) => LEFT_MOUSE_DRAGGED,
+        Some(Button::Right) => RIGHT_MOUSE_DRAGGED,
+        Some(_) => OTHER_MOUSE_DRAGGED,
+    }
+}
+
 /// An owned `CGEvent`, released on drop.
 struct Event(CGEventRef);
 
@@ -111,4 +166,97 @@ impl Drop for Event {
         // SAFETY: we hold the only reference this type took.
         unsafe { CFRelease(self.0.cast_const()) };
     }
+}
+
+/// Posts input on one display through CoreGraphics.
+#[derive(Debug)]
+pub struct MacInjector {
+    /// The display input lands on; 0 follows the main display.
+    display_id: u32,
+    /// Source that marks events as coming from the HID system, or null for
+    /// the default source if it could not be made.
+    source: CGEventSourceRef,
+    scroll: ScrollAccumulator,
+}
+
+// SAFETY: the event source is an immutable CoreFoundation object that
+// CoreGraphics allows to be used from any thread, and the injector is only
+// used from one thread at a time (`&mut self`).
+unsafe impl Send for MacInjector {}
+
+impl MacInjector {
+    /// An injector for display `display_id` (0 for the main display).
+    ///
+    /// # Errors
+    /// Fails when the display does not exist.
+    pub fn new(display_id: u32) -> Result<Self, String> {
+        // SAFETY: plain constructor; a null result is handled.
+        let source = unsafe { CGEventSourceCreate(EVENT_SOURCE_STATE_HID_SYSTEM) };
+        let injector = Self {
+            display_id,
+            source,
+            scroll: ScrollAccumulator::default(),
+        };
+        if injector.bounds().is_none() {
+            return Err(format!("display {display_id} is not connected"));
+        }
+        Ok(injector)
+    }
+
+    fn mouse_event(&self, kind: u32, p: Point, button: Button) -> Option<Event> {
+        let position = CGPoint { x: p.x, y: p.y };
+        // SAFETY: the source is ours or null, which CoreGraphics accepts.
+        Event::from_raw(unsafe {
+            CGEventCreateMouseEvent(self.source, kind, position, cg_button(button))
+        })
+    }
+}
+
+impl Drop for MacInjector {
+    fn drop(&mut self) {
+        if !self.source.is_null() {
+            // SAFETY: the source came from CGEventSourceCreate, +1.
+            unsafe { CFRelease(self.source.cast_const()) };
+        }
+    }
+}
+
+impl InputInjector for MacInjector {
+    fn bounds(&self) -> Option<DisplayBounds> {
+        // SAFETY: plain queries; an unknown display gives an empty rect.
+        let rect = unsafe {
+            let id = if self.display_id == 0 {
+                CGMainDisplayID()
+            } else {
+                self.display_id
+            };
+            CGDisplayBounds(id)
+        };
+        let bounds = DisplayBounds::new(
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+        );
+        bounds.is_usable().then_some(bounds)
+    }
+
+    fn move_to(&mut self, p: Point, dragging: Option<Button>, flags: u64) {
+        // The button of a plain move is ignored by CoreGraphics.
+        let button = dragging.unwrap_or(Button::Left);
+        if let Some(event) = self.mouse_event(move_event_type(dragging), p, button) {
+            event.post(flags);
+        }
+    }
+
+    fn button(&mut self, b: Button, down: bool, p: Point, click_count: i64, flags: u64) {
+        if let Some(event) = self.mouse_event(button_event_type(b, down), p, b) {
+            event.set_click_state(click_count);
+            event.post(flags);
+        }
+    }
+
+    fn scroll(&mut self, _dx: f32, _dy: f32, _precise: bool, _flags: u64) {}
+
+    fn key(&mut self, _keycode: u16, _down: bool, _flags: u64) {}
 }
