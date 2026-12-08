@@ -77,6 +77,50 @@ pub fn clamp_scroll(dx: f32, dy: f32, precise: bool) -> (f32, f32) {
     (clamp(dx), clamp(dy))
 }
 
+/// Turns fractional scroll deltas into whole steps without losing the
+/// fractions.
+///
+/// The macOS scroll event takes whole lines or pixels, while a high
+/// resolution wheel or a touchpad sends a fraction of a line at a time.
+/// Rounding each event alone would drop those, so the remainder carries to
+/// the next event on the same axis. Changing between lines and pixels
+/// starts over.
+#[derive(Debug, Default)]
+pub struct ScrollAccumulator {
+    precise: bool,
+    x: f32,
+    y: f32,
+}
+
+impl ScrollAccumulator {
+    /// Adds (`dx`, `dy`) and returns the whole steps to send now.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn add(&mut self, dx: f32, dy: f32, precise: bool) -> (i32, i32) {
+        if precise != self.precise {
+            *self = Self {
+                precise,
+                ..Self::default()
+            };
+        }
+        self.x += dx;
+        self.y += dy;
+        // Truncation toward zero keeps the sign of the carried remainder; a
+        // value a rounding error short of a whole step still counts as one.
+        // The values are bounded by clamp_scroll, far inside i32.
+        let whole = |v: f32| {
+            if (v - v.round()).abs() < 1e-4 {
+                v.round()
+            } else {
+                v.trunc()
+            }
+        };
+        let (whole_x, whole_y) = (whole(self.x), whole(self.y));
+        self.x -= whole_x;
+        self.y -= whole_y;
+        (whole_x as i32, whole_y as i32)
+    }
+}
+
 /// Counts presses into single, double and triple clicks.
 ///
 /// The viewer sends plain presses; macOS needs each press to say which click
@@ -214,5 +258,25 @@ mod tests {
     fn test_non_finite_scroll_is_dropped() {
         assert_eq!(clamp_scroll(f32::NAN, 2.0, false), (0.0, 2.0));
         assert_eq!(clamp_scroll(1.0, f32::INFINITY, true), (1.0, 0.0));
+    }
+
+    #[test]
+    fn test_scroll_fractions_carry_to_the_next_event() {
+        let mut acc = ScrollAccumulator::default();
+        assert_eq!(acc.add(0.0, 0.4, false), (0, 0));
+        assert_eq!(acc.add(0.0, 0.4, false), (0, 0));
+        assert_eq!(acc.add(0.0, 0.4, false), (0, 1));
+        assert_eq!(acc.add(-0.75, -0.2, false), (0, 0));
+        assert_eq!(acc.add(-0.75, -1.0, false), (-1, -1));
+        // x carries -0.5 from the last event.
+        assert_eq!(acc.add(3.5, 0.0, false), (3, 0));
+    }
+
+    #[test]
+    fn test_switching_scroll_units_drops_the_remainder() {
+        let mut acc = ScrollAccumulator::default();
+        assert_eq!(acc.add(0.0, 0.9, false), (0, 0));
+        assert_eq!(acc.add(0.0, 0.5, true), (0, 0));
+        assert_eq!(acc.add(0.0, 0.5, true), (0, 1));
     }
 }
