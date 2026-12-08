@@ -30,6 +30,7 @@ use crate::cli::CaptureSource;
 use crate::clock::ClockController;
 use crate::encode::EncodePipeline;
 use crate::error::HostError;
+use crate::input::{state::InputController, worker::InputWorker};
 use crate::network::{ControlDispatcher, DataSender, NetworkManager, RetransmitCache};
 use crate::session::{
     auth::HostAuthenticator, devices::DeviceRegistry, pairing::PairingHandler, HostSession,
@@ -446,6 +447,11 @@ impl HostApp {
                             // viewer can ask for lost ones instead of a keyframe.
                             let retransmits = Arc::new(RetransmitCache::new());
 
+                            // Replays the viewer's mouse and keyboard on the display
+                            // being captured, when the session allows it. Dropping
+                            // it releases everything the viewer still held.
+                            let input = Self::start_input(&cfg, target);
+
                             // Spawn Control stream reader to process VsyncReport & telemetry (#110, #111)
                             let capture_for_ctrl = capture.clone();
                             let abr_for_ctrl = abr.clone();
@@ -455,6 +461,7 @@ impl HostApp {
                             tokio::spawn(async move {
                                 use renderd_net::framing::recv_control;
                                 use renderd_proto::generated::renderd::envelope::Payload;
+                                let mut input_dropped_logged = false;
                                 while let Ok(envelope) = recv_control(&mut recv_stream).await {
                                     match envelope.payload {
                                         Some(Payload::VsyncReport(report)) => {
@@ -499,8 +506,25 @@ impl HostApp {
                                                 &retransmits_for_ctrl,
                                             );
                                         }
+                                        Some(Payload::Input(event)) => {
+                                            if let Some(input) = &input {
+                                                input.send(event);
+                                            } else if !input_dropped_logged {
+                                                input_dropped_logged = true;
+                                                tracing::debug!(
+                                                    "Viewer sent input but input is off for this session; dropping it"
+                                                );
+                                            }
+                                        }
                                         _ => {}
                                     }
+                                }
+                                // The stream closed with the connection: release
+                                // every key and button the viewer still held. The
+                                // join waits for queued events, so keep it off the
+                                // runtime's workers.
+                                if let Some(input) = input {
+                                    tokio::task::spawn_blocking(move || drop(input));
                                 }
                             });
 
@@ -755,6 +779,57 @@ impl HostApp {
         (Self::mirror_target(host_cfg), None)
     }
 
+    /// The display remote input lands on when capturing `target`: the
+    /// captured display itself (0 for the main display), or `None` when the
+    /// target is not a host display input can reach.
+    #[allow(unreachable_patterns)]
+    const fn input_display(target: CaptureTarget) -> Option<u32> {
+        match target {
+            CaptureTarget::MainDisplay => Some(0),
+            CaptureTarget::Display(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Starts replaying the viewer's input on the display `target` captures,
+    /// when `cfg` turned input on for the session.
+    ///
+    /// The viewer was told input is on, so a failure here only means its
+    /// events are dropped; it is logged as a warning.
+    fn start_input(
+        cfg: &renderd_proto::generated::renderd::SessionConfig,
+        target: CaptureTarget,
+    ) -> Option<InputWorker> {
+        if !cfg.input_enabled {
+            return None;
+        }
+        let Some(display_id) = Self::input_display(target) else {
+            tracing::warn!(
+                ?target,
+                "Remote input cannot reach this capture target; input dropped"
+            );
+            return None;
+        };
+        let injector = match crate::input::platform_injector(display_id) {
+            Ok(injector) => injector,
+            Err(e) => {
+                tracing::warn!("Remote input could not start: {e}");
+                return None;
+            }
+        };
+        let controller = InputController::new(injector).with_picture_size(cfg.width, cfg.height);
+        match InputWorker::spawn(controller) {
+            Ok(worker) => {
+                tracing::info!(display_id, "Replaying the viewer's mouse and keyboard");
+                Some(worker)
+            }
+            Err(e) => {
+                tracing::warn!("Remote input thread did not start: {e}");
+                None
+            }
+        }
+    }
+
     /// The mDNS advertiser for this operating system.
     #[cfg(target_os = "macos")]
     fn platform_advertiser() -> Box<dyn Advertiser> {
@@ -907,6 +982,23 @@ mod tests {
         let config = RenderdConfig::default();
         let app = HostApp::new(config);
         assert!(app.session.is_idle());
+    }
+
+    #[test]
+    fn test_input_follows_the_captured_display() {
+        assert_eq!(HostApp::input_display(CaptureTarget::MainDisplay), Some(0));
+        assert_eq!(HostApp::input_display(CaptureTarget::Display(7)), Some(7));
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(HostApp::input_display(CaptureTarget::TestPattern), None);
+            assert_eq!(HostApp::input_display(CaptureTarget::VirtualMonitor), None);
+        }
+    }
+
+    #[test]
+    fn test_input_does_not_start_when_the_session_has_it_off() {
+        let cfg = renderd_proto::generated::renderd::SessionConfig::default();
+        assert!(HostApp::start_input(&cfg, CaptureTarget::MainDisplay).is_none());
     }
 
     #[cfg(target_os = "linux")]
