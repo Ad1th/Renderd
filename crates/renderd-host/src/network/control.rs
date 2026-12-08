@@ -158,6 +158,7 @@ impl ControlDispatcher {
             initial_bitrate_kbps: host_config.max_bitrate_kbps,
             codec_extra_data: vec![],
             phase_sync_enabled: host_config.vsync_phase_sync,
+            input_enabled: false,
         };
 
         let config_env = Envelope {
