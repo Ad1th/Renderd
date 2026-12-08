@@ -256,7 +256,30 @@ impl InputInjector for MacInjector {
         }
     }
 
-    fn scroll(&mut self, _dx: f32, _dy: f32, _precise: bool, _flags: u64) {}
+    /// Scroll signs: the protocol's positive `dy` moves the content down,
+    /// which is the wheel turned away from the user. CoreGraphics' first
+    /// wheel axis is positive for the same turn, so `dy` goes over as is.
+    /// Positive `dx` moves the content right, which is also positive on the
+    /// second axis. The deltas say which way the content moves, so the
+    /// viewer's wheel scrolls the way it does on its own desktop whatever
+    /// the Mac's natural scrolling setting is, as long as macOS does not
+    /// flip posted events by that setting (to confirm on a Mac).
+    fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64) {
+        let (x, y) = self.scroll.add(dx, dy, precise);
+        if x == 0 && y == 0 {
+            return;
+        }
+        let units = if precise {
+            SCROLL_UNIT_PIXEL
+        } else {
+            SCROLL_UNIT_LINE
+        };
+        // SAFETY: the source is ours or null, which CoreGraphics accepts.
+        let raw = unsafe { CGEventCreateScrollWheelEvent2(self.source, units, 2, y, x, 0) };
+        if let Some(event) = Event::from_raw(raw) {
+            event.post(flags);
+        }
+    }
 
     fn key(&mut self, keycode: u16, down: bool, flags: u64) {
         // SAFETY: the source is ours or null, which CoreGraphics accepts.
