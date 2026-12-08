@@ -9,10 +9,70 @@
 // The injector that calls into this module lands separately.
 #![allow(dead_code)]
 
+// Virtual key codes from Carbon HIToolbox/Events.h. The ANSI names give the
+// key position on a US layout; the active input source picks the character.
+
+const KVK_ANSI_A: u16 = 0x00;
+const KVK_ANSI_S: u16 = 0x01;
+const KVK_ANSI_D: u16 = 0x02;
+const KVK_ANSI_F: u16 = 0x03;
+const KVK_ANSI_H: u16 = 0x04;
+const KVK_ANSI_G: u16 = 0x05;
+const KVK_ANSI_Z: u16 = 0x06;
+const KVK_ANSI_X: u16 = 0x07;
+const KVK_ANSI_C: u16 = 0x08;
+const KVK_ANSI_V: u16 = 0x09;
+const KVK_ANSI_B: u16 = 0x0B;
+const KVK_ANSI_Q: u16 = 0x0C;
+const KVK_ANSI_W: u16 = 0x0D;
+const KVK_ANSI_E: u16 = 0x0E;
+const KVK_ANSI_R: u16 = 0x0F;
+const KVK_ANSI_Y: u16 = 0x10;
+const KVK_ANSI_T: u16 = 0x11;
+const KVK_ANSI_O: u16 = 0x1F;
+const KVK_ANSI_U: u16 = 0x20;
+const KVK_ANSI_I: u16 = 0x22;
+const KVK_ANSI_P: u16 = 0x23;
+const KVK_ANSI_L: u16 = 0x25;
+const KVK_ANSI_J: u16 = 0x26;
+const KVK_ANSI_K: u16 = 0x28;
+const KVK_ANSI_N: u16 = 0x2D;
+const KVK_ANSI_M: u16 = 0x2E;
+
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
 #[must_use]
 pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
-    let _ = usage;
-    None
+    let code = match usage {
+        // Letters: HID 0x04 (A) to 0x1D (Z).
+        0x04 => KVK_ANSI_A,
+        0x05 => KVK_ANSI_B,
+        0x06 => KVK_ANSI_C,
+        0x07 => KVK_ANSI_D,
+        0x08 => KVK_ANSI_E,
+        0x09 => KVK_ANSI_F,
+        0x0A => KVK_ANSI_G,
+        0x0B => KVK_ANSI_H,
+        0x0C => KVK_ANSI_I,
+        0x0D => KVK_ANSI_J,
+        0x0E => KVK_ANSI_K,
+        0x0F => KVK_ANSI_L,
+        0x10 => KVK_ANSI_M,
+        0x11 => KVK_ANSI_N,
+        0x12 => KVK_ANSI_O,
+        0x13 => KVK_ANSI_P,
+        0x14 => KVK_ANSI_Q,
+        0x15 => KVK_ANSI_R,
+        0x16 => KVK_ANSI_S,
+        0x17 => KVK_ANSI_T,
+        0x18 => KVK_ANSI_U,
+        0x19 => KVK_ANSI_V,
+        0x1A => KVK_ANSI_W,
+        0x1B => KVK_ANSI_X,
+        0x1C => KVK_ANSI_Y,
+        0x1D => KVK_ANSI_Z,
+        // MARK: more rows
+        _ => return None,
+    };
+    Some(code)
 }
