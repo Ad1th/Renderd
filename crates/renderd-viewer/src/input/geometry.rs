@@ -55,6 +55,26 @@ pub fn picture_rect(window: (u32, u32), picture: (u32, u32)) -> PictureRect {
     }
 }
 
+/// Maps a cursor position in window physical pixels to picture coordinates,
+/// (0, 0) at the picture's top-left and (1, 1) at its bottom-right.
+///
+/// Returns `None` when the position is on a black bar or outside the window,
+/// or when nothing is drawn.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn to_normalized(rect: PictureRect, pos: (f64, f64)) -> Option<(f32, f32)> {
+    if rect.is_empty() {
+        return None;
+    }
+    let nx = (pos.0 - rect.x) / rect.w;
+    let ny = (pos.1 - rect.y) / rect.h;
+    if (0.0..=1.0).contains(&nx) && (0.0..=1.0).contains(&ny) {
+        Some((nx as f32, ny as f32))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +90,15 @@ mod tests {
                 h: 1080.0
             }
         );
+    }
+
+    #[test]
+    fn test_exact_fit_maps_corners_and_center() {
+        let rect = picture_rect((1920, 1080), (1920, 1080));
+        assert_eq!(to_normalized(rect, (0.0, 0.0)), Some((0.0, 0.0)));
+        assert_eq!(to_normalized(rect, (960.0, 540.0)), Some((0.5, 0.5)));
+        assert_eq!(to_normalized(rect, (1920.0, 1080.0)), Some((1.0, 1.0)));
+        assert_eq!(to_normalized(rect, (-1.0, 10.0)), None);
+        assert_eq!(to_normalized(rect, (10.0, 1081.0)), None);
     }
 }
