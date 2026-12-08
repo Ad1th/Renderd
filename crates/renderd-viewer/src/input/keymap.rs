@@ -111,6 +111,11 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::Delete => 0x4C,
         KeyCode::End => 0x4D,
         KeyCode::PageDown => 0x4E,
+        // Arrows.
+        KeyCode::ArrowRight => 0x4F,
+        KeyCode::ArrowLeft => 0x50,
+        KeyCode::ArrowDown => 0x51,
+        KeyCode::ArrowUp => 0x52,
         _ => return None,
     };
     Some(usage)
@@ -272,6 +277,14 @@ mod tests {
         for (i, code) in (0x46u32..).zip(keys) {
             assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
         }
+    }
+
+    #[test]
+    fn test_arrow_keys() {
+        assert_eq!(keycode_to_hid(KeyCode::ArrowRight), Some(0x4F));
+        assert_eq!(keycode_to_hid(KeyCode::ArrowLeft), Some(0x50));
+        assert_eq!(keycode_to_hid(KeyCode::ArrowDown), Some(0x51));
+        assert_eq!(keycode_to_hid(KeyCode::ArrowUp), Some(0x52));
     }
 
     #[test]
