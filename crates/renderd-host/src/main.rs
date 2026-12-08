@@ -10,6 +10,8 @@ mod encode;
 mod error;
 #[cfg(not(target_os = "macos"))]
 mod frame;
+// Wired into the session in app.rs once the controller is complete.
+#[allow(dead_code)]
 mod input;
 mod network;
 mod panic;
