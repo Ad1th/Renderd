@@ -265,6 +265,9 @@ pub struct InputController<I: InputInjector> {
     modifiers: ModifierState,
     /// Where the pointer was last put, for releases that carry no position.
     last_point: Option<Point>,
+    /// Size of the streamed picture in pixels, to turn precise scroll
+    /// pixels into display points.
+    picture: Option<(u32, u32)>,
 }
 
 impl<I: InputInjector> InputController<I> {
@@ -276,7 +279,20 @@ impl<I: InputInjector> InputController<I> {
             clicks: ClickTracker::default(),
             modifiers: ModifierState::default(),
             last_point: None,
+            picture: None,
         }
+    }
+
+    /// Sets the size of the streamed picture, `width` x `height` pixels.
+    ///
+    /// Precise scroll deltas arrive in its pixels; without a size they are
+    /// taken as display points.
+    #[must_use]
+    pub const fn with_picture_size(mut self, width: u32, height: u32) -> Self {
+        if width > 0 && height > 0 {
+            self.picture = Some((width, height));
+        }
+        self
     }
 
     /// The injector, for inspection.
@@ -299,6 +315,7 @@ impl<I: InputInjector> InputController<I> {
                     self.pointer_button(button, b.pressed, b.x, b.y, now);
                 }
             }
+            Some(Event::Scroll(s)) => self.scroll(s.dx, s.dy, s.precise),
             _ => {}
         }
     }
@@ -339,6 +356,26 @@ impl<I: InputInjector> InputController<I> {
         self.last_point = Some(p);
         let flags = self.modifiers.flags();
         self.injector.button(button, pressed, p, count, flags);
+    }
+
+    /// Scrolls by (`dx`, `dy`) lines, or picture pixels when `precise`.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    fn scroll(&mut self, dx: f32, dy: f32, precise: bool) {
+        let (mut dx, mut dy) = clamp_scroll(dx, dy, precise);
+        if precise {
+            if let (Some((width, height)), Some(bounds)) = (self.picture, self.injector.bounds()) {
+                // Picture pixels to display points: the picture covers the
+                // whole display, so the scale is display size over picture
+                // size on each axis.
+                dx = (f64::from(dx) * bounds.width / f64::from(width)) as f32;
+                dy = (f64::from(dy) * bounds.height / f64::from(height)) as f32;
+            }
+        }
+        if dx == 0.0 && dy == 0.0 {
+            return;
+        }
+        let flags = self.modifiers.flags();
+        self.injector.scroll(dx, dy, precise, flags);
     }
 }
 
