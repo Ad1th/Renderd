@@ -2,6 +2,7 @@
 
 import * as api from "./api.js";
 import * as spark from "./spark.js";
+import { pinFresh, secondsLeft, spaced } from "./pin.js";
 import { size } from "./format.js";
 import { availableOn, describe, labels, stageLabels } from "./view.js";
 
@@ -14,7 +15,13 @@ const state = {
   access: "unneeded",
   bitrates: [],
   typedHostError: "",
+  // When the host's current PIN first arrived, to stop showing it once the
+  // host has moved on to a new one.
+  pinSeen: { pin: null, at: null },
 };
+
+/** Ticks once a second while a PIN shows, for its countdown. */
+let pinTimer = null;
 
 /** Whether a session is in progress, so options are locked. */
 const running = () => !["stopped", "failed"].includes(state.status.phase);
@@ -67,6 +74,7 @@ function renderPanel() {
   $("address").textContent = view.address ?? "";
 
   renderStats(view.stats);
+  renderPin(view.pin);
 
   $("notice").hidden = !view.notice;
   if (view.notice) {
@@ -87,6 +95,22 @@ function renderPanel() {
   $("host-error").textContent = state.typedHostError;
   $("host-error").hidden = !state.typedHostError;
   if (view.connectForm) renderRecent();
+}
+
+function renderPin(pin) {
+  if (pin !== state.pinSeen.pin) state.pinSeen = { pin, at: pin ? Date.now() : null };
+  const now = Date.now();
+  const show = Boolean(pin) && pinFresh(state.pinSeen.at, now);
+  $("pin-row").hidden = !show;
+  $("pin").textContent = show ? spaced(pin) : "";
+  $("pin-left").textContent = show ? `${secondsLeft(state.pinSeen.at, now)} s left` : "";
+
+  if (show && !pinTimer) {
+    pinTimer = setInterval(render, 1000);
+  } else if (!show && pinTimer) {
+    clearInterval(pinTimer);
+    pinTimer = null;
+  }
 }
 
 function renderRecent() {

@@ -94,6 +94,36 @@ h1 {
   height: 42px;
 }
 
+/* The pairing PIN a new viewer has to type. */
+.pin {
+  margin-top: 20px;
+}
+
+.pin-label {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.pin .address {
+  margin-top: 0;
+  height: 44px;
+}
+
+.pin code {
+  font-size: 20px;
+  letter-spacing: 3px;
+}
+
+.pin-left {
+  padding-right: 14px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* Three live numbers. */
 .stats {
   display: grid;
