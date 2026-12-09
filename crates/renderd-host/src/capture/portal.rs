@@ -651,6 +651,18 @@ async fn serve_input(
         }
     }
     input::withdraw(published);
+    // The viewer's last releases may still be queued: replay them before
+    // the session closes, so nothing it held stays down.
+    let mut rest = Vec::new();
+    while let Ok(request) = inbox.try_recv() {
+        rest.push(request);
+    }
+    for request in input::coalesce(rest) {
+        replay.perform(request).await;
+    }
+    if replay.scrolling {
+        replay.finish_scroll().await;
+    }
 }
 
 /// Replays requests on a remote desktop session.
