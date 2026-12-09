@@ -221,6 +221,7 @@ impl InputForwarder {
             }
             to_normalized_clamped(self.rect, pos)
         };
+        self.flush_move();
         self.send(Event::PointerButton(PointerButton {
             button: code,
             pressed,
@@ -243,6 +244,15 @@ impl InputForwarder {
     #[must_use]
     pub const fn has_pending_move(&self) -> bool {
         self.move_pending
+    }
+
+    /// Sends the waiting move now, so what follows it lands in the right
+    /// place.
+    fn flush_move(&mut self) {
+        if let Some((x, y)) = self.coalescer.flush() {
+            self.send_move(x, y);
+        }
+        self.move_pending = false;
     }
 
     fn send_move(&self, x: f32, y: f32) {
@@ -449,6 +459,18 @@ mod tests {
         fwd.on_mouse_button(WinitButton::Left, true);
         fwd.on_mouse_button(WinitButton::Left, false);
         assert_eq!(drain(&mut source), vec![]);
+    }
+
+    #[test]
+    fn a_pending_move_goes_before_the_button() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((100.0, 50.0), Instant::now());
+        fwd.on_mouse_button(WinitButton::Left, true);
+        assert!(!fwd.has_pending_move());
+        assert_eq!(
+            drain(&mut source),
+            vec![moved(0.1, 0.1), button(MouseButton::Left, true, 0.1, 0.1)]
+        );
     }
 
     #[test]
