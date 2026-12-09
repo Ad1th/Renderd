@@ -98,7 +98,7 @@ The host has the same two modes as on macOS, set with `--mode extend` or `--mode
 
 ## Control from the viewer (remote input)
 
-A Linux host can let the viewer use its mouse and keyboard. Turn it on as on macOS: **Allow control** in the desktop app's settings, `renderd-host --remote-input`, or `remote_input = true` under `[host]`. It is off by default and always turns on PIN pairing.
+A Linux host can let the viewer use its mouse and keyboard. Turn it on as on macOS: **Allow control from the other computer** in the desktop app's settings, `renderd-host --remote-input`, or `remote_input = true` under `[host]`. It is off by default and always turns on PIN pairing.
 
 Input goes through the desktop's Remote Desktop portal, the same way GNOME's and KDE's own remote desktop tools work. With control on, the host asks for the screen and for the keyboard and pointer together, so the desktop shows one dialog, not two. Leave **Allow remote interaction** (the wording varies by desktop) turned on in that dialog, or the viewer can only watch. Your choice can be remembered like a screen choice; the token goes in `remote-desktop-restore-token` (or `remote-desktop-restore-token-virtual` in extend mode) next to the screen sharing ones.
 
