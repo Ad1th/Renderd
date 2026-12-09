@@ -383,7 +383,7 @@ impl<I: InputInjector> InputController<I> {
 mod tests {
     use super::*;
     use crate::input::geometry::DisplayBounds;
-    use renderd_proto::generated::renderd::{PointerButton, PointerMove};
+    use renderd_proto::generated::renderd::{PointerButton, PointerMove, Scroll};
 
     /// One call the controller made on the injector.
     #[derive(Debug, Clone, PartialEq)]
@@ -650,6 +650,41 @@ mod tests {
                 Call::Move(Point::new(350.0, 50.0), Some(Button::Left), 0),
                 Call::Button(Button::Left, false, Point::new(350.0, 50.0), 1, 0),
                 Call::Move(Point::new(600.0, 50.0), None, 0),
+            ]
+        );
+    }
+
+    fn scroll(dx: f32, dy: f32, precise: bool) -> InputEvent {
+        ev(Event::Scroll(Scroll { dx, dy, precise }))
+    }
+
+    #[test]
+    fn test_line_scrolls_are_clamped_and_empty_ones_dropped() {
+        let mut c = controller();
+        c.handle(&scroll(0.0, -3.0, false));
+        c.handle(&scroll(0.0, 0.0, false));
+        c.handle(&scroll(f32::NAN, 0.0, false));
+        c.handle(&scroll(400.0, 1.5, false));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Scroll(0.0, -3.0, false, 0),
+                Call::Scroll(50.0, 1.5, false, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_precise_scrolls_scale_picture_pixels_to_points() {
+        // The picture has twice the display's resolution on each axis.
+        let mut c = controller().with_picture_size(2002, 1002);
+        c.handle(&scroll(100.0, -40.0, true));
+        c.handle(&scroll(0.0, 1e6, true));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Scroll(50.0, -20.0, true, 0),
+                Call::Scroll(0.0, 2500.0, true, 0),
             ]
         );
     }
