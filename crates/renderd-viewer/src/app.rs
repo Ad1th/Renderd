@@ -637,9 +637,12 @@ impl App {
 
                         // What the host sends on Stream 0 from here on.
                         // Clipboard and file results are dropped unless the
-                        // host turned their feature on for this session.
+                        // host turned their feature on for this session. A
+                        // feature this viewer did not ask for stays off, even
+                        // if the host says it is on.
                         let features =
-                            renderd_proto::SessionFeatures::from_config(&session_config);
+                            renderd_proto::SessionFeatures::from_config(&session_config)
+                                .both(wanted_features);
                         if features != renderd_proto::SessionFeatures::default() {
                             tracing::info!(
                                 clipboard = features.clipboard,
