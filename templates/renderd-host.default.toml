@@ -88,6 +88,20 @@ quic_mtu = 1350
 # Peer connection timeout in milliseconds
 connect_timeout_ms = 5000
 
+# Rendezvous server ("host:port") that lets a viewer on another network find
+# this host by its code, with no VPN. Leave it out to use the LAN only. When it
+# is set, PIN pairing is always on (crypto.require_pairing), so the code alone
+# is not enough to connect. See "Connect over the internet" in the README.
+# rendezvous = "renderd.xyz:7300"
+
+# SHA-256 of the rendezvous server's certificate, as 64 hex digits. Leave it
+# out to accept any certificate; PIN pairing still protects the session.
+# rendezvous_pin_sha256 = ""
+
+# Use the relay the rendezvous server offers when no direct path works. The
+# relay only forwards encrypted packets.
+relay_allowed = true
+
 [crypto]
 # macOS Keychain service name
 keychain_service = "dev.renderd.daemon"

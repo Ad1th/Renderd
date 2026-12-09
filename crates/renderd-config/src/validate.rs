@@ -72,6 +72,8 @@ impl ValidateConfig for RenderdConfig {
             });
         }
 
+        validate_rendezvous(&self.network)?;
+
         // Validate ABR configuration
         if self.abr.min_bitrate_kbps > self.abr.max_bitrate_kbps {
             return Err(ConfigError::ValidationError {
@@ -160,6 +162,35 @@ fn validate_host(host: &crate::schema::HostConfig) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Shape checks for the rendezvous settings in `[network]`. The name is not
+/// resolved here; that happens when the host or viewer starts.
+fn validate_rendezvous(network: &crate::schema::NetworkConfig) -> Result<(), ConfigError> {
+    if let Some(server) = &network.rendezvous {
+        let port_ok = server.rsplit_once(':').is_some_and(|(host, port)| {
+            !host.is_empty() && port.parse::<u16>().is_ok_and(|p| p != 0)
+        });
+        if !port_ok {
+            return Err(ConfigError::ValidationError {
+                field: "network.rendezvous",
+                reason: format!(
+                    "rendezvous must be host:port, for example renderd.xyz:7300, got '{server}'"
+                ),
+            });
+        }
+    }
+
+    if let Some(pin) = &network.rendezvous_pin_sha256 {
+        if pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ConfigError::ValidationError {
+                field: "network.rendezvous_pin_sha256",
+                reason: "rendezvous_pin_sha256 must be 64 hex digits".to_string(),
+            });
+        }
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -222,6 +253,31 @@ mod tests {
             config.validate(),
             Err(ConfigError::ValidationError {
                 field: "abr.min_bitrate_kbps",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn test_rendezvous_settings_are_checked() {
+        let mut config = RenderdConfig::default();
+        for ok in ["renderd.xyz:7300", "203.0.113.7:7300", "[2001:db8::1]:7300"] {
+            config.network.rendezvous = Some(ok.to_string());
+            assert!(config.validate().is_ok(), "{ok} should be accepted");
+        }
+        for bad in ["renderd.xyz", ":7300", "renderd.xyz:0", "renderd.xyz:port"] {
+            config.network.rendezvous = Some(bad.to_string());
+            assert!(config.validate().is_err(), "{bad} should be rejected");
+        }
+
+        config.network.rendezvous = None;
+        config.network.rendezvous_pin_sha256 = Some("ab".repeat(32));
+        assert!(config.validate().is_ok());
+        config.network.rendezvous_pin_sha256 = Some("xyz".to_string());
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::ValidationError {
+                field: "network.rendezvous_pin_sha256",
                 ..
             })
         ));

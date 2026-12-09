@@ -44,6 +44,17 @@ quic_mtu = 1350
 # Peer connection timeout in milliseconds
 connect_timeout_ms = 5000
 
+# Rendezvous server ("host:port") used with --code to reach a host on another
+# network. --rendezvous on the command line overrides it.
+# rendezvous = "renderd.xyz:7300"
+
+# SHA-256 of the rendezvous server's certificate, as 64 hex digits. Leave it
+# out to accept any certificate; PIN pairing still protects the session.
+# rendezvous_pin_sha256 = ""
+
+# Use the relay the rendezvous server offers when no direct path works.
+relay_allowed = true
+
 [crypto]
 # Windows Credential Manager service name
 keychain_service = "dev.renderd.viewer"

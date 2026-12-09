@@ -288,6 +288,27 @@ pub struct NetworkConfig {
 
     /// Peer connection timeout in milliseconds.
     pub connect_timeout_ms: u64,
+
+    /// Rendezvous server as `host:port` (for example `renderd.xyz:7300`), so
+    /// a host and a viewer on different networks can find each other. `None`
+    /// (the default) uses the LAN only. A host with this set always requires
+    /// PIN pairing.
+    #[serde(default)]
+    pub rendezvous: Option<String>,
+
+    /// SHA-256 of the rendezvous server's certificate, as hex. `None` accepts
+    /// any certificate; the session is still protected by PIN pairing.
+    #[serde(default)]
+    pub rendezvous_pin_sha256: Option<String>,
+
+    /// Fall back to the relay the rendezvous server offers when no direct
+    /// path works. The relay only forwards encrypted packets.
+    #[serde(default = "default_relay_allowed")]
+    pub relay_allowed: bool,
+}
+
+const fn default_relay_allowed() -> bool {
+    true
 }
 
 impl Default for NetworkConfig {
@@ -297,6 +318,9 @@ impl Default for NetworkConfig {
             listen_port: 4433,
             quic_mtu: 1350,
             connect_timeout_ms: 5000,
+            rendezvous: None,
+            rendezvous_pin_sha256: None,
+            relay_allowed: true,
         }
     }
 }
@@ -412,6 +436,9 @@ mod tests {
         assert!(config.host.adaptive_resolution);
         assert!(!config.host.smooth_motion, "sharp unless asked for smooth");
         assert!((config.abr.loss_threshold - 0.02).abs() < f32::EPSILON);
+        assert!(config.network.rendezvous.is_none());
+        assert!(config.network.rendezvous_pin_sha256.is_none());
+        assert!(config.network.relay_allowed);
     }
 
     /// Clipboard, files and audio are off on both sides unless asked for.
