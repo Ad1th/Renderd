@@ -118,6 +118,9 @@ const KVK_ANSI_KEYPAD_6: u16 = 0x58;
 const KVK_ANSI_KEYPAD_7: u16 = 0x59;
 const KVK_ANSI_KEYPAD_8: u16 = 0x5B;
 const KVK_ANSI_KEYPAD_9: u16 = 0x5C;
+const KVK_VOLUME_UP: u16 = 0x48;
+const KVK_VOLUME_DOWN: u16 = 0x49;
+const KVK_MUTE: u16 = 0x4A;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -241,6 +244,10 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x62 => KVK_ANSI_KEYPAD_0,
         0x63 => KVK_ANSI_KEYPAD_DECIMAL,
         0x67 => KVK_ANSI_KEYPAD_EQUALS,
+        // Volume keys on the keyboard page.
+        0x7F => KVK_MUTE,
+        0x80 => KVK_VOLUME_UP,
+        0x81 => KVK_VOLUME_DOWN,
         // MARK: more rows
         _ => return None,
     };
@@ -428,5 +435,19 @@ mod tests {
         // Events.h skips 0x5A (F20) between keypad 7 and 8.
         assert_eq!(map(0x5F), 0x59); // keypad 7
         assert_eq!(map(0x60), 0x5B); // keypad 8
+    }
+
+    #[test]
+    fn volume_keys() {
+        assert_eq!(map(0x7F), KVK_MUTE);
+        assert_eq!(map(0x80), KVK_VOLUME_UP);
+        assert_eq!(map(0x81), KVK_VOLUME_DOWN);
+    }
+
+    #[test]
+    fn application_and_power_keys_are_not_mapped() {
+        // macOS has no context menu key, and Power must not reach the host.
+        assert_eq!(hid_to_mac_keycode(0x65), None, "Application");
+        assert_eq!(hid_to_mac_keycode(0x66), None, "Power");
     }
 }
