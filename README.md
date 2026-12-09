@@ -423,6 +423,25 @@ and never passes them on, such as Ctrl+Alt+Del and Win+L, and in some cases Alt+
 computers on a VPN such as [Tailscale](https://tailscale.com) and connect to the Mac's VPN
 address. Never open UDP port 4433 to the internet.
 
+### Clipboard, files and audio
+
+The host can also share its clipboard with the viewer, exchange files with it, and stream its
+audio to it. Each one is off by default, and each one needs both sides to turn it on:
+
+| Feature | Host | Viewer |
+|---|---|---|
+| Clipboard, both ways | `--clipboard` or `clipboard_sync = true` under `[host]` | `--clipboard` or `clipboard = true` under `[viewer]` |
+| Files, both ways | `--file-transfer` or `file_transfer = true` | `--file-transfer` or `file_transfer = true` |
+| Audio, host to viewer | `--audio` or `audio = true` | `--audio` or `audio = true` |
+
+Like remote input, any of them turns on PIN pairing on the host, and the host turns a feature
+on for a session only for a viewer that paired with its PIN.
+
+Received files go to `Downloads/Renderd` in the home folder; set `file_inbox` to change
+that. On the host, `file_outbox` names a folder whose files it sends to the viewer.
+`max_file_bytes` (default 2 GiB) limits the size of one file, and on the host
+`clipboard_max_bytes` (default 16 MiB) limits the clipboard.
+
 ### Running the Applications
 
 **On the macOS host**, start the daemon. It grants itself no permissions — macOS will
@@ -464,6 +483,9 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--decoder <mf\|d3d12>` | `mf` | `mf` uses a Media Foundation decoder MFT, on the GPU (DXVA through D3D11) when `viewer.hw_accel` is on and the MFT supports it. `d3d12` is a development path that does not yet supply DXVA picture parameters. |
 | `--renderer <auto\|soft>` | `auto` | `auto` presents on the GPU through a D3D11 flip-model swap chain and falls back to the CPU renderer if that fails. `soft` forces the CPU renderer. |
 | `--pin <PIN>` | none | The 6-digit PIN a host that requires pairing shows. Also read from `RENDERD_PIN`. |
+| `--clipboard` | off | Ask the host to share the clipboard. See [Clipboard, files and audio](#clipboard-files-and-audio). |
+| `--file-transfer` | off | Ask the host to exchange files. |
+| `--audio` | off | Ask the host for its audio. |
 | `--fullscreen` | off | Start borderless fullscreen. |
 | `--exit-with-parent` | off | Close when standard input closes. The desktop app uses this so the viewer never outlives it. |
 | `--width`, `--height` | 1920×1080 | Initial window size. |
@@ -481,6 +503,9 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--log-format <text\|json>` | `text` | `json` writes one object per line, for tools that read the logs. |
 | `--smooth` | off | Favour smooth motion over a sharp picture on a slow link (see below). |
 | `--remote-input` | off | Let the viewer control the mouse and keyboard. Turns on PIN pairing. Same as `host.remote_input = true`. See [Control the Mac from the PC](#control-the-mac-from-the-pc). |
+| `--clipboard` | off | Share the clipboard with a viewer that asks for it. Turns on PIN pairing. Same as `host.clipboard_sync = true`. See [Clipboard, files and audio](#clipboard-files-and-audio). |
+| `--file-transfer` | off | Exchange files with a viewer that asks for it. Turns on PIN pairing. Same as `host.file_transfer = true`. |
+| `--audio` | off | Stream audio to a viewer that asks for it. Turns on PIN pairing. Same as `host.audio = true`. |
 | `--exit-with-parent` | off | Stop when standard input closes. The desktop app uses this so the daemon never outlives it. |
 
 #### If nothing appears
