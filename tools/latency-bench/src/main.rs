@@ -12,6 +12,7 @@ use clap::{Parser, Subcommand};
 use renderd_clock::RollingStats;
 use renderd_frame::{FragmentHeader, ReassemblyBuffer, FLAG_FIRST_FRAG, FLAG_LAST_FRAG};
 
+mod merge;
 mod report;
 
 #[derive(Parser, Debug)]
@@ -50,6 +51,23 @@ enum Commands {
     Report {
         /// CSV file of per-frame stage times.
         file: PathBuf,
+    },
+    /// Join the per-frame CSVs written by `renderd-host --latency-csv` and
+    /// `renderd-viewer --latency-csv` on `frame_id`.
+    ///
+    /// Prints CSV in the format `report` reads to standard output, and what
+    /// was skipped to standard error. Frames missing from either file, or
+    /// with a stage neither daemon could measure, are skipped.
+    Merge {
+        /// CSV written by `renderd-host --latency-csv`.
+        host: PathBuf,
+        /// CSV written by `renderd-viewer --latency-csv`.
+        viewer: PathBuf,
+        /// Count a stage as 0 ms where it has no value instead of skipping
+        /// the frame (for example `capture`, which the host leaves empty).
+        /// May be given more than once.
+        #[arg(long, value_name = "STAGE")]
+        assume_zero: Vec<String>,
     },
 }
 
@@ -133,6 +151,11 @@ fn main() -> ExitCode {
             println!("Calculated p99: {}", stats.percentile(99.0));
         }
         Commands::Report { file } => return run_report(&file),
+        Commands::Merge {
+            host,
+            viewer,
+            assume_zero,
+        } => return run_merge(&host, &viewer, &assume_zero),
         Commands::Budget => {
             println!("============================================================");
             println!("        RENDERD PIPELINE LATENCY TARGET BUDGET (RFC-0002 §19)");
@@ -177,6 +200,42 @@ fn run_report(file: &std::path::Path) -> ExitCode {
         }
         Err(e) => {
             eprintln!("{}: {e}", file.display());
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Prints the merged CSV of `host` and `viewer`: exit 0 when at least one
+/// frame joined, 1 when none did, 2 when a file cannot be read.
+fn run_merge(host: &std::path::Path, viewer: &std::path::Path, assume_zero: &[String]) -> ExitCode {
+    for stage in assume_zero {
+        if !report::STAGES
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(stage))
+        {
+            eprintln!("--assume-zero: `{stage}` is not a stage");
+            return ExitCode::from(2);
+        }
+    }
+    let read = |path: &std::path::Path| {
+        std::fs::read_to_string(path).map_err(|e| eprintln!("cannot read {}: {e}", path.display()))
+    };
+    let (Ok(host_text), Ok(viewer_text)) = (read(host), read(viewer)) else {
+        return ExitCode::from(2);
+    };
+    let zero: Vec<&str> = assume_zero.iter().map(String::as_str).collect();
+    match merge::merge(&host_text, &viewer_text, &zero) {
+        Ok(merged) => {
+            print!("{}", merged.csv);
+            eprint!("{}", merged.summary());
+            if merged.joined > 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(e) => {
+            eprintln!("{e}");
             ExitCode::from(2)
         }
     }
