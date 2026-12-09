@@ -100,4 +100,34 @@ mod tests {
         assert_eq!(left.to_global(0.0, 0.0), Some(Point::new(-2560.0, -200.0)));
         assert_eq!(left.to_global(1.0, 1.0), Some(Point::new(-1.0, 1239.0)));
     }
+
+    #[test]
+    fn test_out_of_range_coordinates_clamp_to_the_edge() {
+        assert_eq!(MAIN.to_global(-0.5, 2.0), Some(Point::new(0.0, 1079.0)));
+        assert_eq!(MAIN.to_global(7.0, -1e9), Some(Point::new(1919.0, 0.0)));
+    }
+
+    #[test]
+    fn test_non_finite_coordinates_are_rejected() {
+        assert_eq!(MAIN.to_global(f32::NAN, 0.5), None);
+        assert_eq!(MAIN.to_global(0.5, f32::INFINITY), None);
+        assert_eq!(MAIN.to_global(f32::NEG_INFINITY, 0.5), None);
+    }
+
+    #[test]
+    fn test_unusable_bounds_are_rejected() {
+        assert_eq!(
+            DisplayBounds::new(0.0, 0.0, 0.0, 1080.0).to_global(0.5, 0.5),
+            None
+        );
+        assert_eq!(
+            DisplayBounds::new(f64::NAN, 0.0, 10.0, 10.0).to_global(0.5, 0.5),
+            None
+        );
+        // A display one point wide still has a point to land on.
+        assert_eq!(
+            DisplayBounds::new(5.0, 5.0, 1.0, 1.0).to_global(1.0, 1.0),
+            Some(Point::new(5.0, 5.0))
+        );
+    }
 }
