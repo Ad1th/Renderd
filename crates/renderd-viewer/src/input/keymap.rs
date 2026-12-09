@@ -55,6 +55,19 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::Backspace => 0x2A,
         KeyCode::Tab => 0x2B,
         KeyCode::Space => 0x2C,
+        // Punctuation, named by its position on a US layout. 0x32 (Non-US #)
+        // has no winit code of its own: that key reports Backslash.
+        KeyCode::Minus => 0x2D,
+        KeyCode::Equal => 0x2E,
+        KeyCode::BracketLeft => 0x2F,
+        KeyCode::BracketRight => 0x30,
+        KeyCode::Backslash => 0x31,
+        KeyCode::Semicolon => 0x33,
+        KeyCode::Quote => 0x34,
+        KeyCode::Backquote => 0x35,
+        KeyCode::Comma => 0x36,
+        KeyCode::Period => 0x37,
+        KeyCode::Slash => 0x38,
         _ => return None,
     };
     Some(usage)
@@ -125,6 +138,26 @@ mod tests {
         assert_eq!(keycode_to_hid(KeyCode::Backspace), Some(0x2A));
         assert_eq!(keycode_to_hid(KeyCode::Tab), Some(0x2B));
         assert_eq!(keycode_to_hid(KeyCode::Space), Some(0x2C));
+    }
+
+    #[test]
+    fn test_punctuation_keys() {
+        let expected = [
+            (KeyCode::Minus, 0x2D),
+            (KeyCode::Equal, 0x2E),
+            (KeyCode::BracketLeft, 0x2F),
+            (KeyCode::BracketRight, 0x30),
+            (KeyCode::Backslash, 0x31),
+            (KeyCode::Semicolon, 0x33),
+            (KeyCode::Quote, 0x34),
+            (KeyCode::Backquote, 0x35),
+            (KeyCode::Comma, 0x36),
+            (KeyCode::Period, 0x37),
+            (KeyCode::Slash, 0x38),
+        ];
+        for (code, usage) in expected {
+            assert_eq!(keycode_to_hid(code), Some(usage), "{code:?}");
+        }
     }
 
     #[test]
