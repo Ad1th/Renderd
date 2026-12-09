@@ -795,6 +795,10 @@ impl App {
             return;
         };
 
+        // The decoded size is the picture on screen. It follows a host
+        // StreamReconfigure, which changes the encoded size mid-session.
+        self.input.set_picture_size(frame.width, frame.height);
+
         let render_start = std::time::Instant::now();
         if let Err(e) = self
             .renderer

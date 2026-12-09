@@ -456,6 +456,9 @@ impl InputForwarder {
 
     /// The size of the streamed picture in its own pixels.
     pub fn set_picture_size(&mut self, width: u32, height: u32) {
+        if self.picture == (width, height) {
+            return;
+        }
         self.picture = (width, height);
         self.rect = picture_rect(self.window, self.picture);
     }
