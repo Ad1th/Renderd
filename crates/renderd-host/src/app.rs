@@ -786,11 +786,17 @@ impl HostApp {
     /// The display remote input lands on when capturing `target`: the
     /// captured display itself (0 for the main display), or `None` when the
     /// target is not a host display input can reach.
+    ///
+    /// On Linux input lands on whatever screen the portal shares, a monitor
+    /// or a virtual one, so the number only says input can reach it; the
+    /// test pattern is no screen at all.
     #[allow(unreachable_patterns)]
     const fn input_display(target: CaptureTarget) -> Option<u32> {
         match target {
             CaptureTarget::MainDisplay => Some(0),
             CaptureTarget::Display(id) => Some(id),
+            #[cfg(target_os = "linux")]
+            CaptureTarget::VirtualMonitor => Some(0),
             _ => None,
         }
     }
@@ -1001,7 +1007,10 @@ mod tests {
         #[cfg(target_os = "linux")]
         {
             assert_eq!(HostApp::input_display(CaptureTarget::TestPattern), None);
-            assert_eq!(HostApp::input_display(CaptureTarget::VirtualMonitor), None);
+            assert_eq!(
+                HostApp::input_display(CaptureTarget::VirtualMonitor),
+                Some(0)
+            );
         }
     }
 
