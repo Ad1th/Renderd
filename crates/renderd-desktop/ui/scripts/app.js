@@ -174,6 +174,12 @@ function render() {
 function onStatus(status) {
   const wasStreaming = state.status?.phase === "streaming";
   state.status = status;
+  // A PIN is used once. After the Mac lets this PC in, the next connect
+  // needs none, so the field is emptied rather than kept around.
+  if (status.role === "viewer" && status.phase === "streaming") {
+    $("pin-input").value = "";
+    state.typedPinError = "";
+  }
   if (status.phase === "streaming") {
     state.bitrates = spark.push(state.bitrates, status.metrics.bitrate_kbps);
   } else if (wasStreaming) {
