@@ -235,7 +235,8 @@ mod tests {
                 content: Some(Content::Image(ClipboardImage {
                     width: 1,
                     height: 1,
-                    rgba: vec![1, 2, 3, 4],
+                    rgba: Vec::new(),
+                    png: vec![0x89, b'P', b'N', b'G'],
                 })),
             })),
         };

@@ -246,11 +246,15 @@ message ClipboardUpdate {
   }
 }
 
-// An image on the clipboard, as 8-bit RGBA rows, top row first.
+// An image on the clipboard, width x height pixels. Set png or rgba, not
+// both. Renderd sends png and leaves rgba empty, since raw pixels rarely fit
+// in a control message. A receiver uses png when it is set and then ignores
+// rgba. Both sides drop an image larger than 8192 x 8192.
 message ClipboardImage {
   uint32 width  = 1;
   uint32 height = 2;
-  bytes  rgba   = 3;  // width * height * 4 bytes
+  bytes  rgba   = 3;  // 8-bit RGBA rows, top row first: width * height * 4 bytes
+  bytes  png    = 4;  // The same image as a PNG file; its size must match
 }
 
 // File transfer, either direction, after SessionConfig.files_enabled = true.

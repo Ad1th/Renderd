@@ -413,16 +413,22 @@ pub mod clipboard_update {
         Image(super::ClipboardImage),
     }
 }
-/// An image on the clipboard, as 8-bit RGBA rows, top row first.
+/// An image on the clipboard, width x height pixels. Set png or rgba, not
+/// both. Renderd sends png and leaves rgba empty, since raw pixels rarely fit
+/// in a control message. A receiver uses png when it is set and then ignores
+/// rgba. Both sides drop an image larger than 8192 x 8192.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClipboardImage {
     #[prost(uint32, tag = "1")]
     pub width: u32,
     #[prost(uint32, tag = "2")]
     pub height: u32,
-    /// width * height * 4 bytes
+    /// 8-bit RGBA rows, top row first: width * height * 4 bytes
     #[prost(bytes = "vec", tag = "3")]
     pub rgba: ::prost::alloc::vec::Vec<u8>,
+    /// The same image as a PNG file; its size must match
+    #[prost(bytes = "vec", tag = "4")]
+    pub png: ::prost::alloc::vec::Vec<u8>,
 }
 /// File transfer, either direction, after SessionConfig.files_enabled = true.
 /// Each file goes on its own QUIC unidirectional stream: a 4-byte big-endian
