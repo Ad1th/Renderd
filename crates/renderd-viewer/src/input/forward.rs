@@ -909,6 +909,42 @@ mod tests {
     }
 
     #[test]
+    fn a_new_session_forgets_what_the_old_one_held() {
+        let (mut fwd, mut first) = attached();
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyB), true, false);
+        let (sink, mut second) = input_channel();
+        fwd.attach(Some(sink));
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyB), false, false);
+        assert_eq!(
+            drain(&mut first),
+            vec![key_event(0x05, true), Event::ReleaseAll(ReleaseAll {})]
+        );
+        assert_eq!(
+            drain(&mut second),
+            vec![],
+            "the new host never saw B go down"
+        );
+    }
+
+    #[test]
+    fn a_second_press_of_a_held_button_is_not_sent() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((500.0, 250.0), Instant::now());
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true, false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true, false);
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                moved(0.5, 0.5),
+                button(MouseButton::Left, true, 0.5, 0.5),
+                key_event(0x04, true),
+            ]
+        );
+    }
+
+    #[test]
     fn a_click_before_any_move_is_ignored() {
         let (mut fwd, mut source) = attached();
         fwd.on_mouse_button(WinitButton::Left, true);
