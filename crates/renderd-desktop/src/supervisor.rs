@@ -220,10 +220,11 @@ impl Supervisor {
 }
 
 /// Builds the command for a child whose output the app reads.
-fn piped_command(program: &Path, args: &[String]) -> Command {
+fn piped_command(program: &Path, args: &[String], env: &[(String, String)]) -> Command {
     let mut command = Command::new(program);
     command
         .args(args)
+        .envs(env.iter().map(|(key, value)| (key, value)))
         .env("NO_COLOR", "1")
         // Nothing is written to this pipe. It exists so the child can tell
         // when the app is gone: the pipe closes with the app, however it ends.
@@ -251,6 +252,19 @@ impl Supervisor {
     /// Does nothing if a session is already running. A program that cannot be
     /// started leaves the status failed with the reason.
     pub fn start(&self, program: &Path, args: &[String]) -> Status {
+        self.start_with_env(program, args, &[])
+    }
+
+    /// Like [`Supervisor::start`], with extra environment for the child.
+    ///
+    /// Used for values that must not show on a command line, such as the
+    /// pairing PIN.
+    pub fn start_with_env(
+        &self,
+        program: &Path,
+        args: &[String],
+        env: &[(String, String)],
+    ) -> Status {
         let (status, started) = {
             let mut shared = self.lock();
             if shared.status.phase.is_running() {
@@ -261,7 +275,7 @@ impl Supervisor {
             shared.last_error = None;
             shared.status.begin();
 
-            match piped_command(program, args).spawn() {
+            match piped_command(program, args, env).spawn() {
                 Ok(mut child) => {
                     let pipes = (child.stdout.take(), child.stderr.take());
                     shared.child = Some(child);
@@ -496,6 +510,19 @@ mod tests {
             .iter()
             .any(|u| matches!(u, Update::Log(line) if line.message == "hello")));
         assert!(matches!(updates.last(), Some(Update::Status(s)) if s.phase == Phase::Stopped));
+    }
+
+    #[test]
+    fn extra_environment_reaches_the_child() {
+        let supervisor = Supervisor::new(Role::Viewer, |_| {});
+        supervisor.start_with_env(
+            Path::new("/bin/sh"),
+            &["-c".to_string(), "echo pin=$RENDERD_PIN".to_string()],
+            &[("RENDERD_PIN".to_string(), "123456".to_string())],
+        );
+        wait_for(&supervisor, |s| !s.phase.is_running());
+        let messages: Vec<_> = supervisor.logs().into_iter().map(|l| l.message).collect();
+        assert_eq!(messages, ["pin=123456"]);
     }
 
     #[test]
