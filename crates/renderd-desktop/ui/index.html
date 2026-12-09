@@ -157,6 +157,15 @@
           <input id="display-input" class="number" type="number" min="0" max="16" step="1" />
         </section>
 
+        <section id="control-setting" class="setting" data-role="host" data-only="macos">
+          <h3>Allow control from the PC</h3>
+          <p class="hint">The PC can use this Mac's mouse and keyboard. It has to type a PIN shown here first.</p>
+          <div class="segmented wide" role="radiogroup" aria-label="Allow control from the PC" data-setting="host.allow_control">
+            <button type="button" role="radio" data-value="false">Off</button>
+            <button type="button" role="radio" data-value="true">On</button>
+          </div>
+        </section>
+
         <section class="setting grow">
           <div class="setting-head">
             <h3>Activity</h3>
