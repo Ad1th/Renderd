@@ -147,4 +147,34 @@ mod tests {
         assert_eq!(to_normalized_clamped(rect, (100.0, 720.0)), (0.0, 0.5));
         assert_eq!(to_normalized_clamped(rect, (3400.0, 0.0)), (1.0, 0.0));
     }
+
+    #[test]
+    fn test_letterbox_centers_vertically() {
+        // 16:9 picture in a 5:4 window: scaled to 1280x720, 152 px bars.
+        let rect = picture_rect((1280, 1024), (1920, 1080));
+        assert_eq!(
+            rect,
+            PictureRect {
+                x: 0.0,
+                y: 152.0,
+                w: 1280.0,
+                h: 720.0
+            }
+        );
+        assert_eq!(to_normalized(rect, (640.0, 100.0)), None);
+        assert_eq!(to_normalized(rect, (640.0, 900.0)), None);
+        assert_eq!(to_normalized(rect, (640.0, 512.0)), Some((0.5, 0.5)));
+        assert_eq!(to_normalized(rect, (0.0, 152.0)), Some((0.0, 0.0)));
+        assert_eq!(to_normalized_clamped(rect, (640.0, 1000.0)), (0.5, 1.0));
+    }
+
+    #[test]
+    fn test_unscaled_picture_in_a_taller_window() {
+        // Same width, taller window: not scaled, 60 px bars top and bottom.
+        let rect = picture_rect((1920, 1200), (1920, 1080));
+        assert_eq!(
+            (rect.x, rect.y, rect.w, rect.h),
+            (0.0, 60.0, 1920.0, 1080.0)
+        );
+    }
 }
