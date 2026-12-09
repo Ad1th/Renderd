@@ -47,6 +47,17 @@ impl PointerCoalescer {
         self.pending.take()
     }
 
+    /// When the pending move becomes due, for `ControlFlow::WaitUntil`.
+    /// `None` when nothing is pending.
+    #[must_use]
+    pub fn deadline(&self) -> Option<Instant> {
+        let since = self.pending_since?;
+        Some(
+            self.last_sent
+                .map_or(since, |last| since.max(last + MIN_INTERVAL)),
+        )
+    }
+
     /// Returns the pending move now, whatever the interval. Call it before
     /// sending a button event so the host clicks where the cursor is.
     ///
@@ -116,5 +127,24 @@ mod tests {
     fn test_flush_with_nothing_pending() {
         let mut c = PointerCoalescer::new();
         assert_eq!(c.flush(), None);
+    }
+
+    #[test]
+    fn test_deadline_tracks_the_interval() {
+        let t0 = Instant::now();
+        let mut c = PointerCoalescer::new();
+        assert_eq!(c.deadline(), None);
+        c.push(0.1, 0.1, t0);
+        assert_eq!(c.deadline(), Some(t0));
+        assert!(c.take_due(t0).is_some());
+        assert_eq!(c.deadline(), None);
+        c.push(0.2, 0.2, t0 + ms(1));
+        c.push(0.3, 0.3, t0 + ms(2));
+        assert_eq!(c.deadline(), Some(t0 + MIN_INTERVAL));
+        assert_eq!(c.take_due(c.deadline().unwrap()), Some((0.3, 0.3)));
+        c.push(0.4, 0.4, t0 + ms(50));
+        assert_eq!(c.deadline(), Some(t0 + ms(50)));
+        assert!(c.flush().is_some());
+        assert_eq!(c.deadline(), None);
     }
 }
