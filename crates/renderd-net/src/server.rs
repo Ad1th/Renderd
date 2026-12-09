@@ -1,16 +1,18 @@
 //! QUIC server wrapper for listening for incoming Renderd peer connections.
 
 use quinn::{Endpoint, EndpointConfig};
-use rustls::ServerConfig;
+use rustls::{ClientConfig, ServerConfig};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 use crate::error::NetError;
+use crate::raw::RawSender;
 use crate::transport::{bind_udp, transport_config};
 
 /// Wrapper around a [`quinn::Endpoint`] operating as a server.
 pub struct QuicServer {
     endpoint: Endpoint,
+    raw: RawSender,
 }
 
 impl QuicServer {
@@ -44,6 +46,9 @@ impl QuicServer {
         let socket = bind_udp(addr).map_err(|e| {
             NetError::Connection(format!("Failed to bind UDP socket on {addr}: {e}"))
         })?;
+        let raw = RawSender::new(&socket).map_err(|e| {
+            NetError::Connection(format!("Failed to clone UDP socket on {addr}: {e}"))
+        })?;
         let runtime = quinn::default_runtime()
             .ok_or_else(|| NetError::Connection("no async runtime available".to_string()))?;
 
@@ -59,7 +64,7 @@ impl QuicServer {
             ))
         })?;
 
-        Ok(Self { endpoint })
+        Ok(Self { endpoint, raw })
     }
 
     /// Returns the local socket address this server endpoint is bound to.
@@ -86,6 +91,53 @@ impl QuicServer {
             .map_err(|e| NetError::Connection(format!("QUIC connection handshake failed: {e}")))?;
 
         Ok(connection)
+    }
+
+    /// Connects out to `addr` from this server's own UDP port, as a client.
+    ///
+    /// The host uses this to reach the rendezvous server, so the address the
+    /// rendezvous server sees is the address viewers must reach.
+    ///
+    /// # Errors
+    /// Returns [`NetError`] if the TLS configuration is unusable or the
+    /// handshake fails.
+    pub async fn connect(
+        &self,
+        addr: SocketAddr,
+        server_name: &str,
+        tls_config: ClientConfig,
+    ) -> Result<quinn::Connection, NetError> {
+        let crypto =
+            quinn::crypto::rustls::QuicClientConfig::try_from(tls_config).map_err(|e| {
+                NetError::Tls(format!("Failed to convert TLS client config for QUIC: {e}"))
+            })?;
+        let mut client_config = quinn::ClientConfig::new(Arc::new(crypto));
+        client_config.transport_config(Arc::new(transport_config(1200)));
+        let connecting = self
+            .endpoint
+            .connect_with(client_config, addr, server_name)
+            .map_err(|e| {
+                NetError::Connection(format!("Failed to initiate QUIC connection to {addr}: {e}"))
+            })?;
+        connecting.await.map_err(|e| {
+            NetError::Connection(format!("QUIC client handshake failed with {addr}: {e}"))
+        })
+    }
+
+    /// Sends hole-punch packets from this endpoint's UDP port to each target.
+    ///
+    /// See [`RawSender::punch`]; this takes about two seconds.
+    pub async fn punch(&self, targets: &[SocketAddr]) {
+        self.raw.punch(targets).await;
+    }
+
+    /// Sends one raw datagram from this endpoint's UDP port, for example a
+    /// relay bind packet.
+    ///
+    /// # Errors
+    /// Returns [`NetError::Io`] if the send fails.
+    pub async fn send_raw(&self, addr: SocketAddr, bytes: &[u8]) -> Result<(), NetError> {
+        self.raw.send_raw(addr, bytes).await.map_err(NetError::Io)
     }
 
     /// Closes the server endpoint with an error code and reason message.
