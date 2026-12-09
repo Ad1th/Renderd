@@ -17,6 +17,8 @@
 pub mod code;
 pub mod error;
 pub mod protocol;
+pub mod ratelimit;
+pub mod server;
 
 pub use code::{load_or_create_code, load_or_create_code_in, CodeError, HostCode};
 pub use error::RendezvousError;
@@ -24,3 +26,4 @@ pub use protocol::{
     read_frame, write_frame, ClientMessage, ErrorKind, RelayOffer, ServerMessage, MAX_FRAME_BYTES,
     PROTOCOL_VERSION,
 };
+pub use server::{RelayAllocator, RendezvousLimits, RendezvousServer};
