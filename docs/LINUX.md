@@ -96,6 +96,16 @@ The host has the same two modes as on macOS, set with `--mode extend` or `--mode
 - **Extend** (the default) asks the portal for a virtual monitor sized to the viewer's screen, so the viewer works as an extra display. This needs a portal that offers virtual monitors, which recent GNOME and KDE Plasma do. When the portal has none, the host logs a warning and mirrors a monitor instead.
 - **Mirror** asks the portal for a monitor, and the portal's dialog lets you pick which one. `--display-id` does not apply on Linux because of this; it is a macOS option.
 
+## Control from the viewer (remote input)
+
+A Linux host can let the viewer use its mouse and keyboard. Turn it on as on macOS: **Allow control** in the desktop app's settings, `renderd-host --remote-input`, or `remote_input = true` under `[host]`. It is off by default and always turns on PIN pairing.
+
+Input goes through the desktop's Remote Desktop portal, the same way GNOME's and KDE's own remote desktop tools work. With control on, the host asks for the screen and for the keyboard and pointer together, so the desktop shows one dialog, not two. Leave **Allow remote interaction** (the wording varies by desktop) turned on in that dialog, or the viewer can only watch. Your choice can be remembered like a screen choice; the token goes in `remote-desktop-restore-token` (or `remote-desktop-restore-token-virtual` in extend mode) next to the screen sharing ones.
+
+This needs a portal backend with a Remote Desktop interface: `xdg-desktop-portal-gnome` on GNOME or `xdg-desktop-portal-kde` on KDE Plasma. The wlroots and Hyprland backends have none, and a plain X11 session without a portal cannot take remote input. When the desktop has no Remote Desktop portal, the host logs why, shares the screen only, and tells the viewer that input is off.
+
+The pointer lands on the shared screen, in mirror and in extend mode. Keys are sent as physical keys, so the host's keyboard layout decides the characters, and the host's desktop does the key repeat.
+
 ## Network and firewall
 
 Renderd uses two UDP ports:
@@ -161,6 +171,7 @@ The desktop app shows the same log under **Settings, Activity**, and has a Copy 
 | `vainfo` reports `failed to initialize display` or no driver | Install the driver for your GPU (see above) and make sure you can open `/dev/dri/renderD128`. |
 | The picture is smooth but the CPU is busy | Decoding or encoding is in software. Check `vainfo`, and look for a line about falling back to software in the log (`RUST_LOG=debug`). |
 | The host never shows a screen picker | The desktop portal is not running or has no backend for your desktop. See the Wayland and X11 section. Look at `journalctl --user -u xdg-desktop-portal -b`. |
+| Remote input is on but the mouse and keyboard do nothing | The portal backend has no Remote Desktop interface (wlroots, Hyprland, plain X11), or remote interaction was turned off in the sharing dialog. The host log says which. Use GNOME or KDE Plasma, and allow remote interaction when asked. |
 | The picker appears but the viewer shows nothing | PipeWire may not be running (`systemctl --user status pipewire wireplumber`). |
 | `Address already in use` on start | Another program holds UDP 4433, often an old `renderd-host`. Stop it, or choose another port with `--port`. |
 | The viewer stays at "Looking for a computer" | mDNS is blocked or the machines are on different subnets. Use `--host`, see above. |

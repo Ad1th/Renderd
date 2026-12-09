@@ -33,6 +33,8 @@ it can click, type and run anything the signed-in user can.
 - The host drops every `InputEvent` when the session did not enable input
   (`SessionConfig.input_enabled = false`).
 - On macOS the host also needs the Accessibility permission, which the user grants by hand.
+- On Linux the host replays input only through the desktop's Remote Desktop portal, whose
+  dialog the user answers; it has no other way to post input.
 - Renderd has no relay. Do not expose UDP port 4433 to the internet; use a VPN such as
   Tailscale between networks.
 

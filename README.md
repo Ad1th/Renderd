@@ -396,6 +396,11 @@ Accessibility permission. Allow Renderd under System Settings, Privacy & Securit
 Accessibility (the app has a button that opens this page), then stop and start the host so
 the permission takes effect.
 
+**On a Linux host** control goes through the desktop's Remote Desktop portal, on GNOME and
+KDE Plasma. The desktop asks once for the screen and the mouse and keyboard together; allow
+remote interaction in that dialog. wlroots compositors and X11 sessions without a portal
+cannot take remote input. See [docs/LINUX.md](docs/LINUX.md#control-from-the-viewer-remote-input).
+
 **Pair with a PIN.** Control always turns on PIN pairing. When a new PC connects, the Mac
 shows a 6-digit PIN in the app window, the menu bar and its log. The PIN works for 60
 seconds. Type it into the PIN field in the app on the PC, or start the viewer with it:
