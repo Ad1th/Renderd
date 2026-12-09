@@ -81,6 +81,27 @@ pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Sen
     Err(UNSUPPORTED.to_string())
 }
 
+/// Checks that this host may post input events, without making an injector.
+///
+/// On macOS that is the Accessibility permission; asking also shows the
+/// system prompt once if the user has not decided yet.
+#[cfg(target_os = "macos")]
+pub fn check_permission() -> Result<(), String> {
+    if macos::accessibility_trusted() {
+        Ok(())
+    } else {
+        Err(macos::ACCESSIBILITY_HELP.to_string())
+    }
+}
+
+/// The injector that replays input on display `display_id` (0 for the main
+/// display) of this host.
+#[cfg(target_os = "macos")]
+pub fn platform_injector(display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
+    check_permission()?;
+    Ok(Box::new(macos::MacInjector::new(display_id)?))
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(not(target_os = "macos"))]

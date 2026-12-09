@@ -79,7 +79,64 @@ extern "C" {
 
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
+    static kCFBooleanTrue: CFTypeRef;
+    // Only their addresses are used; the sizes match the C structs.
+    static kCFTypeDictionaryKeyCallBacks: [usize; 6];
+    static kCFTypeDictionaryValueCallBacks: [usize; 5];
+    fn CFDictionaryCreate(
+        allocator: CFTypeRef,
+        keys: *const CFTypeRef,
+        values: *const CFTypeRef,
+        count: isize,
+        key_callbacks: *const c_void,
+        value_callbacks: *const c_void,
+    ) -> CFTypeRef;
     fn CFRelease(cf: CFTypeRef);
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    static kAXTrustedCheckOptionPrompt: CFTypeRef;
+    fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
+}
+
+/// What to tell the user when the Accessibility permission is missing.
+pub const ACCESSIBILITY_HELP: &str = "remote input needs the Accessibility permission: \
+     allow renderd-host in System Settings > Privacy & Security > Accessibility, \
+     then restart the host";
+
+/// Whether this process may post input events.
+///
+/// The first call in a process also asks macOS to show its Accessibility
+/// prompt if the user has not decided yet; later calls only check, so a
+/// viewer reconnecting does not raise the prompt again.
+pub fn accessibility_trusted() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static PROMPTED: AtomicBool = AtomicBool::new(false);
+
+    if PROMPTED.swap(true, Ordering::Relaxed) {
+        // SAFETY: a null options dictionary means "no prompt".
+        return unsafe { AXIsProcessTrustedWithOptions(std::ptr::null()) };
+    }
+    // SAFETY: the dictionary is built from CoreFoundation constants and
+    // released after the call.
+    unsafe {
+        let keys = [kAXTrustedCheckOptionPrompt];
+        let values = [kCFBooleanTrue];
+        let options = CFDictionaryCreate(
+            std::ptr::null(),
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            std::ptr::addr_of!(kCFTypeDictionaryKeyCallBacks).cast(),
+            std::ptr::addr_of!(kCFTypeDictionaryValueCallBacks).cast(),
+        );
+        let trusted = AXIsProcessTrustedWithOptions(options);
+        if !options.is_null() {
+            CFRelease(options);
+        }
+        trusted
+    }
 }
 
 /// `CGEventType` values for mouse events.
