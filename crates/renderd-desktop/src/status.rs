@@ -134,6 +134,7 @@ impl Status {
                 self.problem = Some(Problem::new(ProblemKind::HostUnreachable, detail.clone()));
             }
             Event::CaptureFailed(detail) => self.problem = Some(diagnose_capture(detail)),
+            Event::PairingPin(_) => {}
             Event::Stopping => self.phase = Phase::Stopping,
         }
     }

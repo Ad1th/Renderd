@@ -59,7 +59,14 @@ mod tests {
 
     #[test]
     fn anything_else_is_refused() {
-        for typed in ["12345", "1234567", "12345a", "abcdef", "１２３４５６", "12 34 5"] {
+        for typed in [
+            "12345",
+            "1234567",
+            "12345a",
+            "abcdef",
+            "１２３４５６",
+            "12 34 5",
+        ] {
             let error = parse_pin(typed).unwrap_err();
             assert!(error.contains("6 digits"), "{typed}: {error}");
         }
