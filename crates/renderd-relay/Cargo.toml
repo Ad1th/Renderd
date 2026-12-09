@@ -1,0 +1,22 @@
+[package]
+name        = "renderd-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Self-hosted Renderd rendezvous server and UDP relay for connecting across networks."
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+renderd-net        = { workspace = true }
+renderd-rendezvous = { workspace = true }
+getrandom          = { workspace = true }
+rustls             = { workspace = true, features = ["ring", "std"] }
+tokio              = { workspace = true }
+tracing            = { workspace = true }
+

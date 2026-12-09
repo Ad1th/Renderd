@@ -5014,6 +5014,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "renderd-relay"
+version = "1.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "renderd-net",
+ "renderd-rendezvous",
+ "rustls",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "renderd-rendezvous"
 version = "1.1.0"
 dependencies = [

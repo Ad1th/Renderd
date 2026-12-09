@@ -9,6 +9,7 @@ members = [
     "crates/renderd-sc-sys",
     "crates/renderd-net",
     "crates/renderd-rendezvous",
+    "crates/renderd-relay",
     "crates/renderd-keychain",
     "crates/renderd-discovery",
     "crates/renderd-abr",
