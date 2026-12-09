@@ -8,6 +8,7 @@
 
 pub mod abr;
 pub mod app;
+pub mod audio;
 pub mod cli;
 pub mod clock_sync;
 pub mod config;
