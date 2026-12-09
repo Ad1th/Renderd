@@ -5,6 +5,9 @@
 //! injector is pure, so the rules for clicks, drags, scrolling and held keys
 //! are tested on any machine.
 
+// Nothing replays through this table yet.
+#[allow(dead_code)]
+pub mod evdev_keymap;
 pub mod geometry;
 // The key table offers more than the controller uses.
 #[allow(dead_code)]
