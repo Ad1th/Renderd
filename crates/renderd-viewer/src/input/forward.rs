@@ -288,9 +288,10 @@ impl InputForwarder {
     }
 
     /// A key went down (`pressed`) or up. Keys are sent by physical
-    /// position as HID usages; a key with no usage stays local.
-    pub fn on_key(&mut self, key: PhysicalKey, pressed: bool) {
-        if !self.is_enabled() {
+    /// position as HID usages; a key with no usage stays local. Auto-repeat
+    /// (`repeat`) is not sent: the host repeats a held key itself.
+    pub fn on_key(&mut self, key: PhysicalKey, pressed: bool, repeat: bool) {
+        if !self.is_enabled() || repeat {
             return;
         }
         let PhysicalKey::Code(code) = key else {
@@ -625,8 +626,22 @@ mod tests {
     #[test]
     fn keys_go_as_hid_usages() {
         let (mut fwd, mut source) = attached();
-        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true);
-        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true, false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), false, false);
+        assert_eq!(
+            drain(&mut source),
+            vec![key_event(0x04, true), key_event(0x04, false)]
+        );
+    }
+
+    #[test]
+    fn auto_repeat_is_left_to_the_host() {
+        let (mut fwd, mut source) = attached();
+        let a = PhysicalKey::Code(KeyCode::KeyA);
+        fwd.on_key(a, true, false);
+        fwd.on_key(a, true, true);
+        fwd.on_key(a, true, true);
+        fwd.on_key(a, false, false);
         assert_eq!(
             drain(&mut source),
             vec![key_event(0x04, true), key_event(0x04, false)]
@@ -639,15 +654,18 @@ mod tests {
         fwd.on_key(
             PhysicalKey::Unidentified(NativeKeyCode::Windows(0x1234)),
             true,
+            false,
         );
         assert_eq!(drain(&mut source), vec![]);
     }
 
     #[test]
     fn keys_are_dropped_while_disabled() {
-        let mut fwd = InputForwarder::new();
-        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true);
-        assert!(!fwd.is_enabled());
+        let (mut fwd, mut source) = attached();
+        fwd.attach(None);
+        drain(&mut source);
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyA), true, false);
+        assert_eq!(drain(&mut source), vec![]);
     }
 
     #[test]
