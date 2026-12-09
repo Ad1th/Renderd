@@ -209,6 +209,10 @@ pub struct InputForwarder {
     move_pending: bool,
     /// The last cursor position in window pixels, `None` once it left.
     cursor: Option<(f64, f64)>,
+    /// Whether the window has keyboard focus, or was clicked into since it
+    /// lost it. Moves go to the host only then, so hovering over a window
+    /// in the background does not move the host's pointer.
+    focused: bool,
     window: (u32, u32),
     /// The decoded picture size, which sets where the picture sits.
     picture: (u32, u32),
@@ -238,6 +242,7 @@ impl InputForwarder {
             caps_events_are_state: CAPS_EVENTS_ARE_STATE,
             move_pending: false,
             cursor: None,
+            focused: false,
             window,
             picture,
             session: None,
@@ -301,10 +306,13 @@ impl InputForwarder {
         }
     }
 
-    /// The cursor moved to `pos` in window pixels.
+    /// The cursor moved to `pos` in window pixels. The move goes to the
+    /// host only while the window is focused (see
+    /// [`on_focus`](Self::on_focus)); the position is kept either way, so a
+    /// click into a background window still lands where it was made.
     pub fn on_cursor_moved(&mut self, pos: (f64, f64), now: Instant) {
         self.cursor = Some(pos);
-        if !self.is_enabled() {
+        if !self.is_enabled() || !self.focused {
             return;
         }
         let at = if self.buttons_down > 0 {
@@ -322,6 +330,11 @@ impl InputForwarder {
     /// picture stays local; a release goes to the host only when its press
     /// did.
     pub fn on_mouse_button(&mut self, button: WinitButton, pressed: bool) {
+        if pressed {
+            // A click into the window takes it, even before the platform
+            // reports focus.
+            self.focused = true;
+        }
         if !self.is_enabled() {
             return;
         }
@@ -473,10 +486,12 @@ impl InputForwarder {
         self.is_enabled() && self.cursor_over_picture()
     }
 
-    /// The window gained or lost keyboard focus. On a loss the host lets go
-    /// of everything, since the key and button releases now go to another
+    /// The window gained or lost keyboard focus. Pointer moves go to the
+    /// host only while it has focus. On a loss the host lets go of
+    /// everything, since the key and button releases now go to another
     /// window.
     pub fn on_focus(&mut self, focused: bool) {
+        self.focused = focused;
         if focused || !self.is_enabled() {
             return;
         }
@@ -629,6 +644,7 @@ mod tests {
         let mut fwd = InputForwarder::new();
         fwd.set_window_size(1000, 500);
         fwd.set_picture_size(2000, 1000);
+        fwd.on_focus(true);
         fwd.attach(Some(sink));
         drain(&mut source);
         (fwd, source)
@@ -695,6 +711,42 @@ mod tests {
         drop(source);
         fwd.tick(Instant::now());
         assert!(!fwd.is_enabled());
+    }
+
+    #[test]
+    fn moves_wait_for_focus_or_a_click() {
+        let (mut fwd, mut source) = attached();
+        let start = Instant::now();
+        let at = |secs| start + std::time::Duration::from_secs(secs);
+        fwd.on_focus(false);
+        drain(&mut source);
+        // Hovering over the window in the background moves nothing.
+        fwd.on_cursor_moved((250.0, 125.0), at(1));
+        assert!(!fwd.has_pending_move());
+        fwd.tick(at(1));
+        assert_eq!(drain(&mut source), vec![]);
+        // A click into it goes, and moves follow it.
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_mouse_button(WinitButton::Left, false);
+        fwd.on_cursor_moved((500.0, 250.0), at(2));
+        fwd.tick(at(2));
+        // Focus lost again, then given back by the platform.
+        fwd.on_focus(false);
+        fwd.on_cursor_moved((750.0, 375.0), at(3));
+        fwd.tick(at(3));
+        fwd.on_focus(true);
+        fwd.on_cursor_moved((100.0, 50.0), at(4));
+        fwd.tick(at(4));
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                button(MouseButton::Left, true, 0.25, 0.25),
+                button(MouseButton::Left, false, 0.25, 0.25),
+                moved(0.5, 0.5),
+                Event::ReleaseAll(ReleaseAll {}),
+                moved(0.1, 0.1),
+            ]
+        );
     }
 
     #[test]
@@ -774,6 +826,7 @@ mod tests {
         let mut fwd = InputForwarder::new();
         fwd.set_window_size(1000, 1000);
         fwd.set_picture_size(2000, 1000);
+        fwd.on_focus(true);
         fwd.attach(Some(sink));
         let later = Instant::now() + std::time::Duration::from_secs(1);
         fwd.on_cursor_moved((500.0, 500.0), later);
