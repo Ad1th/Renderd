@@ -80,7 +80,7 @@ cc                 = { version = "1" }
 bindgen            = { version = "0.70" }
 clap               = { version = "4", features = ["derive", "env"] }
 ctrlc              = { version = "3" }
-nix                = { version = "0.31", default-features = false, features = ["signal"] }
+nix                = { version = "0.32", default-features = false, features = ["signal"] }
 
 # Linux-specific dependencies
 mdns-sd            = { version = "0.22", default-features = false, features = ["logging"] }
