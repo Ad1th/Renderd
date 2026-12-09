@@ -4,7 +4,7 @@
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Payload",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
     )]
     pub payload: ::core::option::Option<envelope::Payload>,
 }
@@ -42,6 +42,8 @@ pub mod envelope {
         PairReply(super::PairReply),
         #[prost(message, tag = "15")]
         PairFinish(super::PairFinish),
+        #[prost(message, tag = "16")]
+        Input(super::InputEvent),
     }
 }
 /// Host -> Viewer: the host needs the viewer to authenticate.
@@ -137,6 +139,9 @@ pub struct SessionConfig {
     /// Vsync phase sync active flag
     #[prost(bool, tag = "7")]
     pub phase_sync_enabled: bool,
+    /// Host replays this viewer's InputEvents
+    #[prost(bool, tag = "8")]
+    pub input_enabled: bool,
 }
 /// Viewer -> Host: Vsync phase report (~16.7 ms period)
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -287,6 +292,114 @@ pub mod error {
                 "RATE_LIMITED" => Some(Self::RateLimited),
                 _ => None,
             }
+        }
+    }
+}
+/// Viewer -> Host: one mouse, scroll or keyboard event to replay on the host.
+/// Sent only after SessionConfig.input_enabled = true. The host drops every
+/// InputEvent when input is off for the session. Coordinates are relative to
+/// the streamed picture: (0, 0) is its top-left corner, (1, 1) its bottom-right.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct InputEvent {
+    #[prost(oneof = "input_event::Event", tags = "1, 2, 3, 4, 5")]
+    pub event: ::core::option::Option<input_event::Event>,
+}
+/// Nested message and enum types in `InputEvent`.
+pub mod input_event {
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Event {
+        #[prost(message, tag = "1")]
+        PointerMove(super::PointerMove),
+        #[prost(message, tag = "2")]
+        PointerButton(super::PointerButton),
+        #[prost(message, tag = "3")]
+        Scroll(super::Scroll),
+        #[prost(message, tag = "4")]
+        Key(super::KeyEvent),
+        #[prost(message, tag = "5")]
+        ReleaseAll(super::ReleaseAll),
+    }
+}
+/// The pointer moved to (x, y) in the streamed picture, each 0.0 to 1.0.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct PointerMove {
+    #[prost(float, tag = "1")]
+    pub x: f32,
+    #[prost(float, tag = "2")]
+    pub y: f32,
+}
+/// A mouse button went down or up with the pointer at (x, y).
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct PointerButton {
+    #[prost(enumeration = "MouseButton", tag = "1")]
+    pub button: i32,
+    #[prost(bool, tag = "2")]
+    pub pressed: bool,
+    #[prost(float, tag = "3")]
+    pub x: f32,
+    #[prost(float, tag = "4")]
+    pub y: f32,
+}
+/// Wheel or touchpad scroll. Positive dy scrolls content down (the wheel
+/// turned toward the user is negative, as on Windows and winit). With
+/// precise = false the deltas are wheel lines; with precise = true, pixels
+/// of the streamed picture.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct Scroll {
+    #[prost(float, tag = "1")]
+    pub dx: f32,
+    #[prost(float, tag = "2")]
+    pub dy: f32,
+    #[prost(bool, tag = "3")]
+    pub precise: bool,
+}
+/// A key went down or up. usage is the USB HID usage ID on the Keyboard/Keypad
+/// page (0x07), for example 0x04 = A, 0xE3 = Left GUI (Windows key, sent as
+/// Command on macOS). It names the physical key, not the character, so the
+/// host's keyboard layout decides what is typed.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct KeyEvent {
+    #[prost(uint32, tag = "1")]
+    pub usage: u32,
+    #[prost(bool, tag = "2")]
+    pub pressed: bool,
+}
+/// Release every key and button the viewer holds down, for example when its
+/// window loses focus. The host also does this when the session ends.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ReleaseAll {}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum MouseButton {
+    Left = 0,
+    Right = 1,
+    Middle = 2,
+    Back = 3,
+    Forward = 4,
+}
+impl MouseButton {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Left => "MOUSE_BUTTON_LEFT",
+            Self::Right => "MOUSE_BUTTON_RIGHT",
+            Self::Middle => "MOUSE_BUTTON_MIDDLE",
+            Self::Back => "MOUSE_BUTTON_BACK",
+            Self::Forward => "MOUSE_BUTTON_FORWARD",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "MOUSE_BUTTON_LEFT" => Some(Self::Left),
+            "MOUSE_BUTTON_RIGHT" => Some(Self::Right),
+            "MOUSE_BUTTON_MIDDLE" => Some(Self::Middle),
+            "MOUSE_BUTTON_BACK" => Some(Self::Back),
+            "MOUSE_BUTTON_FORWARD" => Some(Self::Forward),
+            _ => None,
         }
     }
 }
