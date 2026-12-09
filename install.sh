@@ -271,6 +271,7 @@ libva.so.2|libva2|libva|libva
 libva-drm.so.2|libva-drm2|libva|libva
 libdrm.so.2|libdrm2|libdrm|libdrm
 libpipewire-0.3.so.0|libpipewire-0.3-0|pipewire-libs|libpipewire
+libasound.so.2|libasound2|alsa-lib|alsa-lib
 libxkbcommon-x11.so.0|libxkbcommon-x11-0|libxkbcommon-x11|libxkbcommon-x11
 libgtk-3.so.0|libgtk-3-0|gtk3|gtk3
 libwebkit2gtk-4.1.so.0|libwebkit2gtk-4.1-0|webkit2gtk4.1|webkit2gtk-4.1
@@ -294,9 +295,10 @@ EOF
   esac
   say ""
   say "libva and libdrm are used for video decoding and encoding, PipeWire for"
-  say "capturing the screen when sharing, and libxkbcommon-x11 for the viewer window"
-  say "on X11. GTK and WebKit are only needed by the desktop app (renderd), not by"
-  say "renderd-host or renderd-viewer."
+  say "capturing the screen and its sound when sharing, ALSA for playing sound in the"
+  say "viewer, and libxkbcommon-x11 for the viewer window on X11. GTK and WebKit"
+  say "are only needed by the desktop app (renderd), not by renderd-host or"
+  say "renderd-viewer."
 }
 
 unique_words() {
