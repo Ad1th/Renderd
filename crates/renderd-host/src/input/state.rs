@@ -123,4 +123,54 @@ mod tests {
         assert_eq!(Button::from_proto(5), None);
         assert_eq!(Button::from_proto(-1), None);
     }
+
+    fn at(ms: u64) -> Instant {
+        // A fixed base keeps the tests independent of the clock.
+        static BASE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        *BASE.get_or_init(Instant::now) + Duration::from_millis(ms)
+    }
+
+    const P: Point = Point::new(100.0, 100.0);
+
+    #[test]
+    fn test_quick_presses_count_up_to_a_triple_click() {
+        let mut clicks = ClickTracker::default();
+        assert_eq!(clicks.press(Button::Left, P, at(0)), 1);
+        assert_eq!(clicks.press(Button::Left, P, at(200)), 2);
+        assert_eq!(clicks.press(Button::Left, P, at(400)), 3);
+        assert_eq!(clicks.press(Button::Left, P, at(600)), 3);
+        assert_eq!(clicks.count_for(Button::Left), 3);
+    }
+
+    #[test]
+    fn test_slow_presses_start_a_new_series() {
+        let mut clicks = ClickTracker::default();
+        assert_eq!(clicks.press(Button::Left, P, at(0)), 1);
+        assert_eq!(clicks.press(Button::Left, P, at(500)), 2);
+        assert_eq!(clicks.press(Button::Left, P, at(1001)), 1);
+    }
+
+    #[test]
+    fn test_moving_away_or_another_button_starts_a_new_series() {
+        let mut clicks = ClickTracker::default();
+        assert_eq!(clicks.press(Button::Left, P, at(0)), 1);
+        assert_eq!(
+            clicks.press(Button::Left, Point::new(103.0, 102.0), at(100)),
+            2
+        );
+        assert_eq!(
+            clicks.press(Button::Left, Point::new(110.0, 102.0), at(200)),
+            1
+        );
+        assert_eq!(
+            clicks.press(Button::Right, Point::new(110.0, 102.0), at(300)),
+            1
+        );
+        assert_eq!(clicks.count_for(Button::Left), 1);
+        clicks.reset();
+        assert_eq!(
+            clicks.press(Button::Right, Point::new(110.0, 102.0), at(350)),
+            1
+        );
+    }
 }
