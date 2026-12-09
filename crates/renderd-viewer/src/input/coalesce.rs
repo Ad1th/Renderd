@@ -46,6 +46,16 @@ impl PointerCoalescer {
         self.pending_since = None;
         self.pending.take()
     }
+
+    /// Returns the pending move now, whatever the interval. Call it before
+    /// sending a button event so the host clicks where the cursor is.
+    ///
+    /// The flushed move does not restart the interval: the next move may go
+    /// out as soon as it would have anyway.
+    pub fn flush(&mut self) -> Option<(f32, f32)> {
+        self.pending_since = None;
+        self.pending.take()
+    }
 }
 
 #[cfg(test)]
@@ -88,5 +98,23 @@ mod tests {
         assert!(c.take_due(t0).is_some());
         c.push(0.6, 0.6, t0 + ms(500));
         assert_eq!(c.take_due(t0 + ms(500)), Some((0.6, 0.6)));
+    }
+
+    #[test]
+    fn test_flush_returns_the_pending_move_early() {
+        let t0 = Instant::now();
+        let mut c = PointerCoalescer::new();
+        c.push(0.1, 0.1, t0);
+        assert!(c.take_due(t0).is_some());
+        c.push(0.7, 0.8, t0 + ms(1));
+        assert_eq!(c.flush(), Some((0.7, 0.8)));
+        assert_eq!(c.flush(), None);
+        assert_eq!(c.take_due(t0 + ms(10)), None);
+    }
+
+    #[test]
+    fn test_flush_with_nothing_pending() {
+        let mut c = PointerCoalescer::new();
+        assert_eq!(c.flush(), None);
     }
 }
