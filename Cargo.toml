@@ -15,6 +15,7 @@ members = [
     "crates/renderd-abr",
     "crates/renderd-clock",
     "crates/renderd-ffmpeg",
+    "crates/renderd-clipboard",
     "crates/renderd-host",
     "crates/renderd-viewer",
     "crates/renderd-desktop",
@@ -46,6 +47,7 @@ renderd-abr       = { path = "crates/renderd-abr" }
 renderd-clock     = { path = "crates/renderd-clock" }
 renderd-ffmpeg    = { path = "crates/renderd-ffmpeg" }
 renderd-rendezvous = { path = "crates/renderd-rendezvous" }
+renderd-clipboard = { path = "crates/renderd-clipboard" }
 
 # External dependencies
 tokio              = { version = "1", features = ["full"] }

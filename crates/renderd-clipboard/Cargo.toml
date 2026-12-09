@@ -1,0 +1,21 @@
+[package]
+name        = "renderd-clipboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Clipboard sync between a Renderd host and viewer over Stream 0."
+
+[dependencies]
+renderd-proto = { workspace = true }
+tokio         = { workspace = true }
+tracing       = { workspace = true }
+png           = { version = "0.18" }
+arboard       = { version = "3.7" }
+
+# X11 and Wayland (through the data-control protocol) on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+
+[lints]
+workspace = true
