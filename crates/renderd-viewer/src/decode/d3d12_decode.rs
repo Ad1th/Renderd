@@ -1309,7 +1309,7 @@ mod tests {
     #[test]
     fn test_d3d12_decoder_new() {
         let decoder = D3D12Decoder::new();
-        assert!(decoder.codec().is_empty());
+        assert_eq!(decoder.codec(), "");
         assert_eq!(decoder.decoded_count(), 0);
     }
 

@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn test_d3d12_renderer_lifecycle() {
         let mut renderer = D3D12Renderer::new();
-        assert!(!renderer.shader_source().is_empty());
+        assert_ne!(renderer.shader_source(), "");
 
         let sz = ViewportSize {
             width: 1920,

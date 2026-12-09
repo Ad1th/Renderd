@@ -109,6 +109,6 @@ mod tests {
 
     #[test]
     fn test_no_requests_no_messages() {
-        assert!(pack_nacks(Vec::new()).is_empty());
+        assert_eq!(pack_nacks(Vec::new()).len(), 0);
     }
 }
