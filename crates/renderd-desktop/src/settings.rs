@@ -95,6 +95,11 @@ pub struct HostSettings {
     pub port: u16,
     /// Display to mirror. Only used in mirror mode.
     pub display_id: u32,
+    /// Let the viewer move the mouse and type on this computer.
+    ///
+    /// Off unless the user turns it on. The host then also asks every new
+    /// viewer for a pairing PIN.
+    pub allow_control: bool,
 }
 
 impl Default for HostSettings {
@@ -104,6 +109,7 @@ impl Default for HostSettings {
             smooth: false,
             port: DEFAULT_PORT,
             display_id: 0,
+            allow_control: false,
         }
     }
 }
@@ -227,6 +233,23 @@ mod tests {
         );
         assert!(!settings.host.smooth);
         assert_eq!(settings.viewer.codec, Codec::Auto);
+    }
+
+    #[test]
+    fn control_is_off_by_default() {
+        assert!(!Settings::default().host.allow_control);
+    }
+
+    #[test]
+    fn allow_control_round_trips_and_old_files_leave_it_off() {
+        let path = scratch_file("allow-control");
+        let mut settings = Settings::default();
+        settings.host.allow_control = true;
+        settings.save(&path).unwrap();
+        assert!(Settings::load(&path).host.allow_control);
+
+        fs::write(&path, r#"{"host":{"port":5000}}"#).unwrap();
+        assert!(!Settings::load(&path).host.allow_control);
     }
 
     #[test]
