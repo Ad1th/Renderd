@@ -5004,6 +5004,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "renderd-rendezvous"
+version = "1.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "quinn",
+ "rcgen",
+ "renderd-config",
+ "renderd-net",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.19",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "renderd-sc-sys"
 version = "1.1.0"
 dependencies = [
