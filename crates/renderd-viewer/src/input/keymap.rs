@@ -38,6 +38,17 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::KeyX => 0x1B,
         KeyCode::KeyY => 0x1C,
         KeyCode::KeyZ => 0x1D,
+        // Digits: 0x1E (1) to 0x26 (9), then 0x27 (0).
+        KeyCode::Digit1 => 0x1E,
+        KeyCode::Digit2 => 0x1F,
+        KeyCode::Digit3 => 0x20,
+        KeyCode::Digit4 => 0x21,
+        KeyCode::Digit5 => 0x22,
+        KeyCode::Digit6 => 0x23,
+        KeyCode::Digit7 => 0x24,
+        KeyCode::Digit8 => 0x25,
+        KeyCode::Digit9 => 0x26,
+        KeyCode::Digit0 => 0x27,
         _ => return None,
     };
     Some(usage)
@@ -78,6 +89,25 @@ mod tests {
             KeyCode::KeyZ,
         ];
         for (i, code) in (0x04u32..).zip(letters) {
+            assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn test_digits_follow_hid_order() {
+        let digits = [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+            KeyCode::Digit0,
+        ];
+        for (i, code) in (0x1Eu32..).zip(digits) {
             assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
         }
     }
