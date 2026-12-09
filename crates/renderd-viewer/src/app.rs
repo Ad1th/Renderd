@@ -12,6 +12,15 @@
 //! a machine with nothing else to do that is a spin loop: it pinned a CPU core at
 //! 100%, starved the decode and network tasks, and was the main reason scrolling
 //! looked like a slideshow.
+//!
+//! # Remote input
+//!
+//! When the host's `SessionConfig.input_enabled` is true, the network task
+//! publishes an input sink through a [`SessionLink`] and wakes the loop with
+//! [`WakeReason::InputChanged`]. Window events then go through an
+//! [`InputForwarder`] to the Stream 0 writer task, which sends them as
+//! `Envelope::Input`. While a coalesced pointer move waits, the loop wakes on
+//! a short timer instead of sleeping in `ControlFlow::Wait`.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
