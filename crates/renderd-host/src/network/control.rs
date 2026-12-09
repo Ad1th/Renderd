@@ -68,6 +68,11 @@ impl ControlDispatcher {
     /// paired, or pair with the host's PIN, before it gets a `SessionConfig`
     /// and the session moves to `CONNECTED` (#139).
     ///
+    /// `SessionConfig.input_enabled` is set when `host.remote_input` is on,
+    /// the viewer authenticated, and the host may post input (on macOS, the
+    /// Accessibility permission, asked for here). The caller starts the
+    /// injector once it knows which display it captures.
+    ///
     /// # Errors
     /// Returns [`HostError`] if stream acceptance, framing, or validation fails.
     ///
