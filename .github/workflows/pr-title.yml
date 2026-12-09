@@ -1,57 +1,36 @@
 name: "Lint PR Title"
+# Checks that a PR title is a conventional commit, for example
+# "fix(renderd-net): resend lost packets". Plain shell on pull_request, so it
+# needs no third-party action and no write token.
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
       - synchronize
       - reopened
 
-permissions:
-  pull-requests: read
-  statuses: write
+permissions: {}
 
 jobs:
   main:
     name: Validate PR Title
     runs-on: ubuntu-latest
     steps:
-      - uses: amannn/action-semantic-pull-request@v6
+      - name: Check the title
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          types: |
-            feat
-            fix
-            perf
-            refactor
-            docs
-            test
-            chore
-            ci
-            security
-            revert
-          scopes: |
-            renderd-proto
-            renderd-config
-            renderd-frame
-            renderd-crypto
-            renderd-vt-sys
-            renderd-sc-sys
-            renderd-net
-            renderd-keychain
-            renderd-discovery
-            renderd-abr
-            renderd-clock
-            renderd-host
-            renderd-viewer
-            renderd-desktop
-            deps
-            ci
-            docs
-            release
-          requireScope: false
-          subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: |
-            The PR title subject must start with a lowercase letter.
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|refactor|docs|test|build|chore|ci|security|revert'
+          # The scope is optional, lowercase, and names a crate or an area,
+          # as in the history: fix(viewer), ci(windows), chore(deps).
+          pattern="^(${types})(\([a-z0-9-]+\))?!?: [^A-Z].*$"
+          if printf '%s\n' "$TITLE" | grep -Eq "$pattern"; then
+            echo "OK: $TITLE"
+            exit 0
+          fi
+          echo "::error::PR title \"$TITLE\" is not a conventional commit."
+          echo "Use: <type>(<scope>): <subject>, subject in lowercase."
+          echo "Types: ${types//|/, }"
+          exit 1
