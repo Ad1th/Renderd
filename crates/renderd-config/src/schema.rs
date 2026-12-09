@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Default `host.clipboard_max_bytes`: the largest clipboard the host sends
-/// or takes (16 MiB).
+/// or takes (16 MiB). One clipboard update is never more than 60 KiB on the
+/// wire, so in practice only a lower value has an effect.
 pub const DEFAULT_CLIPBOARD_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Folder received files go to when no `file_inbox` is set:
@@ -142,6 +143,8 @@ pub struct HostConfig {
     pub max_file_bytes: u64,
 
     /// Largest clipboard the host sends or takes, in bytes. Default 16 MiB.
+    /// One update is at most 60 KiB (text, or an image as PNG) whatever this
+    /// says; a lower value lowers that limit.
     #[serde(default = "default_clipboard_max_bytes")]
     pub clipboard_max_bytes: u64,
 }
