@@ -4,6 +4,8 @@ use clap::Parser;
 use std::path::PathBuf;
 
 /// Display mirroring host agent for macOS and Linux.
+// Each bool is an on/off command-line flag.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 #[command(name = "renderd-host", author, version, about)]
 pub struct HostCli {
@@ -62,6 +64,30 @@ pub struct HostCli {
     /// config file.
     #[arg(long)]
     pub remote_input: bool,
+
+    /// Share the clipboard with a paired viewer, both ways.
+    ///
+    /// Turns on PIN pairing as well. The viewer must ask for it too
+    /// (`renderd-viewer --clipboard`). Same as `host.clipboard_sync = true` in
+    /// the config file.
+    #[arg(long)]
+    pub clipboard: bool,
+
+    /// Let a paired viewer and this host send each other files.
+    ///
+    /// Turns on PIN pairing as well. The viewer must ask for it too
+    /// (`renderd-viewer --file-transfer`). Same as `host.file_transfer = true`
+    /// in the config file.
+    #[arg(long)]
+    pub file_transfer: bool,
+
+    /// Stream this computer's audio to a paired viewer.
+    ///
+    /// Turns on PIN pairing as well. The viewer must ask for it too
+    /// (`renderd-viewer --audio`). Same as `host.audio = true` in the config
+    /// file.
+    #[arg(long)]
+    pub audio: bool,
 
     /// Where the picture comes from.
     ///

@@ -6,8 +6,12 @@ use renderd_net::auth::{authenticate_viewer, connection_exporter};
 use renderd_net::framing::{recv_control, send_control};
 use renderd_proto::{
     envelope::ValidateHello,
-    generated::renderd::{envelope::Payload, DisplayInfo, Envelope, SessionConfig, SessionHello},
+    generated::renderd::{
+        audio_format::Codec as AudioCodec, envelope::Payload, AudioFormat, DisplayInfo, Envelope,
+        SessionConfig, SessionHello,
+    },
     types::ViewerId,
+    SessionFeatures,
 };
 use uuid::Uuid;
 
@@ -17,6 +21,12 @@ use crate::session::{auth::HostAuthenticator, HostSession};
 /// Codecs this host's hardware encoder can produce, used to intersect with the
 /// viewer's advertised preference list.
 const HOST_SUPPORTED_CODECS: [&str; 2] = ["hevc", "h264"];
+
+/// Sample rate of the host's audio stream, in Hz.
+pub const AUDIO_SAMPLE_RATE: u32 = 48_000;
+
+/// Channels of the host's audio stream (stereo).
+pub const AUDIO_CHANNELS: u32 = 2;
 
 /// The codecs this host can encode right now.
 ///
@@ -155,6 +165,8 @@ impl ControlDispatcher {
             host_config.max_stream_height,
         );
 
+        let features = decide_features(host_config, &hello, auth.is_some());
+
         let session_config = SessionConfig {
             selected_codec: selected_codec.clone(),
             width: stream_width,
@@ -168,10 +180,10 @@ impl ControlDispatcher {
                 auth.is_some(),
                 crate::input::check_permission,
             ),
-            clipboard_enabled: false,
-            files_enabled: false,
-            audio_enabled: false,
-            audio_format: None,
+            clipboard_enabled: features.clipboard,
+            files_enabled: features.files,
+            audio_enabled: features.audio,
+            audio_format: features.audio.then(session_audio_format),
         };
 
         let config_env = Envelope {
@@ -228,6 +240,55 @@ fn decide_input(
             tracing::warn!("Remote input is off for this session: {e}");
             false
         }
+    }
+}
+
+/// Which of clipboard, files and audio this session turns on.
+///
+/// Each one is on only when the host config turns it on, the viewer asked
+/// for it in its `SessionHello`, and the viewer proved it is paired
+/// (`authenticated`). Pairing is forced on whenever any of them is on in the
+/// config, so `authenticated` is false here only if that went wrong.
+fn decide_features(
+    host: &HostConfig,
+    hello: &SessionHello,
+    authenticated: bool,
+) -> SessionFeatures {
+    let asked = SessionFeatures::requested(hello);
+    let allowed = SessionFeatures {
+        clipboard: host.clipboard_sync,
+        files: host.file_transfer,
+        audio: host.audio,
+    };
+    let wanted = SessionFeatures {
+        clipboard: asked.clipboard && allowed.clipboard,
+        files: asked.files && allowed.files,
+        audio: asked.audio && allowed.audio,
+    };
+    if wanted == SessionFeatures::default() {
+        return wanted;
+    }
+    if !authenticated {
+        tracing::warn!(
+            "Clipboard, files and audio need PIN pairing; they are off for this session"
+        );
+        return SessionFeatures::default();
+    }
+    tracing::info!(
+        clipboard = wanted.clipboard,
+        files = wanted.files,
+        audio = wanted.audio,
+        "Optional features for this session"
+    );
+    wanted
+}
+
+/// The audio format the host streams in.
+const fn session_audio_format() -> AudioFormat {
+    AudioFormat {
+        sample_rate: AUDIO_SAMPLE_RATE,
+        channels: AUDIO_CHANNELS,
+        codec: AudioCodec::PcmS16le as i32,
     }
 }
 
@@ -373,6 +434,68 @@ mod tests {
         assert!(!decide_input(false, true, granted));
         assert!(!decide_input(true, false, granted));
         assert!(!decide_input(true, true, denied));
+    }
+
+    /// Every combination of host switch, viewer request and pairing: a
+    /// feature is on only when all three say yes.
+    #[test]
+    fn test_features_need_host_viewer_and_pairing() {
+        for bits in 0..8_u8 {
+            let (host_on, asked, authenticated) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            let host = HostConfig {
+                clipboard_sync: host_on,
+                file_transfer: host_on,
+                audio: host_on,
+                ..HostConfig::default()
+            };
+            let hello = SessionHello {
+                wants_clipboard: asked,
+                wants_files: asked,
+                wants_audio: asked,
+                ..make_hello()
+            };
+            let on = host_on && asked && authenticated;
+            assert_eq!(
+                decide_features(&host, &hello, authenticated),
+                SessionFeatures {
+                    clipboard: on,
+                    files: on,
+                    audio: on
+                },
+                "host {host_on} asked {asked} authenticated {authenticated}"
+            );
+        }
+    }
+
+    /// Each feature follows only its own switch and its own request.
+    #[test]
+    fn test_features_are_independent() {
+        let host = HostConfig {
+            clipboard_sync: true,
+            audio: true,
+            ..HostConfig::default()
+        };
+        let hello = SessionHello {
+            wants_clipboard: true,
+            wants_files: true,
+            ..make_hello()
+        };
+        assert_eq!(
+            decide_features(&host, &hello, true),
+            SessionFeatures {
+                clipboard: true,
+                files: false,
+                audio: false
+            }
+        );
+    }
+
+    #[test]
+    fn test_audio_format_is_48k_stereo_pcm() {
+        let format = session_audio_format();
+        assert_eq!(format.sample_rate, 48_000);
+        assert_eq!(format.channels, 2);
+        assert_eq!(format.codec(), AudioCodec::PcmS16le);
     }
 
     #[test]

@@ -90,9 +90,7 @@ fn main() -> Result<(), HostError> {
     if cli.smooth {
         config.host.smooth_motion = true;
     }
-    if cli.remote_input {
-        config.host.remote_input = true;
-    }
+    apply_feature_flags(&cli, &mut config.host);
 
     // Validate after CLI overrides, not just the loaded file: a bad --port or
     // out-of-range flag should be rejected the same as a bad config file value,
@@ -117,6 +115,9 @@ fn main() -> Result<(), HostError> {
         extend_display = config.host.extend_display,
         smooth_motion = config.host.smooth_motion,
         remote_input = config.host.remote_input,
+        clipboard = config.host.clipboard_sync,
+        file_transfer = config.host.file_transfer,
+        audio = config.host.audio,
         "Configuration loaded successfully"
     );
 
@@ -124,6 +125,16 @@ fn main() -> Result<(), HostError> {
     app.set_exit_with_parent(cli.exit_with_parent);
     app.set_capture_source(cli.source);
     app.run()
+}
+
+/// Turns on what `--remote-input`, `--clipboard`, `--file-transfer` and
+/// `--audio` ask for. A flag only turns a feature on; the config file can
+/// also turn it on.
+const fn apply_feature_flags(cli: &HostCli, host: &mut renderd_config::HostConfig) {
+    host.remote_input |= cli.remote_input;
+    host.clipboard_sync |= cli.clipboard;
+    host.file_transfer |= cli.file_transfer;
+    host.audio |= cli.audio;
 }
 
 #[cfg(test)]
@@ -178,6 +189,33 @@ mod tests {
                 .unwrap()
                 .remote_input
         );
+    }
+
+    #[test]
+    fn test_feature_flags_are_off_unless_asked_for() {
+        let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
+        let mut host = renderd_config::HostConfig::default();
+        apply_feature_flags(&cli, &mut host);
+        assert_eq!(host, renderd_config::HostConfig::default());
+
+        let cli =
+            HostCli::try_parse_from(["renderd-host", "--clipboard", "--file-transfer", "--audio"])
+                .unwrap();
+        apply_feature_flags(&cli, &mut host);
+        assert!(host.clipboard_sync && host.file_transfer && host.audio);
+        assert!(!host.remote_input);
+        assert!(host.needs_pairing());
+    }
+
+    #[test]
+    fn test_feature_flags_do_not_turn_off_the_config_file() {
+        let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
+        let mut host = renderd_config::HostConfig {
+            audio: true,
+            ..renderd_config::HostConfig::default()
+        };
+        apply_feature_flags(&cli, &mut host);
+        assert!(host.audio);
     }
 
     #[test]

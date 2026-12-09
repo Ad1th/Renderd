@@ -240,8 +240,14 @@ impl HostApp {
             tracing::warn!("Could not keep a stable host id ({e}); using a new one for this run");
             Uuid::new_v4()
         });
-        if enforce_pairing_for_input(&mut self.config) {
-            tracing::warn!("remote input is on: PIN pairing is enforced");
+        if enforce_pairing_for_peer_features(&mut self.config) {
+            tracing::warn!(
+                remote_input = self.config.host.remote_input,
+                clipboard = self.config.host.clipboard_sync,
+                file_transfer = self.config.host.file_transfer,
+                audio = self.config.host.audio,
+                "remote input, clipboard, file transfer or audio is on: PIN pairing is enforced"
+            );
         }
         let auth = self
             .config
@@ -462,10 +468,21 @@ impl HostApp {
                             let encode_for_ctrl = encode.clone();
                             let retransmits_for_ctrl = Arc::clone(&retransmits);
                             let conn_for_ctrl = conn.clone();
+                            // Clipboard, files and audio this session allows.
+                            // feature hook (files): accept the viewer's uni
+                            // streams with `conn.accept_uni()` and read each
+                            // one's header with `renderd_net::read_file_header`,
+                            // only when `features.files` is on.
+                            // feature hook (audio): send audio datagrams built
+                            // with `renderd_frame::encode_audio_datagram` on
+                            // `conn`, only when `features.audio` is on.
+                            let features = renderd_proto::SessionFeatures::from_config(&cfg);
                             tokio::spawn(async move {
                                 use renderd_net::framing::recv_control;
                                 use renderd_proto::generated::renderd::envelope::Payload;
                                 let mut input_dropped_logged = false;
+                                let mut clipboard_dropped_logged = false;
+                                let mut file_result_dropped_logged = false;
                                 while let Ok(envelope) = recv_control(&mut recv_stream).await {
                                     match envelope.payload {
                                         Some(Payload::VsyncReport(report)) => {
@@ -517,6 +534,31 @@ impl HostApp {
                                                 input_dropped_logged = true;
                                                 tracing::debug!(
                                                     "Viewer sent input but input is off for this session; dropping it"
+                                                );
+                                            }
+                                        }
+                                        Some(Payload::Clipboard(update)) => {
+                                            if features.clipboard {
+                                                // feature hook (clipboard): apply
+                                                // `update` to this computer's
+                                                // clipboard here.
+                                                let _ = update;
+                                            } else if !clipboard_dropped_logged {
+                                                clipboard_dropped_logged = true;
+                                                tracing::debug!(
+                                                    "Viewer sent a clipboard update but clipboard sync is off for this session; dropping it"
+                                                );
+                                            }
+                                        }
+                                        Some(Payload::FileResult(result)) => {
+                                            if features.files {
+                                                // feature hook (files): the viewer
+                                                // reports on a file this host sent.
+                                                let _ = result;
+                                            } else if !file_result_dropped_logged {
+                                                file_result_dropped_logged = true;
+                                                tracing::debug!(
+                                                    "Viewer sent a file result but file transfer is off for this session; dropping it"
                                                 );
                                             }
                                         }
@@ -933,13 +975,15 @@ impl HostApp {
     }
 }
 
-/// Turns on PIN pairing when remote input is on, so only a viewer that
-/// paired with this host can control it. Returns whether remote input is on.
-const fn enforce_pairing_for_input(config: &mut RenderdConfig) -> bool {
-    if config.host.remote_input {
+/// Turns on PIN pairing when remote input, clipboard sync, file transfer or
+/// audio is on, so only a viewer that paired with this host can use them.
+/// Returns whether any of them is on.
+const fn enforce_pairing_for_peer_features(config: &mut RenderdConfig) -> bool {
+    let needed = config.host.needs_pairing();
+    if needed {
         config.crypto.require_pairing = true;
     }
-    config.host.remote_input
+    needed
 }
 
 /// Shell command that prints this machine's LAN address, for the `--host` hint.
@@ -985,12 +1029,27 @@ mod tests {
     #[test]
     fn test_remote_input_forces_pin_pairing() {
         let mut config = RenderdConfig::default();
-        assert!(!enforce_pairing_for_input(&mut config));
+        assert!(!enforce_pairing_for_peer_features(&mut config));
         assert!(!config.crypto.require_pairing);
 
         config.host.remote_input = true;
-        assert!(enforce_pairing_for_input(&mut config));
+        assert!(enforce_pairing_for_peer_features(&mut config));
         assert!(config.crypto.require_pairing);
+    }
+
+    #[test]
+    fn test_clipboard_files_and_audio_force_pin_pairing() {
+        let switches: [fn(&mut renderd_config::HostConfig); 3] = [
+            |h| h.clipboard_sync = true,
+            |h| h.file_transfer = true,
+            |h| h.audio = true,
+        ];
+        for turn_on in switches {
+            let mut config = RenderdConfig::default();
+            turn_on(&mut config.host);
+            assert!(enforce_pairing_for_peer_features(&mut config));
+            assert!(config.crypto.require_pairing);
+        }
     }
 
     #[test]
