@@ -22,4 +22,4 @@ pub use framing::{recv_control, send_control};
 pub use mock::MockConnection;
 pub use raw::RawSender;
 pub use server::QuicServer;
-pub use tls::{ClientTlsConfig, ServerTlsConfig};
+pub use tls::{cert_sha256_hex, ClientTlsConfig, ServerTlsConfig, RENDEZVOUS_ALPN, SESSION_ALPN};
