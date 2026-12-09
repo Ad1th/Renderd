@@ -40,7 +40,8 @@ What the automated tests prove:
   the ABR side is covered by the closed-loop cases. The ABR cases check that heavy loss cuts the bitrate at once, a lossy link below
   the floor reaches the floor, and every case climbs back afterwards.
 - **#134.** `latency-bench report` computes p50 and p95 per stage and for the total, and fails
-  when a p95 is over the RFC-0002 §19 budget.
+  when a p95 is over the RFC-0002 §19 budget. `latency-bench merge` joins the host and viewer
+  CSVs on `frame_id`, and the daemons' CSV rows have the documented format.
 - **#135.** One hour of frames (216,000) goes through the viewer's receive window with loss and
   retransmits. The heap it holds after warm-up stays within 5 %, and it never holds more than a
   few frames.
@@ -87,16 +88,47 @@ bitrate drops under the fault, and the stream recovers within a few seconds of `
 
 ### #134 Glass-to-glass latency
 
-1. Stream 1080p60 over Gigabit Ethernet.
-2. Record per-frame stage times to a CSV with the columns `capture,encode,transport,`
-   `reassembly,decode,present` in milliseconds.
-3. Run `cargo run -p latency-bench -- report frames.csv`. Pass: exit status 0.
+1. Sync both system clocks (NTP or PTP, e.g. `chronyc tracking` shows the offset; aim for
+   well under 1 ms), or run both daemons on one machine over loopback.
+2. Stream 1080p60 over Gigabit Ethernet with both daemons writing per-frame CSVs:
+   `renderd-host --latency-csv host.csv` and `renderd-viewer --latency-csv viewer.csv`.
+3. Join them and check the budget:
 
-For a check without stage times, film the host screen and the viewer screen together at 240
-fps with a millisecond clock on the host, and read the difference frame by frame.
+   ```sh
+   cargo run -p latency-bench -- merge host.csv viewer.csv --assume-zero capture > frames.csv
+   cargo run -p latency-bench -- report frames.csv
+   ```
 
-Known gap: the daemons do not write the per-stage CSV yet. The viewer logs `decode_ms` and
-`render_ms` every 5 s, which covers two of the six stages.
+   Pass: `report` exits with status 0. `merge` says on standard error how many frames it
+   skipped and why.
+
+What each stage measures:
+
+| Stage | Written by | From | To |
+|---|---|---|---|
+| capture | host | (not measured, empty) | |
+| encode | host | submission to the encoder | encoder output |
+| transport | merge | encoder output (host `queue_ms`) and host `send_unix_us` | viewer `recv_unix_us`, first datagram read |
+| reassembly | viewer | first datagram read | hand-off to the decoder |
+| decode | viewer | hand-off to the decoder | decoded picture collected |
+| present | viewer | decoded picture | renderer `present` returns |
+
+Limits, so the numbers are not over-read:
+
+- **capture is empty.** On macOS the capture timestamp is on the host-time clock the host
+  cannot read yet; on Linux the frame is stamped after the `PipeWire` copy. Without
+  `--assume-zero capture` every frame is skipped; with it the total leaves capture out.
+- **transport depends on the two clocks.** The viewer cannot compute it: nothing on the
+  wire says when the host sent a frame, and the daemons run no clock-offset exchange. An
+  offset between the clocks lands in transport one for one. Frames that appear to arrive
+  before they were sent are skipped and counted as clock skew.
+- **Display scanout is not measured.** present ends when the `present` call returns.
+- Only frames sent (host) and presented (viewer) get a row. If the writer thread falls
+  behind, rows are dropped rather than waited for, and each daemon logs how many at exit.
+
+For a check of the whole path, including capture and scanout, film the host screen and the
+viewer screen together at 240 fps with a millisecond clock on the host, and read the
+difference frame by frame.
 
 ### #135 One hour, flat memory
 
