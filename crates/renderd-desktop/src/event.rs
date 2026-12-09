@@ -98,6 +98,8 @@ pub enum Event {
     CaptureFailed(String),
     /// The host made a pairing PIN for a new viewer to type.
     PairingPin(String),
+    /// The host let a viewer in, by its PIN or an earlier pairing.
+    Authenticated,
     /// The child was asked to stop and is shutting down.
     Stopping,
 }
@@ -157,6 +159,7 @@ pub fn host_event(line: &LogLine) -> Option<Event> {
             return Some(Event::Streaming);
         }
         "HostSession state transition to IDLE" => return Some(Event::PeerLost),
+        "Viewer authenticated" => return Some(Event::Authenticated),
         "Resizing the stream to fit the link" => {
             return Some(Event::Resized {
                 width: line.integer("width")?,
@@ -439,6 +442,14 @@ mod tests {
         for message in ["Pairing PIN: 12345.", "Pairing PIN: abcdef", "Pairing PIN:"] {
             assert_eq!(host_event(&LogLine::plain(message)), None, "{message}");
         }
+    }
+
+    #[test]
+    fn host_reports_an_authenticated_viewer() {
+        let line = LogLine::parse(
+            r#"{"level":"INFO","fields":{"message":"Viewer authenticated","viewer_id":"5f0c"},"target":"renderd_host::network::control"}"#,
+        );
+        assert_eq!(host_event(&line), Some(Event::Authenticated));
     }
 
     #[test]

@@ -143,6 +143,7 @@ impl Status {
             }
             Event::CaptureFailed(detail) => self.problem = Some(diagnose_capture(detail)),
             Event::PairingPin(pin) => self.pin = Some(pin.clone()),
+            Event::Authenticated => self.pin = None,
             Event::Stopping => self.phase = Phase::Stopping,
         }
     }
@@ -367,6 +368,15 @@ mod tests {
         status.apply(&Event::PeerLost);
         assert_eq!(status.pin.as_deref(), Some("042917"));
         status.apply(&Event::Streaming);
+        assert_eq!(status.pin, None);
+    }
+
+    #[test]
+    fn the_host_pin_goes_once_the_viewer_is_let_in() {
+        let mut status = Status::new(Role::Host);
+        status.begin();
+        status.apply(&Event::PairingPin("042917".to_string()));
+        status.apply(&Event::Authenticated);
         assert_eq!(status.pin, None);
     }
 
