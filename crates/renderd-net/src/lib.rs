@@ -6,6 +6,7 @@ pub mod client;
 pub mod connection;
 pub mod error;
 pub mod file_names;
+pub mod file_session;
 pub mod file_stream;
 pub mod file_transfer;
 pub mod framing;

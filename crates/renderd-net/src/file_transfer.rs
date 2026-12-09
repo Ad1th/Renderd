@@ -3,7 +3,8 @@
 //! A file stream is the [`FileHeader`] from [`crate::file_stream`] followed
 //! by exactly [`FileHeader::size`] bytes. [`send_file`] writes one from a
 //! file on disk; [`receive_file`] reads one into a folder. Both work on any
-//! tokio reader or writer, so they are tested without QUIC.
+//! tokio reader or writer, so they are tested without QUIC;
+//! [`crate::file_session`] runs them on a connection.
 //!
 //! The receiver checks the announced size against its own limit before it
 //! writes anything, writes to a hidden `.part` file next to the final one,
