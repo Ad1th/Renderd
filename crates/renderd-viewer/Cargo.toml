@@ -35,6 +35,7 @@ renderd-discovery  = { workspace = true }
 renderd-clipboard  = { workspace = true }
 uuid               = { workspace = true, features = ["v5"] }
 clap               = { workspace = true }
+cpal               = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
