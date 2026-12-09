@@ -173,7 +173,7 @@ renderd/
 - [ ] **Touch and pen input** from the viewer
 - [ ] **Audio streaming** (CoreAudio capture & WASAPI / DirectSound playback)
 - [ ] **Clipboard sync** (Bidirectional text and image pasteboard synchronization)
-- [ ] **File transfer** (Drag-and-drop peer-to-peer file transport)
+- [x] **File transfer** (drop a file on the viewer window; host outbox folder; see [Sending files](#sending-files))
 - [ ] **WAN / NAT traversal** (STUN/TURN/ICE signaling fallback for remote network connections)
 - [ ] **Performance optimization** (Zero-copy GPU texture sharing & sub-10ms latency tuning)
 
@@ -492,8 +492,6 @@ audio to it. Each one is off by default, and each one needs both sides to turn i
 Like remote input, any of them turns on PIN pairing on the host, and the host turns a feature
 on for a session only for a viewer that paired with its PIN.
 
-Received files go to `Downloads/Renderd` in the home folder; set `file_inbox` to change
-that. On the host, `file_outbox` names a folder whose files it sends to the viewer.
 `max_file_bytes` (default 2 GiB) limits the size of one file.
 
 **How clipboard sync works.** When the session starts, each side checks its clipboard about
@@ -513,6 +511,33 @@ from the other side is not sent back. Limits:
   side logs a warning and the session continues without clipboard sync.
 - On Linux, content from the other side can go away when the session ends, unless a
   clipboard manager keeps it.
+
+#### Sending files
+
+With file transfer on at both ends and the viewer paired with the PIN:
+
+- **Viewer to host.** Drop a file on the viewer window. The viewer sends one file per drop
+  and refuses folders and files over its own `max_file_bytes`. Up to 32 dropped files wait
+  in line; they go out one at a time. On Linux this needs an X11 session (or XWayland): the
+  window toolkit does not report dropped files on native Wayland.
+- **Host to viewer.** Set `file_outbox` under `[host]` to a folder. The host looks at it
+  every second and sends each file whose size and time did not change since the last look,
+  then moves it to `sent/` inside the outbox. Hidden files, folders, symbolic links and
+  files in subfolders are not sent. A file that fails is tried again only after it changes.
+
+Received files go to `Downloads/Renderd` in the home folder; set `file_inbox` under
+`[host]` or `[viewer]` to change that. On macOS and Linux a new inbox folder is created
+private to the user (`0700`) and each file is private too (`0600`). The receiver:
+
+- keeps only the file's own name (never a path) and removes characters that are not safe
+  on macOS, Linux or Windows;
+- never replaces a file: when the name is taken it saves `name (1).ext`, `name (2).ext`;
+- refuses a file over its own `max_file_bytes` before it writes anything;
+- writes to a hidden `.part` file and keeps it only if exactly the announced size arrived
+  and its SHA-256 matches, else deletes it;
+- takes at most 4 files at a time and gives up on a sender that stops for 30 seconds.
+
+Each side logs the other side's result for every file it sends.
 
 ### Running the Applications
 
@@ -558,7 +583,7 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--code <CODE>` | none | The code the host shows. Skips discovery. Also read from `RENDERD_CODE`. |
 | `--pin <PIN>` | none | The 6-digit PIN a host that requires pairing shows. Also read from `RENDERD_PIN`. |
 | `--clipboard` | off | Ask the host to share the clipboard. See [Clipboard, files and audio](#clipboard-files-and-audio). |
-| `--file-transfer` | off | Ask the host to exchange files. |
+| `--file-transfer` | off | Ask the host to exchange files: drop a file on the window to send it. See [Sending files](#sending-files). |
 | `--audio` | off | Ask the host for its audio. |
 | `--fullscreen` | off | Start borderless fullscreen. |
 | `--exit-with-parent` | off | Close when standard input closes. The desktop app uses this so the viewer never outlives it. |
@@ -578,7 +603,7 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--smooth` | off | Favour smooth motion over a sharp picture on a slow link (see below). |
 | `--remote-input` | off | Let the viewer control the mouse and keyboard. Turns on PIN pairing. Same as `host.remote_input = true`. See [Control the Mac from the PC](#control-the-mac-from-the-pc). |
 | `--clipboard` | off | Share the clipboard with a viewer that asks for it. Turns on PIN pairing. Same as `host.clipboard_sync = true`. See [Clipboard, files and audio](#clipboard-files-and-audio). |
-| `--file-transfer` | off | Exchange files with a viewer that asks for it. Turns on PIN pairing. Same as `host.file_transfer = true`. |
+| `--file-transfer` | off | Exchange files with a viewer that asks for it. Turns on PIN pairing. Same as `host.file_transfer = true`. See [Sending files](#sending-files). |
 | `--audio` | off | Stream audio to a viewer that asks for it. Turns on PIN pairing. Same as `host.audio = true`. |
 | `--rendezvous <HOST:PORT>` | none | Register with this rendezvous server so viewers on other networks can connect by code. Turns on PIN pairing. Also read from `RENDERD_RENDEZVOUS`. Same as `network.rendezvous`. |
 | `--exit-with-parent` | off | Stop when standard input closes. The desktop app uses this so the daemon never outlives it. |
