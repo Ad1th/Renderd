@@ -4,7 +4,7 @@
 //! `renderd-host --latency-csv` writes:
 //!
 //! ```text
-//! frame_id,capture_ms,encode_ms,send_unix_us
+//! frame_id,capture_ms,encode_ms,queue_ms,send_unix_us
 //! ```
 //!
 //! `renderd-viewer --latency-csv` writes:
@@ -17,9 +17,12 @@
 //! skipped. A stage left empty by both daemons cannot be reported, so the
 //! frame is skipped too, unless the caller asked to count that stage as zero.
 //!
-//! Transport is the viewer's `transport_ms` when it holds a value. Otherwise
-//! it is `recv_unix_us - send_unix_us`: the host's wall clock when the frame's
-//! first datagram was sent and the viewer's when it arrived. That is only as
+//! Transport is the host's `queue_ms` (the frame's wait between the encoder
+//! and the sender, when the column is there) plus the network part: the
+//! viewer's `transport_ms` when it holds a value, otherwise
+//! `recv_unix_us - send_unix_us`, the host's wall clock when the sender
+//! started on the frame and the viewer's when its first datagram was read.
+//! That is only as
 //! good as the agreement between the two system clocks, so run both machines
 //! on NTP or PTP (or one machine over loopback). A negative result means the
 //! clocks disagree, and the frame is skipped rather than reported.
@@ -176,6 +179,8 @@ fn cell<T: std::str::FromStr>(
 }
 
 const HOST_COLUMNS: [&str; 4] = ["frame_id", "capture_ms", "encode_ms", "send_unix_us"];
+/// Optional host column, counted as 0 ms when the file has none.
+const QUEUE_COLUMN: &str = "queue_ms";
 const VIEWER_COLUMNS: [&str; 6] = [
     "frame_id",
     "recv_unix_us",
@@ -185,8 +190,8 @@ const VIEWER_COLUMNS: [&str; 6] = [
     "present_ms",
 ];
 
-/// Host values of one frame: capture, encode, send time.
-type HostValues = (Option<f64>, Option<f64>, Option<i64>);
+/// Host values of one frame: capture, encode, send queue, send time.
+type HostValues = (Option<f64>, Option<f64>, Option<f64>, Option<i64>);
 
 /// Joins `host` and `viewer` CSV text on `frame_id`.
 ///
@@ -198,6 +203,9 @@ type HostValues = (Option<f64>, Option<f64>, Option<i64>);
 /// value that is not a number. A row without a `frame_id` is ignored.
 pub fn merge(host: &str, viewer: &str, assume_zero: &[&str]) -> Result<Merged, MergeError> {
     let h = table(host, Side::Host, &HOST_COLUMNS)?;
+    let queue_column = table(host, Side::Host, &[QUEUE_COLUMN])
+        .ok()
+        .map(|t| t.columns[0]);
     let mut host_rows: HashMap<u64, HostValues> = HashMap::with_capacity(h.rows.len());
     for row in &h.rows {
         let Some(id) = cell::<u64>(&h, row, Side::Host, &HOST_COLUMNS, 0)? else {
@@ -206,7 +214,18 @@ pub fn merge(host: &str, viewer: &str, assume_zero: &[&str]) -> Result<Merged, M
         let capture = cell(&h, row, Side::Host, &HOST_COLUMNS, 1)?;
         let encode = cell(&h, row, Side::Host, &HOST_COLUMNS, 2)?;
         let sent = cell(&h, row, Side::Host, &HOST_COLUMNS, 3)?;
-        host_rows.insert(id, (capture, encode, sent));
+        let queue = match queue_column {
+            None => Some(0.0),
+            Some(col) => match row.1.get(col).copied().unwrap_or("") {
+                "" => None,
+                raw => Some(raw.parse().map_err(|_| MergeError::BadValue {
+                    side: Side::Host,
+                    line: row.0,
+                    column: QUEUE_COLUMN,
+                })?),
+            },
+        };
+        host_rows.insert(id, (capture, encode, queue, sent));
     }
 
     let v = table(viewer, Side::Viewer, &VIEWER_COLUMNS)?;
@@ -226,18 +245,19 @@ pub fn merge(host: &str, viewer: &str, assume_zero: &[&str]) -> Result<Merged, M
         let reassembly = cell(&v, row, Side::Viewer, &VIEWER_COLUMNS, 3)?;
         let decode = cell(&v, row, Side::Viewer, &VIEWER_COLUMNS, 4)?;
         let present = cell(&v, row, Side::Viewer, &VIEWER_COLUMNS, 5)?;
-        let Some(&(capture, encode, sent)) = host_rows.get(&id) else {
+        let Some(&(capture, encode, queue, sent)) = host_rows.get(&id) else {
             merged.viewer_only += 1;
             continue;
         };
         matched += 1;
 
         #[allow(clippy::cast_precision_loss)]
-        let transport = transport.or_else(|| Some((recv? - sent?) as f64 / 1000.0));
-        if transport.is_some_and(|t| t < 0.0) {
+        let network = transport.or_else(|| Some((recv? - sent?) as f64 / 1000.0));
+        if network.is_some_and(|t| t < 0.0) {
             merged.clock_skew += 1;
             continue;
         }
+        let transport = network.zip(queue).map(|(n, q)| n + q);
         let values = [capture, encode, transport, reassembly, decode, present];
         let mut stages = [0.0; STAGES.len()];
         let mut complete = true;
@@ -281,12 +301,13 @@ pub fn merge(host: &str, viewer: &str, assume_zero: &[&str]) -> Result<Merged, M
 mod tests {
     use super::*;
 
-    const HOST: &str = "frame_id,capture_ms,encode_ms,send_unix_us\n";
+    const HOST: &str = "frame_id,capture_ms,encode_ms,queue_ms,send_unix_us\n";
     const VIEWER: &str = "frame_id,recv_unix_us,transport_ms,reassembly_ms,decode_ms,present_ms\n";
 
     #[test]
     fn joins_on_frame_id_and_skips_one_sided_frames() {
-        let host = format!("{HOST}1,2.0,6.5,1000000\n2,2.0,7.0,1016000\n3,1.0,5.0,1032000\n");
+        let host =
+            format!("{HOST}1,2.0,6.5,0.1,1000000\n2,2.0,7.0,0.2,1016000\n3,1.0,5.0,0,1032000\n");
         // Frame 1 never presented; frame 4 is unknown to the host.
         let viewer = format!(
             "{VIEWER}3,1033500,,0.250,2.000,1.500\n2,1017000,,0.300,2.100,1.600\n4,1049000,,0.3,2,1\n"
@@ -298,7 +319,7 @@ mod tests {
         assert_eq!(
             merged.csv,
             "frame_id,capture,encode,transport,reassembly,decode,present\n\
-             2,2.000,7.000,1.000,0.300,2.100,1.600\n\
+             2,2.000,7.000,1.200,0.300,2.100,1.600\n\
              3,1.000,5.000,1.500,0.250,2.000,1.500\n"
         );
         // What comes out is what `report` reads.
@@ -308,18 +329,18 @@ mod tests {
 
     #[test]
     fn a_viewer_transport_value_wins_over_the_clocks() {
-        let host = format!("{HOST}7,1,1,5000\n");
+        let host = format!("{HOST}7,1,1,0.25,5000\n");
         let viewer = format!("{VIEWER}7,1000,0.750,0.1,0.1,0.1\n");
         let merged = merge(&host, &viewer, &[]).unwrap();
         assert!(merged
             .csv
-            .ends_with("7,1.000,1.000,0.750,0.100,0.100,0.100\n"));
+            .ends_with("7,1.000,1.000,1.000,0.100,0.100,0.100\n"));
         assert_eq!(merged.clock_skew, 0);
     }
 
     #[test]
     fn negative_transport_is_clock_skew() {
-        let host = format!("{HOST}1,1,1,5000\n");
+        let host = format!("{HOST}1,1,1,0,5000\n");
         let viewer = format!("{VIEWER}1,4000,,0.1,0.1,0.1\n");
         let merged = merge(&host, &viewer, &[]).unwrap();
         assert_eq!(merged.joined, 0);
@@ -330,7 +351,7 @@ mod tests {
     #[test]
     fn empty_stages_skip_the_frame_unless_assumed_zero() {
         // The host leaves capture empty where it cannot measure it.
-        let host = format!("{HOST}1,,6,1000\n2,,6,2000\n");
+        let host = format!("{HOST}1,,6,0,1000\n2,,6,0,2000\n");
         let viewer = format!("{VIEWER}1,2000,,0.2,2,1\n2,,,0.2,2,1\n");
         let merged = merge(&host, &viewer, &[]).unwrap();
         assert_eq!(merged.joined, 0);
@@ -347,6 +368,7 @@ mod tests {
 
     #[test]
     fn columns_by_name_with_comments_and_a_bom() {
+        // An older host file without `queue_ms`.
         let host = "\u{feff}# host\nsend_unix_us,encode_ms,frame_id,capture_ms\n3000,4,9,1\n";
         let viewer = "present_ms,decode_ms,reassembly_ms,transport_ms,recv_unix_us,frame_id\n\
                       1,2,0.5,,5000,9\n";
@@ -354,6 +376,16 @@ mod tests {
         assert!(merged
             .csv
             .ends_with("9,1.000,4.000,2.000,0.500,2.000,1.000\n"));
+    }
+
+    #[test]
+    fn an_unknown_send_queue_leaves_transport_unknown() {
+        let host = format!("{HOST}1,1,,,1000\n");
+        let viewer = format!("{VIEWER}1,2000,,0.1,0.1,0.1\n");
+        let merged = merge(&host, &viewer, &[]).unwrap();
+        assert_eq!(merged.missing[1], 1, "encode is checked first");
+        let merged = merge(&host, &viewer, &["encode"]).unwrap();
+        assert_eq!(merged.missing[2], 1, "transport");
     }
 
     #[test]
@@ -368,7 +400,7 @@ mod tests {
             Err(MergeError::MissingColumn(Side::Viewer, "recv_unix_us"))
         );
         assert_eq!(
-            merge(&format!("{HOST}1,x,1,1\n"), VIEWER, &[]),
+            merge(&format!("{HOST}1,x,1,1,1\n"), VIEWER, &[]),
             Err(MergeError::BadValue {
                 side: Side::Host,
                 line: 2,
