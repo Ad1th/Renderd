@@ -2,7 +2,7 @@
 
 import * as api from "./api.js";
 import * as spark from "./spark.js";
-import { pinFresh, secondsLeft, spaced } from "./pin.js";
+import { parsePin, pinFresh, secondsLeft, spaced } from "./pin.js";
 import { size } from "./format.js";
 import { availableOn, describe, labels, stageLabels } from "./view.js";
 
@@ -15,6 +15,7 @@ const state = {
   access: "unneeded",
   bitrates: [],
   typedHostError: "",
+  typedPinError: "",
   // When the host's current PIN first arrived, to stop showing it once the
   // host has moved on to a new one.
   pinSeen: { pin: null, at: null },
@@ -94,6 +95,8 @@ function renderPanel() {
   $("connect-form").hidden = !view.connectForm;
   $("host-error").textContent = state.typedHostError;
   $("host-error").hidden = !state.typedHostError;
+  $("pin-error").textContent = state.typedPinError;
+  $("pin-error").hidden = !state.typedPinError;
   if (view.connectForm) renderRecent();
 }
 
@@ -215,11 +218,22 @@ function writeSetting(path, raw) {
 
 async function connect(host) {
   state.typedHostError = "";
+  state.typedPinError = "";
+  // The PIN only matters when viewing; the field is hidden otherwise.
+  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value);
+  if (error) {
+    state.typedPinError = error;
+    render();
+    return;
+  }
   try {
-    onStatus(await api.start(host));
+    onStatus(await api.start(host, pin));
     state.settings = await api.getSettings();
   } catch (error) {
-    state.typedHostError = String(error);
+    // The backend checks the PIN too; its complaint belongs under that field.
+    const message = String(error);
+    if (message.includes("PIN")) state.typedPinError = message;
+    else state.typedHostError = message;
   }
   render();
 }
@@ -250,8 +264,18 @@ function bind() {
     event.preventDefault();
     go();
   });
+  // With two fields the form no longer submits on Enter by itself.
+  $("connect-form").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    go();
+  });
   $("host-input").addEventListener("input", () => {
     state.typedHostError = "";
+    render();
+  });
+  $("pin-input").addEventListener("input", () => {
+    state.typedPinError = "";
     render();
   });
 
