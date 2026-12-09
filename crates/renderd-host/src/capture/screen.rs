@@ -19,7 +19,9 @@ pub struct ScreenCapture {
 impl ScreenCapture {
     /// Asks the desktop for a monitor, or for a virtual monitor of `width`
     /// × `height` when `virtual_monitor`, and hands each new picture to
-    /// `deliver`, asking the compositor for at most `fps` a second.
+    /// `deliver`, asking the compositor for at most `fps` a second. With
+    /// `remote_input` it asks for the keyboard and pointer in the same
+    /// dialog, and replays the viewer's input on the shared screen.
     ///
     /// The first time, the desktop shows a dialog to pick what to share,
     /// and this waits for the user's answer.
@@ -30,12 +32,13 @@ impl ScreenCapture {
     /// a screen or its stream cannot be read.
     pub fn start(
         virtual_monitor: bool,
+        remote_input: bool,
         width: u32,
         height: u32,
         fps: u32,
         deliver: impl FnMut(&RawFrame) + Send + 'static,
     ) -> Result<Self, HostError> {
-        let (mut portal, grant) = PortalSession::open(virtual_monitor)?;
+        let (mut portal, grant) = PortalSession::open(virtual_monitor, remote_input)?;
         let request = StreamRequest {
             node_id: grant.node_id,
             width,

@@ -402,6 +402,10 @@ impl HostApp {
                                 Ok(()) => {
                                     let mut capture_guard =
                                         capture.lock().expect("CapturePipeline mutex poisoned");
+                                    // On Linux the screen and the input come
+                                    // from one portal dialog, so capture must
+                                    // know before it asks.
+                                    capture_guard.set_remote_input(cfg.input_enabled);
                                     match capture_guard.start(
                                         target,
                                         cfg.width,

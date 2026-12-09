@@ -158,7 +158,7 @@ pub fn clamp_scroll(dx: f32, dy: f32, precise: bool) -> (f32, f32) {
 /// Rounding each event alone would drop those, so the remainder carries to
 /// the next event on the same axis. Changing between lines and pixels
 /// starts over.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 #[derive(Debug, Default)]
 pub struct ScrollAccumulator {
     precise: bool,
@@ -166,7 +166,7 @@ pub struct ScrollAccumulator {
     y: f32,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 impl ScrollAccumulator {
     /// Adds (`dx`, `dy`) and returns the whole steps to send now.
     #[allow(clippy::cast_possible_truncation)]

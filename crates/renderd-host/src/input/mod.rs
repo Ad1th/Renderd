@@ -5,13 +5,15 @@
 //! injector is pure, so the rules for clicks, drags, scrolling and held keys
 //! are tested on any machine.
 
-// Nothing replays through this table yet.
-#[allow(dead_code)]
+// Used by the Linux injector; tested everywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod evdev_keymap;
 pub mod geometry;
 // The key table offers more than the controller uses.
 #[allow(dead_code)]
 pub mod keymap;
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod state;
@@ -72,23 +74,39 @@ impl<T: InputInjector + ?Sized> InputInjector for Box<T> {
 }
 
 /// Why remote input cannot work on this host.
-#[cfg(not(target_os = "macos"))]
-const UNSUPPORTED: &str = "remote input is only supported on a macOS host";
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+const UNSUPPORTED: &str = "remote input is only supported on a macOS or Linux host";
 
 /// Checks that this host may post input events, without making an injector.
-///
-/// On macOS that is the Accessibility permission; asking also shows the
-/// system prompt once if the user has not decided yet.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn check_permission() -> Result<(), String> {
     Err(UNSUPPORTED.to_string())
 }
 
 /// The injector that replays input on display `display_id` (0 for the main
 /// display) of this host.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
     Err(UNSUPPORTED.to_string())
+}
+
+/// Checks that this host may post input events, without making an injector.
+///
+/// On Linux that is the desktop's Remote Desktop portal: before the screen
+/// is shared, whether the desktop offers one with keyboard and pointer
+/// control; once it is, whether the user granted them in its dialog.
+#[cfg(target_os = "linux")]
+pub fn check_permission() -> Result<(), String> {
+    linux::check_permission()
+}
+
+/// The injector that replays input on the screen the portal shares.
+///
+/// The desktop's sharing dialog picked that screen, so `display_id` is not
+/// used.
+#[cfg(target_os = "linux")]
+pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
+    Ok(Box::new(linux::injector()?))
 }
 
 /// Checks that this host may post input events, without making an injector.
@@ -129,13 +147,21 @@ pub fn platform_keymap() -> fn(u32) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     #[test]
-    fn test_input_is_refused_off_macos() {
+    fn test_input_is_refused_off_macos_and_linux() {
         assert_eq!(
             super::check_permission(),
-            Err("remote input is only supported on a macOS host".to_string())
+            Err("remote input is only supported on a macOS or Linux host".to_string())
         );
+        assert!(super::platform_injector(0).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_linux_needs_an_open_portal_session_to_inject() {
+        // No capture has opened a Remote Desktop session in the tests, so
+        // there is nothing to post input through.
         assert!(super::platform_injector(0).is_err());
     }
 

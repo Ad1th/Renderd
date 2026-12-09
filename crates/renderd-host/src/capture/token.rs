@@ -10,6 +10,11 @@
 //! request asks for. A token from mirroring a monitor would restore that
 //! monitor when extend mode asks for a virtual one, so each kind of source
 //! keeps its own token.
+//!
+//! With remote input on, the host asks the Remote Desktop portal for the
+//! screen and the keyboard and pointer together. That portal hands back its
+//! own tokens, which the plain screencast portal does not accept, so they are
+//! kept apart from the screencast ones.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -27,10 +32,12 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
-    const fn file_name(self) -> &'static str {
-        match self {
-            Self::Monitor => "portal-restore-token",
-            Self::Virtual => "portal-restore-token-virtual",
+    const fn file_name(self, remote_desktop: bool) -> &'static str {
+        match (self, remote_desktop) {
+            (Self::Monitor, false) => "portal-restore-token",
+            (Self::Virtual, false) => "portal-restore-token-virtual",
+            (Self::Monitor, true) => "remote-desktop-restore-token",
+            (Self::Virtual, true) => "remote-desktop-restore-token-virtual",
         }
     }
 }
@@ -57,13 +64,26 @@ pub fn state_dir(xdg_state_home: Option<OsString>, home: Option<OsString>) -> Op
 #[derive(Debug, Clone)]
 pub struct RestoreTokens {
     dir: PathBuf,
+    /// Whether these are Remote Desktop portal tokens.
+    remote_desktop: bool,
 }
 
 impl RestoreTokens {
     /// Tokens kept in `dir`.
     #[must_use]
     pub const fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            remote_desktop: false,
+        }
+    }
+
+    /// The Remote Desktop portal's tokens in the same directory, kept apart
+    /// from the screencast ones.
+    #[must_use]
+    pub const fn remote_desktop(mut self) -> Self {
+        self.remote_desktop = true;
+        self
     }
 
     /// Tokens kept in this user's state directory (see [`state_dir`]), or
@@ -76,7 +96,7 @@ impl RestoreTokens {
     /// The file holding the token for `kind`.
     #[must_use]
     pub fn path(&self, kind: TokenKind) -> PathBuf {
-        self.dir.join(kind.file_name())
+        self.dir.join(kind.file_name(self.remote_desktop))
     }
 
     /// The saved token for `kind`, if there is a readable, non-empty one.
@@ -209,6 +229,26 @@ mod tests {
 
         std::fs::write(tokens.path(TokenKind::Virtual), "  \n").unwrap();
         assert_eq!(tokens.load(TokenKind::Virtual), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn test_remote_desktop_tokens_are_kept_apart() {
+        let dir = scratch_dir();
+        let screen = RestoreTokens::new(dir.clone());
+        let remote = screen.clone().remote_desktop();
+        screen.save(TokenKind::Monitor, "screen").unwrap();
+        remote.save(TokenKind::Monitor, "remote").unwrap();
+        remote.save(TokenKind::Virtual, "remote-virtual").unwrap();
+        assert_eq!(screen.load(TokenKind::Monitor).as_deref(), Some("screen"));
+        assert_eq!(remote.load(TokenKind::Monitor).as_deref(), Some("remote"));
+        assert_eq!(screen.load(TokenKind::Virtual), None);
+        assert_eq!(
+            remote.path(TokenKind::Virtual),
+            dir.join("remote-desktop-restore-token-virtual")
+        );
+        remote.forget(TokenKind::Monitor);
+        assert_eq!(screen.load(TokenKind::Monitor).as_deref(), Some("screen"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

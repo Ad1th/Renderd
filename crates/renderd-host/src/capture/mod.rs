@@ -28,6 +28,9 @@ mod stream;
 #[cfg(target_os = "linux")]
 mod token;
 
+#[cfg(target_os = "linux")]
+pub use portal::probe_remote_desktop;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -97,6 +100,10 @@ pub struct CapturePipeline {
     /// Re-encodes the newest frame once the screen goes still.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     refiner: Option<Arc<crate::refine::StaticRefiner>>,
+    /// Whether the next capture also takes the viewer's keyboard and
+    /// pointer. On Linux the same portal session grants both.
+    #[cfg(target_os = "linux")]
+    remote_input: bool,
 }
 
 impl std::fmt::Debug for CapturePipeline {
@@ -127,7 +134,25 @@ impl CapturePipeline {
             interval: pacing::FrameInterval::default(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             refiner: None,
+            #[cfg(target_os = "linux")]
+            remote_input: false,
         }
+    }
+
+    /// Sets whether the next [`Self::start`] also asks for the viewer's
+    /// keyboard and pointer.
+    ///
+    /// On Linux the desktop grants input with the screen, through its
+    /// Remote Desktop portal, so the choice must be made before capture
+    /// starts; the desktop then shows one dialog for both. Elsewhere input
+    /// needs nothing from capture and this does nothing.
+    pub fn set_remote_input(&mut self, on: bool) {
+        #[cfg(target_os = "linux")]
+        {
+            self.remote_input = on;
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = on;
     }
 
     /// Returns `true` if screen capture is currently active.
@@ -286,11 +311,13 @@ impl CapturePipeline {
                         "On Linux the desktop's sharing dialog picks the monitor; display_id is not used"
                     );
                 }
-                screen::ScreenCapture::start(false, width, height, target_fps, deliver)
+                let input = self.remote_input;
+                screen::ScreenCapture::start(false, input, width, height, target_fps, deliver)
                     .map(Source::Screen)
             }
             CaptureTarget::VirtualMonitor => {
-                screen::ScreenCapture::start(true, width, height, target_fps, deliver)
+                let input = self.remote_input;
+                screen::ScreenCapture::start(true, input, width, height, target_fps, deliver)
                     .map(Source::Screen)
             }
         };
