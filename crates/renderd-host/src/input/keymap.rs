@@ -48,6 +48,12 @@ const KVK_ANSI_9: u16 = 0x19;
 const KVK_ANSI_7: u16 = 0x1A;
 const KVK_ANSI_8: u16 = 0x1C;
 const KVK_ANSI_0: u16 = 0x1D;
+const KVK_RETURN: u16 = 0x24;
+const KVK_TAB: u16 = 0x30;
+const KVK_SPACE: u16 = 0x31;
+/// Backspace. Events.h calls it Delete; forward delete is separate.
+const KVK_DELETE: u16 = 0x33;
+const KVK_ESCAPE: u16 = 0x35;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -92,6 +98,12 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x25 => KVK_ANSI_8,
         0x26 => KVK_ANSI_9,
         0x27 => KVK_ANSI_0,
+        // Editing keys.
+        0x28 => KVK_RETURN,
+        0x29 => KVK_ESCAPE,
+        0x2A => KVK_DELETE,
+        0x2B => KVK_TAB,
+        0x2C => KVK_SPACE,
         // MARK: more rows
         _ => return None,
     };
@@ -141,5 +153,15 @@ mod tests {
         assert_eq!(map(0x22), 0x17); // 5
         assert_eq!(map(0x23), 0x16); // 6
         assert_eq!(map(0x27), 0x1D); // 0
+    }
+
+    #[test]
+    fn editing_keys() {
+        assert_eq!(map(0x28), KVK_RETURN);
+        assert_eq!(map(0x29), KVK_ESCAPE);
+        assert_eq!(map(0x2A), KVK_DELETE);
+        assert_eq!(map(0x2A), 0x33, "Backspace is kVK_Delete");
+        assert_eq!(map(0x2B), KVK_TAB);
+        assert_eq!(map(0x2C), KVK_SPACE);
     }
 }
