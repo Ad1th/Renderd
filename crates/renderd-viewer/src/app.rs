@@ -845,6 +845,7 @@ impl ApplicationHandler<WakeReason> for App {
                 let viewport = ws.viewport_size();
                 let window = ws.window().clone();
                 self.window_system = Some(ws);
+                self.input.set_window_size(viewport.width, viewport.height);
                 #[cfg(target_os = "linux")]
                 self.update_refresh_rate();
                 let started = self
@@ -917,6 +918,7 @@ impl ApplicationHandler<WakeReason> for App {
                 if let Err(e) = self.renderer.resize(viewport) {
                     tracing::error!("Error resizing renderer: {e}");
                 }
+                self.input.set_window_size(size.width, size.height);
                 if let Some(ref ws) = self.window_system {
                     ws.window().request_redraw();
                 }
