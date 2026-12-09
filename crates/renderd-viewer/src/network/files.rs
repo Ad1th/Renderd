@@ -197,4 +197,105 @@ mod tests {
             Err(DropRefusal::Off)
         ));
     }
+
+    async fn loopback_pair() -> (quinn::Connection, quinn::Connection) {
+        let cert = rcgen::generate_simple_self_signed(vec!["renderd-test".to_string()]).unwrap();
+        let cert_der = rustls::pki_types::CertificateDer::from(cert.cert.der().to_vec());
+        let key_der = rustls::pki_types::PrivateKeyDer::Pkcs8(cert.key_pair.serialize_der().into());
+        let server_tls =
+            renderd_net::ServerTlsConfig::from_cert(vec![cert_der], key_der, None).unwrap();
+        let client_tls = renderd_net::ClientTlsConfig::with_insecure_skip_verify().unwrap();
+        let server =
+            renderd_net::QuicServer::bind("127.0.0.1:0".parse().unwrap(), server_tls).unwrap();
+        let addr = server.local_addr().unwrap();
+        let client = renderd_net::QuicClient::bind_ephemeral().unwrap();
+        let accept = tokio::spawn(async move { server.accept().await.unwrap() });
+        let viewer = client
+            .connect(addr, "renderd-test", client_tls)
+            .await
+            .unwrap();
+        (accept.await.unwrap(), viewer)
+    }
+
+    const FILES_ON: SessionFeatures = SessionFeatures {
+        clipboard: false,
+        files: true,
+        audio: false,
+    };
+
+    #[tokio::test]
+    async fn test_files_cross_both_ways_and_results_reach_stream_0() {
+        let (host, viewer) = loopback_pair().await;
+        let dir = tempfile::tempdir().unwrap();
+        let viewer_inbox = dir.path().join("viewer-inbox");
+        let host_inbox = dir.path().join("host-inbox");
+        let (control_tx, mut control_rx) = mpsc::channel(8);
+        let drops = start_file_transfer(
+            &viewer,
+            FILES_ON,
+            Some(viewer_inbox.clone()),
+            1 << 20,
+            &control_tx,
+        )
+        .expect("files are on");
+
+        // Host to viewer: saved in the inbox, a FileResult goes to Stream 0.
+        let from_host = dir.path().join("from-host.txt");
+        std::fs::write(&from_host, b"hello viewer").unwrap();
+        file_session::send_file_on(&host, &from_host, 7, 1 << 20)
+            .await
+            .unwrap();
+        match control_rx.recv().await.unwrap().payload {
+            Some(Payload::FileResult(r)) => assert!(r.ok && r.transfer_id == 7, "{r:?}"),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            std::fs::read(viewer_inbox.join("from-host.txt")).unwrap(),
+            b"hello viewer"
+        );
+
+        // Viewer to host: a dropped file goes out on its own stream.
+        let (results_tx, mut results_rx) = mpsc::channel(8);
+        tokio::spawn(file_session::receive_file_streams(
+            host.clone(),
+            Some(host_inbox.clone()),
+            1 << 20,
+            results_tx,
+        ));
+        let dropped = dir.path().join("dropped.bin");
+        std::fs::write(&dropped, [9u8; 1000]).unwrap();
+        queue_dropped_file(Some(&drops), &dropped, 1 << 20).unwrap();
+        assert!(results_rx.recv().await.unwrap().ok);
+        assert_eq!(
+            std::fs::read(host_inbox.join("dropped.bin")).unwrap(),
+            [9u8; 1000]
+        );
+        viewer.close(0u32.into(), b"done");
+    }
+
+    #[tokio::test]
+    async fn test_host_files_are_refused_when_off() {
+        let (host, viewer) = loopback_pair().await;
+        let dir = tempfile::tempdir().unwrap();
+        let (control_tx, _control_rx) = mpsc::channel(8);
+        assert!(start_file_transfer(
+            &viewer,
+            SessionFeatures::default(),
+            Some(dir.path().join("inbox")),
+            1 << 20,
+            &control_tx,
+        )
+        .is_none());
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, vec![1u8; 300_000]).unwrap();
+        let err = file_session::send_file_on(&host, &file, 1, 1 << 20)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, renderd_net::file_transfer::SendError::Refused(code) if code == u64::from(file_session::FILE_STREAM_OFF)),
+            "{err}"
+        );
+        assert!(!dir.path().join("inbox").exists());
+        viewer.close(0u32.into(), b"done");
+    }
 }
