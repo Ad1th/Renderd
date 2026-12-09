@@ -798,6 +798,8 @@ impl App {
 
     /// Stops the session, releases the renderer and ends the event loop.
     fn shut_down(&mut self, event_loop: &ActiveEventLoop) {
+        // Let go of anything held on the host before the session ends.
+        self.input.attach(None);
         self.state.stop();
         if let Err(e) = self.renderer.shutdown() {
             tracing::warn!("Error shutting down renderer: {e}");
