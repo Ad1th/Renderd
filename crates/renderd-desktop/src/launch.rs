@@ -2,6 +2,7 @@
 
 use crate::address::normalize_host;
 use crate::command::{host_args, viewer_args};
+use crate::pin::{parse_pin, PIN_ENV};
 use crate::role::Role;
 use crate::settings::Settings;
 
@@ -15,21 +16,33 @@ pub struct Launch {
     /// Viewer only: the address to dial, already normalised. `None` lets the
     /// viewer find a host on the network itself.
     pub host: Option<String>,
+    /// Extra environment for the child, such as the pairing PIN.
+    ///
+    /// Kept apart from `args` so secrets never show on a command line.
+    pub env: Vec<(String, String)>,
 }
 
 /// Plans a launch for the role in `settings`.
 ///
 /// `typed_host` is what the user typed into the address field, if anything.
 /// It only matters when viewing; blank text means "find the host for me".
+/// `typed_pin` is the pairing PIN field, also only used when viewing. It goes
+/// to the viewer in [`PIN_ENV`].
 ///
 /// # Errors
-/// Returns a sentence for the window when the typed address is not usable.
-pub fn plan(settings: &Settings, typed_host: Option<&str>) -> Result<Launch, String> {
+/// Returns a sentence for the window when the typed address or PIN is not
+/// usable.
+pub fn plan(
+    settings: &Settings,
+    typed_host: Option<&str>,
+    typed_pin: Option<&str>,
+) -> Result<Launch, String> {
     match settings.role {
         Role::Host => Ok(Launch {
             role: Role::Host,
             args: host_args(&settings.host),
             host: None,
+            env: Vec::new(),
         }),
         Role::Viewer => {
             let host = typed_host
@@ -37,10 +50,15 @@ pub fn plan(settings: &Settings, typed_host: Option<&str>) -> Result<Launch, Str
                 .filter(|text| !text.is_empty())
                 .map(normalize_host)
                 .transpose()?;
+            let pin = typed_pin.map(parse_pin).transpose()?.flatten();
             Ok(Launch {
                 role: Role::Viewer,
                 args: viewer_args(&settings.viewer, host.as_deref()),
                 host,
+                env: pin
+                    .map(|pin| (PIN_ENV.to_string(), pin))
+                    .into_iter()
+                    .collect(),
             })
         }
     }
@@ -59,7 +77,7 @@ mod tests {
 
     #[test]
     fn sharing_ignores_a_typed_address() {
-        let launch = plan(&settings(Role::Host), Some("10.0.0.1")).unwrap();
+        let launch = plan(&settings(Role::Host), Some("10.0.0.1"), None).unwrap();
         assert_eq!(launch.role, Role::Host);
         assert_eq!(launch.host, None);
         assert!(!launch.args.contains(&"--host".to_string()));
@@ -67,7 +85,7 @@ mod tests {
 
     #[test]
     fn viewing_dials_a_typed_address() {
-        let launch = plan(&settings(Role::Viewer), Some(" 10.0.0.1 ")).unwrap();
+        let launch = plan(&settings(Role::Viewer), Some(" 10.0.0.1 "), None).unwrap();
         assert_eq!(launch.host.as_deref(), Some("10.0.0.1:4433"));
         assert!(launch
             .args
@@ -78,7 +96,7 @@ mod tests {
     #[test]
     fn a_blank_address_means_discovery() {
         for typed in [None, Some(""), Some("   ")] {
-            let launch = plan(&settings(Role::Viewer), typed).unwrap();
+            let launch = plan(&settings(Role::Viewer), typed, None).unwrap();
             assert_eq!(launch.host, None);
             assert!(!launch.args.contains(&"--host".to_string()));
         }
@@ -86,7 +104,38 @@ mod tests {
 
     #[test]
     fn a_bad_address_stops_the_launch() {
-        let error = plan(&settings(Role::Viewer), Some("my-mac")).unwrap_err();
+        let error = plan(&settings(Role::Viewer), Some("my-mac"), None).unwrap_err();
         assert!(error.contains("my-mac"));
+    }
+
+    #[test]
+    fn a_typed_pin_goes_to_the_viewer_in_the_environment() {
+        let launch = plan(&settings(Role::Viewer), None, Some("123 456")).unwrap();
+        assert_eq!(
+            launch.env,
+            [("RENDERD_PIN".to_string(), "123456".to_string())]
+        );
+        assert!(!launch.args.iter().any(|arg| arg.contains("123456")));
+        assert!(!launch.args.contains(&"--pin".to_string()));
+    }
+
+    #[test]
+    fn no_pin_means_no_environment() {
+        for typed in [None, Some(""), Some("  ")] {
+            let launch = plan(&settings(Role::Viewer), None, typed).unwrap();
+            assert!(launch.env.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_bad_pin_stops_the_launch() {
+        let error = plan(&settings(Role::Viewer), None, Some("12345")).unwrap_err();
+        assert!(error.contains("6 digits"));
+    }
+
+    #[test]
+    fn sharing_never_takes_a_pin() {
+        let launch = plan(&settings(Role::Host), None, Some("123456")).unwrap();
+        assert!(launch.env.is_empty());
     }
 }

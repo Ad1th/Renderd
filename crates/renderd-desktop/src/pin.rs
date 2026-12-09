@@ -7,6 +7,12 @@
 /// How many digits a pairing PIN has.
 pub const PIN_LENGTH: usize = 6;
 
+/// Environment variable the viewer reads its PIN from.
+///
+/// The app uses this instead of `--pin`, because a command line can be read
+/// by every other user of the computer while the viewer runs.
+pub const PIN_ENV: &str = "RENDERD_PIN";
+
 /// Reads a PIN the user typed.
 ///
 /// Spaces and dashes are ignored, so `123 456` and `123-456` both work. A
