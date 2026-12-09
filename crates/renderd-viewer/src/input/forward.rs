@@ -11,12 +11,13 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
-use renderd_proto::generated::renderd::{input_event::Event, InputEvent, ReleaseAll};
+use renderd_proto::generated::renderd::{input_event::Event, InputEvent, PointerMove, ReleaseAll};
 use tokio::sync::mpsc;
 
 use super::coalesce::PointerCoalescer;
-use super::geometry::{picture_rect, PictureRect};
+use super::geometry::{picture_rect, to_normalized, PictureRect};
 use super::held::HeldInputs;
 
 /// The most pointer moves that may wait in the channel at once.
@@ -112,6 +113,10 @@ pub struct InputForwarder {
     sink: Option<InputSink>,
     held: HeldInputs,
     coalescer: PointerCoalescer,
+    /// A move went into the coalescer and has not come out yet.
+    move_pending: bool,
+    /// The last cursor position in window pixels, `None` once it left.
+    cursor: Option<(f64, f64)>,
     window: (u32, u32),
     picture: (u32, u32),
     rect: PictureRect,
@@ -133,6 +138,8 @@ impl InputForwarder {
             sink: None,
             held: HeldInputs::default(),
             coalescer: PointerCoalescer::default(),
+            move_pending: false,
+            cursor: None,
             window,
             picture,
             rect: picture_rect(window, picture),
@@ -156,7 +163,40 @@ impl InputForwarder {
         self.release_all();
         self.held.clear();
         self.coalescer = PointerCoalescer::default();
+        self.move_pending = false;
         self.sink = sink;
+    }
+
+    /// The cursor moved to `pos` in window pixels.
+    pub fn on_cursor_moved(&mut self, pos: (f64, f64), now: Instant) {
+        self.cursor = Some(pos);
+        if !self.is_enabled() {
+            return;
+        }
+        if let Some((x, y)) = to_normalized(self.rect, pos) {
+            self.coalescer.push(x, y, now);
+            self.move_pending = true;
+        }
+    }
+
+    /// Sends the coalesced move when it is due. Call it from every event
+    /// loop pass.
+    pub fn tick(&mut self, now: Instant) {
+        if let Some((x, y)) = self.coalescer.take_due(now) {
+            self.move_pending = false;
+            self.send_move(x, y);
+        }
+    }
+
+    /// Whether a move waits in the coalescer, so the event loop must wake
+    /// again soon to [`tick`](Self::tick).
+    #[must_use]
+    pub const fn has_pending_move(&self) -> bool {
+        self.move_pending
+    }
+
+    fn send_move(&self, x: f32, y: f32) {
+        self.send(Event::PointerMove(PointerMove { x, y }));
     }
 
     /// The window's inner size in physical pixels.
@@ -285,6 +325,28 @@ mod tests {
         fwd.attach(Some(sink.clone()));
         fwd.attach(Some(sink));
         assert_eq!(drain(&mut source), vec![]);
+    }
+
+    fn moved(x: f32, y: f32) -> Event {
+        Event::PointerMove(PointerMove { x, y })
+    }
+
+    #[test]
+    fn moves_inside_the_picture_are_normalized() {
+        let (mut fwd, mut source) = attached();
+        let now = Instant::now();
+        fwd.on_cursor_moved((250.0, 125.0), now);
+        assert!(fwd.has_pending_move());
+        fwd.tick(now + std::time::Duration::from_secs(1));
+        assert!(!fwd.has_pending_move());
+        assert_eq!(drain(&mut source), vec![moved(0.25, 0.25)]);
+    }
+
+    #[test]
+    fn moves_are_dropped_while_disabled() {
+        let mut fwd = InputForwarder::new();
+        fwd.on_cursor_moved((10.0, 10.0), Instant::now());
+        assert!(!fwd.has_pending_move());
     }
 
     #[test]
