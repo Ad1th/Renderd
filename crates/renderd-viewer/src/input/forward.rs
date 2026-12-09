@@ -10,7 +10,7 @@
 //! never dropped, and sending never blocks the UI thread.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use renderd_proto::generated::renderd::{
@@ -108,6 +108,37 @@ impl InputSource {
         if matches!(event.event, Some(Event::PointerMove(_))) {
             self.queued_moves.fetch_sub(1, Ordering::AcqRel);
         }
+    }
+}
+
+/// What the network task tells the UI thread about the current session.
+#[derive(Clone, Debug, Default)]
+pub struct SessionInput {
+    /// Where input goes, `None` when the host does not take input or no
+    /// session is up.
+    pub sink: Option<InputSink>,
+    /// The size of the streamed picture from `SessionConfig`.
+    pub picture: Option<(u32, u32)>,
+}
+
+/// Hands [`SessionInput`] from the network task to the UI thread, which
+/// reads it when woken.
+#[derive(Clone, Debug, Default)]
+pub struct SessionLink(Arc<Mutex<SessionInput>>);
+
+impl SessionLink {
+    /// Publishes the session's input state.
+    pub fn set(&self, input: SessionInput) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = input;
+    }
+
+    /// The latest published state.
+    #[must_use]
+    pub fn get(&self) -> SessionInput {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -518,6 +549,21 @@ mod tests {
         fwd.attach(Some(sink));
         drain(&mut source);
         (fwd, source)
+    }
+
+    #[test]
+    fn the_link_hands_over_the_latest_state() {
+        let link = SessionLink::default();
+        assert!(link.get().sink.is_none());
+        let (sink, _source) = input_channel();
+        let writer = link.clone();
+        writer.set(SessionInput {
+            sink: Some(sink.clone()),
+            picture: Some((1920, 1080)),
+        });
+        let got = link.get();
+        assert!(got.sink.is_some_and(|s| s.same_channel(&sink)));
+        assert_eq!(got.picture, Some((1920, 1080)));
     }
 
     #[test]
