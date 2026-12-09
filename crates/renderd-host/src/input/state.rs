@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use renderd_proto::generated::renderd::{input_event::Event, InputEvent, MouseButton};
 
 use super::geometry::Point;
-use super::keymap::ModifierState;
+use super::keymap::{self, ModifierState};
 use super::InputInjector;
 
 /// Longest gap between two presses of one button that still counts them as
@@ -268,6 +268,8 @@ pub struct InputController<I: InputInjector> {
     /// Size of the streamed picture in pixels, to turn precise scroll
     /// pixels into display points.
     picture: Option<(u32, u32)>,
+    /// HID usage to macOS key code.
+    keycode_for: fn(u32) -> Option<u16>,
 }
 
 impl<I: InputInjector> InputController<I> {
@@ -280,7 +282,16 @@ impl<I: InputInjector> InputController<I> {
             modifiers: ModifierState::default(),
             last_point: None,
             picture: None,
+            keycode_for: keymap::hid_to_mac_keycode,
         }
+    }
+
+    /// Uses `keycode_for` instead of the built-in key table.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_keymap(mut self, keycode_for: fn(u32) -> Option<u16>) -> Self {
+        self.keycode_for = keycode_for;
+        self
     }
 
     /// Sets the size of the streamed picture, `width` x `height` pixels.
@@ -316,6 +327,7 @@ impl<I: InputInjector> InputController<I> {
                 }
             }
             Some(Event::Scroll(s)) => self.scroll(s.dx, s.dy, s.precise),
+            Some(Event::Key(k)) => self.key(k.usage, k.pressed),
             _ => {}
         }
     }
@@ -356,6 +368,31 @@ impl<I: InputInjector> InputController<I> {
         self.last_point = Some(p);
         let flags = self.modifiers.flags();
         self.injector.button(button, pressed, p, count, flags);
+    }
+
+    /// Presses or releases the key with HID usage `usage`.
+    ///
+    /// The modifier state changes first, so a Shift press carries the Shift
+    /// flag and its release does not. A press of a held key is sent again,
+    /// as the viewer's key repeat; a release of a key that is not held, or
+    /// any key with no macOS key code, is dropped.
+    fn key(&mut self, usage: u32, pressed: bool) {
+        let keycode = if pressed {
+            let Some(keycode) = (self.keycode_for)(usage) else {
+                tracing::debug!(usage, "no macOS key for HID usage; dropped");
+                return;
+            };
+            self.held.press_key(usage, keycode);
+            keycode
+        } else {
+            let Some(keycode) = self.held.release_key(usage) else {
+                return;
+            };
+            keycode
+        };
+        self.modifiers.update(usage, pressed);
+        let flags = self.modifiers.flags();
+        self.injector.key(keycode, pressed, flags);
     }
 
     /// Scrolls by (`dx`, `dy`) lines, or picture pixels when `precise`.
