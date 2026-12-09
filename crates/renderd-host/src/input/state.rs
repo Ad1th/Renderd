@@ -352,7 +352,7 @@ impl<I: InputInjector> InputController<I> {
         }
         self.clicks.reset();
         for keycode in keys {
-            self.injector.key(keycode, false, 0);
+            self.injector.key(keycode, false, false, 0);
         }
     }
 
@@ -415,26 +415,31 @@ impl<I: InputInjector> InputController<I> {
     /// Presses or releases the key with HID usage `usage`.
     ///
     /// The modifier state changes first, so a Shift press carries the Shift
-    /// flag and its release does not. A press of a held key is sent again,
-    /// as the viewer's key repeat; a release of a key that is not held, or
-    /// any key with no macOS key code, is dropped.
+    /// flag and its release does not. A press of a held key is the viewer's
+    /// key repeat: it is sent again as a key down marked as a repeat, and
+    /// leaves the modifiers alone, so a repeat of Caps Lock does not toggle
+    /// it. One release lifts the key however often it repeated. A release
+    /// of a key that is not held, or any key with no macOS key code, is
+    /// dropped.
     fn key(&mut self, usage: u32, pressed: bool) {
-        let keycode = if pressed {
+        let (keycode, repeat) = if pressed {
             let Some(keycode) = (self.keycode_for)(usage) else {
                 tracing::debug!(usage, "no macOS key for HID usage; dropped");
                 return;
             };
-            self.held.press_key(usage, keycode);
-            keycode
+            let repeat = !self.held.press_key(usage, keycode);
+            (keycode, repeat)
         } else {
             let Some(keycode) = self.held.release_key(usage) else {
                 return;
             };
-            keycode
+            (keycode, false)
         };
-        self.modifiers.update(usage, pressed);
+        if !repeat {
+            self.modifiers.update(usage, pressed);
+        }
         let flags = self.modifiers.flags();
-        self.injector.key(keycode, pressed, flags);
+        self.injector.key(keycode, pressed, repeat, flags);
     }
 
     /// Scrolls by (`dx`, `dy`) lines, or picture pixels when `precise`.
@@ -480,7 +485,8 @@ mod tests {
         Move(Point, Option<Button>, u64),
         Button(Button, bool, Point, i64, u64),
         Scroll(f32, f32, bool, u64),
-        Key(u16, bool, u64),
+        /// Key code, down, repeat, flags.
+        Key(u16, bool, bool, u64),
     }
 
     /// Records every call, on a 1000 x 500 point display at (100, 50). The
@@ -508,10 +514,10 @@ mod tests {
                 .borrow_mut()
                 .push(Call::Scroll(dx, dy, precise, flags));
         }
-        fn key(&mut self, keycode: u16, down: bool, flags: u64) {
+        fn key(&mut self, keycode: u16, down: bool, repeat: bool, flags: u64) {
             self.calls
                 .borrow_mut()
-                .push(Call::Key(keycode, down, flags));
+                .push(Call::Key(keycode, down, repeat, flags));
         }
     }
 
@@ -877,10 +883,10 @@ mod tests {
         assert_eq!(
             calls(&c),
             [
-                Call::Key(KEY_SHIFT, true, shift),
-                Call::Key(KEY_A, true, shift),
-                Call::Key(KEY_A, false, shift),
-                Call::Key(KEY_SHIFT, false, 0),
+                Call::Key(KEY_SHIFT, true, false, shift),
+                Call::Key(KEY_A, true, false, shift),
+                Call::Key(KEY_A, false, false, shift),
+                Call::Key(KEY_SHIFT, false, false, 0),
             ]
         );
     }
@@ -909,11 +915,36 @@ mod tests {
         assert_eq!(
             calls(&c),
             [
-                Call::Key(KEY_A, true, 0),
-                Call::Key(KEY_A, true, 0),
-                Call::Key(KEY_A, false, 0),
+                Call::Key(KEY_A, true, false, 0),
+                Call::Key(KEY_A, true, true, 0),
+                Call::Key(KEY_A, false, false, 0),
             ]
         );
+    }
+
+    #[test]
+    fn test_auto_repeat_reaches_the_injector_as_repeats_and_one_release_lifts_it() {
+        let mut c = controller();
+        c.handle(&key(USAGE_LEFT_SHIFT, true));
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(USAGE_A, true));
+        c.handle(&key(USAGE_A, false));
+        c.handle(&key(USAGE_LEFT_SHIFT, false));
+        let shift = flags_with(&[USAGE_LEFT_SHIFT]);
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Key(KEY_SHIFT, true, false, shift),
+                Call::Key(KEY_A, true, false, shift),
+                Call::Key(KEY_A, true, true, shift),
+                Call::Key(KEY_A, true, true, shift),
+                Call::Key(KEY_A, false, false, shift),
+                Call::Key(KEY_SHIFT, false, false, 0),
+            ]
+        );
+        // The single release left nothing held.
+        assert!(c.held.is_empty());
     }
 
     /// Holds Shift, A, and a double-clicked left button at the display's
@@ -929,8 +960,8 @@ mod tests {
     fn released_everything() -> [Call; 3] {
         [
             Call::Button(Button::Left, false, Point::new(100.0, 50.0), 2, 0),
-            Call::Key(KEY_A, false, 0),
-            Call::Key(KEY_SHIFT, false, 0),
+            Call::Key(KEY_A, false, false, 0),
+            Call::Key(KEY_SHIFT, false, false, 0),
         ]
     }
 
@@ -948,7 +979,7 @@ mod tests {
         assert_eq!(calls(&c).len(), before + 3);
         // The modifiers were cleared too.
         c.handle(&key(USAGE_A, true));
-        assert_eq!(calls(&c).last(), Some(&Call::Key(KEY_A, true, 0)));
+        assert_eq!(calls(&c).last(), Some(&Call::Key(KEY_A, true, false, 0)));
     }
 
     #[test]
