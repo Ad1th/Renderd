@@ -52,4 +52,17 @@ pub enum FrameError {
     /// Reassembly buffer capacity exceeded.
     #[error("Reassembly window full: cannot track frame {0}")]
     WindowOverflow(u64),
+
+    /// The datagram is not an audio datagram (see [`crate::audio`]).
+    #[error("Not an audio datagram")]
+    NotAudio,
+
+    /// Audio samples larger than one datagram may carry.
+    #[error("Audio payload of {got} bytes exceeds the {max}-byte maximum")]
+    AudioPayloadTooLarge {
+        /// Payload size offered.
+        got: usize,
+        /// Largest payload allowed ([`crate::audio::AUDIO_MAX_PAYLOAD`]).
+        max: usize,
+    },
 }

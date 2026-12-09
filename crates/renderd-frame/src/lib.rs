@@ -6,8 +6,11 @@
 //!
 //! # Architecture
 //!
-//! The crate is organized into five modules:
+//! The crate is organized into these modules:
 //!
+//! - [`audio`] — audio datagram codec ([`encode_audio_datagram`],
+//!   [`decode_audio_datagram`]) and [`classify_datagram`], which tells audio
+//!   datagrams from video ones on the same connection.
 //! - [`header`] — [`FragmentHeader`] (16-byte packed struct, little-endian) with
 //!   [`FragmentHeader::encode`] / [`FragmentHeader::decode`].
 //! - [`flags`] — [`FragmentFlags`] bitfield constants for `is_keyframe`,
@@ -43,6 +46,7 @@
 //! This crate does not panic. [`FragmentHeader::decode`] and [`ReassemblyBuffer::insert`]
 //! return errors or `None` on malformed input rather than panicking.
 
+pub mod audio;
 pub mod error;
 pub mod flags;
 pub mod header;
@@ -50,6 +54,7 @@ pub mod reassembly;
 pub mod receive;
 pub mod validate;
 
+pub use audio::*;
 pub use error::*;
 pub use flags::*;
 pub use header::*;
