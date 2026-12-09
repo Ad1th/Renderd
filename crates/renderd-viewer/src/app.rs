@@ -890,6 +890,8 @@ impl ApplicationHandler<WakeReason> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.input
+            .handle_window_event(&event, std::time::Instant::now());
         match event {
             WindowEvent::CloseRequested => {
                 tracing::info!("Close requested by user; shutting down viewer app");
