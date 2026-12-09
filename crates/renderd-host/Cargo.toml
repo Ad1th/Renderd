@@ -36,6 +36,7 @@ renderd-keychain   = { workspace = true }
 renderd-discovery  = { workspace = true }
 renderd-abr        = { workspace = true }
 renderd-clock      = { workspace = true }
+renderd-clipboard  = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2            = { workspace = true }

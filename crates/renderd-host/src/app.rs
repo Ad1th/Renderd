@@ -39,6 +39,9 @@ use crate::session::{
 use crate::ui::UiManager;
 use renderd_proto::types::HostId;
 
+/// Control messages the host may queue for Stream 0 after `SessionConfig`.
+const CONTROL_QUEUE: usize = 64;
+
 /// Main host application orchestrator.
 ///
 /// Owns all long-lived subsystem components and drives the run loop until shutdown.
@@ -373,7 +376,7 @@ impl HostApp {
                         ))
                     });
                     match handshake {
-                        Ok((hello, cfg, mut _send_stream, mut recv_stream)) => {
+                        Ok((hello, cfg, send_stream, mut recv_stream)) => {
                             // Transition session state to STREAMING once connected
                             if let Err(e) = session.begin_streaming() {
                                 tracing::warn!(
@@ -519,6 +522,25 @@ impl HostApp {
                             // with `renderd_frame::encode_audio_datagram` on
                             // `conn`, only when `features.audio` is on.
                             let features = renderd_proto::SessionFeatures::from_config(&cfg);
+                            // Everything the host sends on Stream 0 after
+                            // SessionConfig goes through this queue, so a
+                            // slow stream never blocks the sender.
+                            let (control_tx, control_rx) =
+                                tokio::sync::mpsc::channel(CONTROL_QUEUE);
+                            tokio::spawn(renderd_net::run_control_writer(
+                                send_stream,
+                                control_rx,
+                            ));
+                            // Stops when the control reader below ends with
+                            // the session.
+                            let clipboard = if features.clipboard {
+                                renderd_clipboard::ClipboardSync::start(
+                                    host_cfg.clipboard_max_bytes,
+                                    control_tx.clone(),
+                                )
+                            } else {
+                                None
+                            };
                             tokio::spawn(async move {
                                 use renderd_net::framing::recv_control;
                                 use renderd_proto::generated::renderd::envelope::Payload;
@@ -581,10 +603,11 @@ impl HostApp {
                                         }
                                         Some(Payload::Clipboard(update)) => {
                                             if features.clipboard {
-                                                // feature hook (clipboard): apply
-                                                // `update` to this computer's
-                                                // clipboard here.
-                                                let _ = update;
+                                                // Handed to the clipboard
+                                                // thread; this never waits.
+                                                if let Some(clipboard) = &clipboard {
+                                                    clipboard.apply(update);
+                                                }
                                             } else if !clipboard_dropped_logged {
                                                 clipboard_dropped_logged = true;
                                                 tracing::debug!(
@@ -648,6 +671,7 @@ impl HostApp {
                             // stays in STREAMING, refusing every later viewer.
                             let reason = conn.closed().await;
                             shutdown_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                            drop(control_tx);
                             tracing::info!(
                                 peer = %conn.remote_address(),
                                 %reason,
