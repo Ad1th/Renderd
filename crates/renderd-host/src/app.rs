@@ -32,6 +32,7 @@ use crate::encode::EncodePipeline;
 use crate::error::HostError;
 use crate::input::{state::InputController, worker::InputWorker};
 use crate::network::{ControlDispatcher, DataSender, NetworkManager, RetransmitCache};
+use crate::rendezvous::RendezvousSettings;
 use crate::session::{
     auth::HostAuthenticator, devices::DeviceRegistry, pairing::PairingHandler, HostSession,
 };
@@ -249,6 +250,11 @@ impl HostApp {
                 "remote input, clipboard, file transfer or audio is on: PIN pairing is enforced"
             );
         }
+        if enforce_pairing_for_rendezvous(&mut self.config) {
+            tracing::warn!(
+                "a rendezvous server is set: PIN pairing is enforced, so the host code alone cannot connect"
+            );
+        }
         let auth = self
             .config
             .crypto
@@ -292,6 +298,33 @@ impl HostApp {
 
         let quic_server = Arc::new(quic_server);
         let quic_server_task = Arc::clone(&quic_server);
+
+        // Reachable from other networks through the rendezvous server. The
+        // registration runs from this same endpoint, so the address the server
+        // sees is the one viewers must reach.
+        if let Some(settings) = RendezvousSettings::from_config(&self.config.network) {
+            match renderd_rendezvous::load_or_create_code() {
+                Ok(code) => {
+                    tracing::info!(
+                        %code,
+                        server = %settings.server,
+                        "Host code: {code}. From another network, connect the viewer with:  {}",
+                        crate::rendezvous::viewer_command(&settings.server, code)
+                    );
+                    rt.spawn(crate::rendezvous::run(
+                        Arc::clone(&quic_server),
+                        settings,
+                        code,
+                        self.session.clone(),
+                    ));
+                }
+                Err(e) => {
+                    tracing::error!(
+                        "Could not load or create the host code ({e}); rendezvous is off"
+                    );
+                }
+            }
+        }
 
         rt.spawn(async move {
             let dispatcher = ControlDispatcher::new();
@@ -993,6 +1026,18 @@ const fn enforce_pairing_for_peer_features(config: &mut RenderdConfig) -> bool {
     needed
 }
 
+/// Turns on PIN pairing when a rendezvous server is set. A host code is not a
+/// secret and the relay sits in the middle of the path, so only pairing,
+/// bound to the session's TLS keys, keeps strangers out. Returns whether a
+/// rendezvous server is set.
+const fn enforce_pairing_for_rendezvous(config: &mut RenderdConfig) -> bool {
+    let on = config.network.rendezvous.is_some();
+    if on {
+        config.crypto.require_pairing = true;
+    }
+    on
+}
+
 /// Shell command that prints this machine's LAN address, for the `--host` hint.
 #[cfg(target_os = "linux")]
 const LAN_ADDRESS_HINT: &str = "hostname -I";
@@ -1057,6 +1102,17 @@ mod tests {
             assert!(enforce_pairing_for_peer_features(&mut config));
             assert!(config.crypto.require_pairing);
         }
+    }
+
+    #[test]
+    fn test_rendezvous_forces_pin_pairing() {
+        let mut config = RenderdConfig::default();
+        assert!(!enforce_pairing_for_rendezvous(&mut config));
+        assert!(!config.crypto.require_pairing);
+
+        config.network.rendezvous = Some("renderd.xyz:7300".to_string());
+        assert!(enforce_pairing_for_rendezvous(&mut config));
+        assert!(config.crypto.require_pairing);
     }
 
     #[test]

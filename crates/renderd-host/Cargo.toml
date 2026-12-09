@@ -31,6 +31,7 @@ renderd-proto      = { workspace = true }
 renderd-frame      = { workspace = true }
 renderd-crypto     = { workspace = true }
 renderd-net        = { workspace = true }
+renderd-rendezvous = { workspace = true }
 renderd-keychain   = { workspace = true }
 renderd-discovery  = { workspace = true }
 renderd-abr        = { workspace = true }

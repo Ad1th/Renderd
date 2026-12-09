@@ -14,6 +14,7 @@ mod input;
 mod network;
 mod panic;
 mod refine;
+mod rendezvous;
 mod scale;
 mod session;
 mod ui;
@@ -91,6 +92,9 @@ fn main() -> Result<(), HostError> {
         config.host.smooth_motion = true;
     }
     apply_feature_flags(&cli, &mut config.host);
+    if let Some(server) = cli.rendezvous.clone() {
+        config.network.rendezvous = Some(server);
+    }
 
     // Validate after CLI overrides, not just the loaded file: a bad --port or
     // out-of-range flag should be rejected the same as a bad config file value,
@@ -118,6 +122,7 @@ fn main() -> Result<(), HostError> {
         clipboard = config.host.clipboard_sync,
         file_transfer = config.host.file_transfer,
         audio = config.host.audio,
+        rendezvous = ?config.network.rendezvous,
         "Configuration loaded successfully"
     );
 
@@ -216,6 +221,17 @@ mod tests {
         };
         apply_feature_flags(&cli, &mut host);
         assert!(host.audio);
+    }
+
+    #[test]
+    fn test_rendezvous_flag_is_optional() {
+        let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
+        if std::env::var_os("RENDERD_RENDEZVOUS").is_none() {
+            assert!(cli.rendezvous.is_none());
+        }
+        let cli =
+            HostCli::try_parse_from(["renderd-host", "--rendezvous", "renderd.xyz:7300"]).unwrap();
+        assert_eq!(cli.rendezvous.as_deref(), Some("renderd.xyz:7300"));
     }
 
     #[test]

@@ -89,6 +89,14 @@ pub struct HostCli {
     #[arg(long)]
     pub audio: bool,
 
+    /// Rendezvous server, as `host:port`, that lets a viewer on another
+    /// network reach this host by its code, with no VPN.
+    ///
+    /// Turns on PIN pairing as well: the code is not a secret, the PIN is.
+    /// Same as `network.rendezvous` in the config file.
+    #[arg(long, value_name = "HOST:PORT", env = "RENDERD_RENDEZVOUS")]
+    pub rendezvous: Option<String>,
+
     /// Where the picture comes from.
     ///
     /// `screen` (default) captures the desktop. On Linux, `test-pattern`
