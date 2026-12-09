@@ -39,7 +39,7 @@ work="$(mktemp -d)"
 host_log="$work/host.jsonl"
 viewer_log="$work/viewer.jsonl"
 host_pid=""
-# shellcheck disable=SC2317 # called through the EXIT trap
+# shellcheck disable=SC2317,SC2329 # called through the EXIT trap
 cleanup() {
   if [ -n "$host_pid" ]; then
     kill "$host_pid" 2>/dev/null || true
@@ -58,12 +58,33 @@ host_pid=$!
 sleep 2
 kill -0 "$host_pid" 2>/dev/null || { echo "host exited early:"; cat "$host_log"; exit 1; }
 
-echo "Running the viewer for $seconds s (codec $codec, renderer $renderer)"
-set +e
-timeout --signal=INT "$seconds" xvfb-run -a -s "-screen 0 1920x1080x24" \
+# The viewer and Xvfb can take many seconds to start on a cold runner (seen
+# on the arm64 runners). So the run time counts from the handshake, not from
+# the launch, and the launch gets its own limit.
+startup_limit="${RENDERD_E2E_STARTUP_LIMIT:-60}"
+echo "Running the viewer for $seconds s after the handshake (codec $codec, renderer $renderer)"
+# TERM, not INT: a background job in a script starts with INT ignored.
+timeout --signal=TERM "$((startup_limit + seconds))" xvfb-run -a -s "-screen 0 1920x1080x24" \
   "$viewer_bin" --host "127.0.0.1:$port" --codec "$codec" --renderer "$renderer" \
-  --width 1280 --height 720 --log-format json >"$viewer_log" 2>&1
-set -e
+  --width 1280 --height 720 --log-format json >"$viewer_log" 2>&1 &
+viewer_pid=$!
+started=0
+for _ in $(seq 1 "$((startup_limit * 10))"); do
+  if grep -q "Stream 0 handshake completed" "$viewer_log" 2>/dev/null; then
+    started=1
+    break
+  fi
+  kill -0 "$viewer_pid" 2>/dev/null || break
+  sleep 0.1
+done
+if [ "$started" -eq 1 ]; then
+  sleep "$seconds"
+else
+  echo "the viewer did not complete the handshake in $startup_limit s"
+fi
+# timeout passes the signal on to the viewer, xvfb-run and Xvfb.
+kill -TERM "$viewer_pid" 2>/dev/null || true
+wait "$viewer_pid" 2>/dev/null || true
 
 status=0
 python3 - "$host_log" "$viewer_log" "$codec" <<'PY' || status=$?
