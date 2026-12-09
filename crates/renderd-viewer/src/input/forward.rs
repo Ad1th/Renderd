@@ -774,6 +774,52 @@ mod tests {
     }
 
     #[test]
+    fn window_events_drive_the_forwarder() {
+        use winit::dpi::PhysicalPosition;
+        use winit::event::{DeviceId, TouchPhase};
+        let device_id = DeviceId::dummy();
+        let (mut fwd, mut source) = attached();
+        let now = Instant::now();
+        let events = [
+            WindowEvent::CursorMoved {
+                device_id,
+                position: PhysicalPosition::new(500.0, 250.0),
+            },
+            WindowEvent::MouseInput {
+                device_id,
+                state: ElementState::Pressed,
+                button: WinitButton::Left,
+            },
+            WindowEvent::MouseInput {
+                device_id,
+                state: ElementState::Released,
+                button: WinitButton::Left,
+            },
+            WindowEvent::MouseWheel {
+                device_id,
+                delta: MouseScrollDelta::LineDelta(0.0, 1.0),
+                phase: TouchPhase::Moved,
+            },
+            WindowEvent::CursorLeft { device_id },
+            WindowEvent::Focused(false),
+        ];
+        for event in &events {
+            fwd.handle_window_event(event, now);
+        }
+        assert!(!fwd.wants_cursor_hidden());
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                moved(0.5, 0.5),
+                button(MouseButton::Left, true, 0.5, 0.5),
+                button(MouseButton::Left, false, 0.5, 0.5),
+                scrolled(0.0, 1.0, false),
+                Event::ReleaseAll(ReleaseAll {}),
+            ]
+        );
+    }
+
+    #[test]
     fn unmapped_keys_stay_local() {
         let (mut fwd, mut source) = attached();
         fwd.on_key(
