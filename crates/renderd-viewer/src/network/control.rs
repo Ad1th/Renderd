@@ -237,9 +237,7 @@ where
             }
             Some(Payload::FileResult(result)) => {
                 if features.files {
-                    // feature hook (files): the host reports on a file this
-                    // viewer sent.
-                    let _ = result;
+                    renderd_net::file_session::log_file_result(&result);
                 } else {
                     if drops.file_results == 0 {
                         tracing::debug!(
