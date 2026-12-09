@@ -374,24 +374,42 @@ impl<I: InputInjector> InputController<I> {
     /// Presses or releases `button` at (`x`, `y`). A press of a button
     /// already down, or a release of one that is not, is dropped so the
     /// host never sees an unbalanced pair.
+    ///
+    /// A press at an unusable position is dropped. A release never is: the
+    /// button is forgotten as held either way, and the up goes to the last
+    /// known point, so a bad position or a vanished display cannot leave a
+    /// button stuck down on the host.
     fn pointer_button(&mut self, button: Button, pressed: bool, x: f32, y: f32, now: Instant) {
+        if !pressed {
+            self.pointer_release(button, x, y);
+            return;
+        }
         let Some(p) = self.point(x, y) else {
             return;
         };
-        let count = if pressed {
-            if !self.held.press_button(button) {
-                return;
-            }
-            self.clicks.press(button, p, now)
-        } else {
-            if !self.held.release_button(button) {
-                return;
-            }
-            self.clicks.count_for(button)
-        };
+        if !self.held.press_button(button) {
+            return;
+        }
+        let count = self.clicks.press(button, p, now);
         self.last_point = Some(p);
         let flags = self.modifiers.flags();
-        self.injector.button(button, pressed, p, count, flags);
+        self.injector.button(button, true, p, count, flags);
+    }
+
+    /// Releases `button` at (`x`, `y`), or at the last known point when that
+    /// position is unusable. With no point known at all the up cannot be
+    /// placed and is not sent, but the button is still forgotten.
+    fn pointer_release(&mut self, button: Button, x: f32, y: f32) {
+        if !self.held.release_button(button) {
+            return;
+        }
+        let Some(p) = self.point(x, y).or(self.last_point) else {
+            return;
+        };
+        self.last_point = Some(p);
+        let count = self.clicks.count_for(button);
+        let flags = self.modifiers.flags();
+        self.injector.button(button, false, p, count, flags);
     }
 
     /// Presses or releases the key with HID usage `usage`.
@@ -760,6 +778,57 @@ mod tests {
                 Call::Move(Point::new(600.0, 50.0), None, 0),
             ]
         );
+    }
+
+    #[test]
+    fn test_release_at_a_bad_position_still_lifts_the_button() {
+        let mut c = controller();
+        c.handle_at(&btn(MouseButton::Left, true, 0.25, 0.0), at(0));
+        c.handle_at(&btn(MouseButton::Left, false, f32::NAN, 0.0), at(10));
+        // Not stuck: the next press goes through and a move is not a drag.
+        c.handle_at(&btn(MouseButton::Left, true, 0.0, 0.0), at(2000));
+        c.handle_at(&btn(MouseButton::Left, false, 0.0, 0.0), at(2010));
+        c.handle(&mv(0.5, 0.0));
+        let p = Point::new(350.0, 50.0);
+        let origin = Point::new(100.0, 50.0);
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Button(Button::Left, true, p, 1, 0),
+                Call::Button(Button::Left, false, p, 1, 0),
+                Call::Button(Button::Left, true, origin, 1, 0),
+                Call::Button(Button::Left, false, origin, 1, 0),
+                Call::Move(Point::new(600.0, 50.0), None, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_release_after_the_display_goes_away_still_lifts_the_button() {
+        let mut c = controller();
+        c.handle(&btn(MouseButton::Right, true, 0.25, 0.0));
+        c.injector.gone = true;
+        c.handle(&btn(MouseButton::Right, false, 0.5, 0.5));
+        let p = Point::new(350.0, 50.0);
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Button(Button::Right, true, p, 1, 0),
+                Call::Button(Button::Right, false, p, 1, 0),
+            ]
+        );
+        // Released once: nothing is left for release_all.
+        c.release_all();
+        assert_eq!(calls(&c).len(), 2);
+    }
+
+    #[test]
+    fn test_release_with_no_known_point_forgets_the_button() {
+        let mut c = controller();
+        c.held.press_button(Button::Left);
+        c.handle(&btn(MouseButton::Left, false, f32::NAN, 0.0));
+        assert!(c.held.is_empty());
+        assert_eq!(calls(&c), []);
     }
 
     fn scroll(dx: f32, dy: f32, precise: bool) -> InputEvent {
