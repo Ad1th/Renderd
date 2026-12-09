@@ -30,5 +30,4 @@ tracing            = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
-quinn    = { workspace = true, features = ["ring", "runtime-tokio"] }
 tempfile = "3"
