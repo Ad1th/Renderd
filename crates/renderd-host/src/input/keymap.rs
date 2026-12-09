@@ -54,6 +54,17 @@ const KVK_SPACE: u16 = 0x31;
 /// Backspace. Events.h calls it Delete; forward delete is separate.
 const KVK_DELETE: u16 = 0x33;
 const KVK_ESCAPE: u16 = 0x35;
+const KVK_ANSI_EQUAL: u16 = 0x18;
+const KVK_ANSI_MINUS: u16 = 0x1B;
+const KVK_ANSI_RIGHT_BRACKET: u16 = 0x1E;
+const KVK_ANSI_LEFT_BRACKET: u16 = 0x21;
+const KVK_ANSI_QUOTE: u16 = 0x27;
+const KVK_ANSI_SEMICOLON: u16 = 0x29;
+const KVK_ANSI_BACKSLASH: u16 = 0x2A;
+const KVK_ANSI_COMMA: u16 = 0x2B;
+const KVK_ANSI_SLASH: u16 = 0x2C;
+const KVK_ANSI_PERIOD: u16 = 0x2F;
+const KVK_ANSI_GRAVE: u16 = 0x32;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -104,6 +115,18 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x2A => KVK_DELETE,
         0x2B => KVK_TAB,
         0x2C => KVK_SPACE,
+        // Punctuation, by US position.
+        0x2D => KVK_ANSI_MINUS,
+        0x2E => KVK_ANSI_EQUAL,
+        0x2F => KVK_ANSI_LEFT_BRACKET,
+        0x30 => KVK_ANSI_RIGHT_BRACKET,
+        0x31 => KVK_ANSI_BACKSLASH,
+        0x33 => KVK_ANSI_SEMICOLON,
+        0x34 => KVK_ANSI_QUOTE,
+        0x35 => KVK_ANSI_GRAVE,
+        0x36 => KVK_ANSI_COMMA,
+        0x37 => KVK_ANSI_PERIOD,
+        0x38 => KVK_ANSI_SLASH,
         // MARK: more rows
         _ => return None,
     };
@@ -163,5 +186,25 @@ mod tests {
         assert_eq!(map(0x2A), 0x33, "Backspace is kVK_Delete");
         assert_eq!(map(0x2B), KVK_TAB);
         assert_eq!(map(0x2C), KVK_SPACE);
+    }
+
+    #[test]
+    fn punctuation_keys() {
+        let cases = [
+            (0x2D, KVK_ANSI_MINUS),
+            (0x2E, KVK_ANSI_EQUAL),
+            (0x2F, KVK_ANSI_LEFT_BRACKET),
+            (0x30, KVK_ANSI_RIGHT_BRACKET),
+            (0x31, KVK_ANSI_BACKSLASH),
+            (0x33, KVK_ANSI_SEMICOLON),
+            (0x34, KVK_ANSI_QUOTE),
+            (0x35, KVK_ANSI_GRAVE),
+            (0x36, KVK_ANSI_COMMA),
+            (0x37, KVK_ANSI_PERIOD),
+            (0x38, KVK_ANSI_SLASH),
+        ];
+        for (usage, code) in cases {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
     }
 }
