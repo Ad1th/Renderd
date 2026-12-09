@@ -701,8 +701,13 @@ message SessionConfig {
   uint32 initial_bitrate_kbps  = 5;
   bytes  codec_extra_data      = 6;  // HEVC VPS+SPS+PPS or H.264 SPS+PPS
   bool   phase_sync_enabled    = 7;  // Whether vsync phase sync is active
+  bool   input_enabled         = 8;  // Host replays this viewer's InputEvents
 }
 ```
+
+`input_enabled` is true only when the host runs with `host.remote_input = true` and the
+viewer has paired with its PIN. When it is false, the viewer sends no `InputEvent` and the
+host drops any that arrive.
 
 ### 11.3 Ongoing Control Messages
 
@@ -750,6 +755,20 @@ message StreamReconfigure {
   bytes  new_codec_extra_data = 4;
 }
 
+// Viewer → Host: one mouse, scroll or keyboard event to replay on the host.
+// Only after SessionConfig.input_enabled = true. Coordinates are 0.0 to 1.0
+// across the streamed picture. Keys are USB HID usages, so the host's own
+// keyboard layout decides what is typed; the Windows key arrives as Command.
+message InputEvent {
+  oneof event {
+    PointerMove   pointer_move   = 1;
+    PointerButton pointer_button = 2;
+    Scroll        scroll         = 3;
+    KeyEvent      key            = 4;
+    ReleaseAll    release_all    = 5;  // Let go of every held key and button
+  }
+}
+
 // Bidirectional: protocol error
 message Error {
   enum Code {
@@ -781,9 +800,19 @@ message Envelope {
     BitrateAdjust     bitrate_adjust      = 7;
     StreamReconfigure stream_reconfigure  = 8;
     Error             error               = 9;
+    Nack              nack                = 10;
+    AuthChallenge     auth_challenge      = 11;
+    AuthProof         auth_proof          = 12;
+    PairStart         pair_start          = 13;
+    PairReply         pair_reply          = 14;
+    PairFinish        pair_finish         = 15;
+    InputEvent        input               = 16;
   }
 }
 ```
+
+Fields 10 to 16 came after the first version of this RFC. `proto/renderd.proto` is the
+source of truth for every message and field.
 
 ---
 
