@@ -20,6 +20,24 @@ Only the latest minor release and active pre-release branches receive security u
 
 ---
 
+## Remote Input
+
+Remote mouse and keyboard control (`host.remote_input`, `renderd-host --remote-input`, or
+**Allow control from the PC** in the desktop app) gives the viewer full control of the Mac:
+it can click, type and run anything the signed-in user can.
+
+- It is **off by default**. Nothing is replayed on the Mac unless it is turned on.
+- Turning it on **forces PIN pairing**. A viewer must pair with the 6-digit PIN the host
+  shows, which expires after 60 seconds, before it gets a session. Repeated wrong PINs lock
+  pairing out for a growing time.
+- The host drops every `InputEvent` when the session did not enable input
+  (`SessionConfig.input_enabled = false`).
+- On macOS the host also needs the Accessibility permission, which the user grants by hand.
+- Renderd has no relay. Do not expose UDP port 4433 to the internet; use a VPN such as
+  Tailscale between networks.
+
+---
+
 ## Reporting a Vulnerability
 
 **Please do NOT report security vulnerabilities through public GitHub issues.**
