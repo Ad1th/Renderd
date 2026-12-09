@@ -6,10 +6,13 @@
 
 use std::collections::BTreeSet;
 
+use renderd_proto::generated::renderd::MouseButton;
+
 /// The HID usages and mouse buttons currently down on the host.
 #[derive(Debug, Default, Clone)]
 pub struct HeldInputs {
     keys: BTreeSet<u32>,
+    buttons: BTreeSet<MouseButton>,
 }
 
 impl HeldInputs {
@@ -31,6 +34,18 @@ impl HeldInputs {
     /// window gained focus.
     pub fn release_key(&mut self, usage: u32) -> bool {
         self.keys.remove(&usage)
+    }
+
+    /// Records a mouse button press. Returns `true` when it should be sent.
+    pub fn press_button(&mut self, button: MouseButton) -> bool {
+        self.buttons.insert(button)
+    }
+
+    /// Records a mouse button release. Returns `true` when it should be
+    /// sent: `false` for a button never pressed, such as the release of the
+    /// click that focused the window.
+    pub fn release_button(&mut self, button: MouseButton) -> bool {
+        self.buttons.remove(&button)
     }
 }
 
@@ -61,5 +76,25 @@ mod tests {
         assert!(held.press_key(0x04));
         assert!(!held.release_key(0x05));
         assert!(held.release_key(0x04));
+    }
+
+    #[test]
+    fn test_buttons_are_tracked_apart_from_keys() {
+        let mut held = HeldInputs::new();
+        assert!(held.press_button(MouseButton::Left));
+        assert!(!held.press_button(MouseButton::Left));
+        assert!(held.press_button(MouseButton::Right));
+        assert!(!held.release_button(MouseButton::Middle));
+        assert!(held.release_button(MouseButton::Left));
+        assert!(!held.release_button(MouseButton::Left));
+        assert!(held.release_button(MouseButton::Right));
+    }
+
+    #[test]
+    fn test_release_of_the_focus_click_is_dropped() {
+        let mut held = HeldInputs::new();
+        assert!(!held.release_button(MouseButton::Left));
+        assert!(!held.release_button(MouseButton::Back));
+        assert!(!held.release_button(MouseButton::Forward));
     }
 }
