@@ -312,6 +312,9 @@ impl DataSender {
             let frame_id = frame.frame_id;
             let is_kf = frame.is_keyframe;
             let queue_depth = rx.len();
+            if let Some(latency) = crate::latency::get() {
+                latency.frame_sent(frame_id);
+            }
 
             let sent = Self::fragment_frame(&frame, Self::payload_size_for(connection)).and_then(
                 |fragments| {

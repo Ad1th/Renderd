@@ -11,6 +11,7 @@ mod error;
 #[cfg(not(target_os = "macos"))]
 mod frame;
 mod input;
+mod latency;
 mod network;
 mod panic;
 mod refine;
@@ -126,10 +127,19 @@ fn main() -> Result<(), HostError> {
         "Configuration loaded successfully"
     );
 
+    if let Some(ref path) = cli.latency_csv {
+        latency::install(path).map_err(|e| {
+            HostError::Initialization(format!("cannot write {}: {e}", path.display()))
+        })?;
+        tracing::info!(path = %path.display(), "Writing per-frame latency CSV");
+    }
+
     let mut app = HostApp::new(config);
     app.set_exit_with_parent(cli.exit_with_parent);
     app.set_capture_source(cli.source);
-    app.run()
+    let result = app.run();
+    latency::finish();
+    result
 }
 
 /// Turns on what `--remote-input`, `--clipboard`, `--file-transfer` and
@@ -183,6 +193,14 @@ mod tests {
                 .unwrap()
                 .smooth
         );
+    }
+
+    #[test]
+    fn test_latency_csv_is_off_unless_asked_for() {
+        let cli = HostCli::try_parse_from(["renderd-host"]).unwrap();
+        assert!(cli.latency_csv.is_none());
+        let cli = HostCli::try_parse_from(["renderd-host", "--latency-csv", "host.csv"]).unwrap();
+        assert_eq!(cli.latency_csv, Some(std::path::PathBuf::from("host.csv")));
     }
 
     #[test]

@@ -582,6 +582,9 @@ impl EncodePipeline {
         // The size first: a reader that sees the new count sees its size.
         self.last_output_bytes.store(size, Ordering::Relaxed);
         let frame_id = self.output_frames.fetch_add(1, Ordering::Release) + 1;
+        if let Some(latency) = crate::latency::get() {
+            latency.encode_finished(frame_id, packet.pts);
+        }
         if frame_id <= 3 || packet.keyframe {
             tracing::info!(
                 frame_id,
@@ -662,6 +665,9 @@ impl EncodePipeline {
             // CMSampleBufferRef owned by the VideoToolbox callback.
             let pts_ns = unsafe { renderd_vt_sys::sample_buffer_presentation_time_ns(sample_buf) }
                 .unwrap_or(0);
+            if let Some(latency) = crate::latency::get() {
+                latency.encode_finished(frame_id, pts_ns);
+            }
             if frame_id <= 3 || is_kf {
                 tracing::info!(
                     frame_id,
@@ -740,6 +746,9 @@ impl EncodePipeline {
             return Ok(Submitted::Skipped);
         }
         let pts_ns = self.monotonic_pts(pts_ns);
+        if let Some(latency) = crate::latency::get() {
+            latency.encode_submitted(pts_ns);
+        }
 
         let force_kf = self.keyframes.take(self.current_bitrate());
         let frame_id = self.frame_counter.fetch_add(1, Ordering::SeqCst);
@@ -800,6 +809,9 @@ impl EncodePipeline {
             return Ok(Submitted::Skipped);
         }
         let pts_ns = self.monotonic_pts(frame.pts_ns);
+        if let Some(latency) = crate::latency::get() {
+            latency.encode_submitted(pts_ns);
+        }
         let input = renderd_ffmpeg::Input {
             data: &frame.data,
             width: frame.width,

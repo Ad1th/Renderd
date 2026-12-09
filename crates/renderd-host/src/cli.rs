@@ -117,6 +117,15 @@ pub struct HostCli {
     /// closes, and the daemon shuts down instead of running on unseen.
     #[arg(long)]
     pub exit_with_parent: bool,
+
+    /// Write per-frame stage times to a CSV file at this path.
+    ///
+    /// One row per frame sent: `frame_id,capture_ms,encode_ms,queue_ms,send_unix_us`.
+    /// Join it with the viewer's file using `latency-bench merge`. Off by
+    /// default; rows are written by a thread of their own and dropped, never
+    /// waited for, if the disk falls behind.
+    #[arg(long, value_name = "PATH")]
+    pub latency_csv: Option<PathBuf>,
 }
 
 /// Whether the viewer extends or mirrors the host desktop.
