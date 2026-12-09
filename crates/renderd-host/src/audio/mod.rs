@@ -1,12 +1,16 @@
 //! The host's audio: capturing what this computer plays.
 //!
 //! An [`AudioSource`] captures the default output as 48 kHz stereo 16-bit
-//! samples, the format `SessionConfig.audio_format` announces.
+//! samples, the format `SessionConfig.audio_format` announces. A
+//! [`Packetizer`] cuts them into 5 ms audio datagrams.
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod packetizer;
+
+pub use packetizer::Packetizer;
 
 /// Receives interleaved stereo i16 samples at 48 kHz, any chunk length.
 pub type AudioSink = Box<dyn FnMut(&[i16]) + Send + 'static>;
