@@ -341,12 +341,13 @@ impl<I: InputInjector> InputController<I> {
     pub fn release_all(&mut self) {
         let (keys, buttons) = self.held.take_all();
         self.modifiers.reset();
-        self.clicks.reset();
         if let Some(p) = self.last_point {
             for button in buttons {
-                self.injector.button(button, false, p, 1, 0);
+                let count = self.clicks.count_for(button);
+                self.injector.button(button, false, p, count, 0);
             }
         }
+        self.clicks.reset();
         for keycode in keys {
             self.injector.key(keycode, false, 0);
         }
@@ -446,7 +447,11 @@ impl<I: InputInjector> Drop for InputController<I> {
 mod tests {
     use super::*;
     use crate::input::geometry::DisplayBounds;
-    use renderd_proto::generated::renderd::{KeyEvent, PointerButton, PointerMove, Scroll};
+    use renderd_proto::generated::renderd::{
+        KeyEvent, PointerButton, PointerMove, ReleaseAll, Scroll,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     /// One call the controller made on the injector.
     #[derive(Debug, Clone, PartialEq)]
@@ -457,10 +462,11 @@ mod tests {
         Key(u16, bool, u64),
     }
 
-    /// Records every call, on a 1000 x 500 point display at (100, 50).
+    /// Records every call, on a 1000 x 500 point display at (100, 50). The
+    /// log is shared so it can be read after the controller is dropped.
     #[derive(Debug, Default)]
     struct Recorder {
-        calls: Vec<Call>,
+        calls: Rc<RefCell<Vec<Call>>>,
         gone: bool,
     }
 
@@ -469,17 +475,22 @@ mod tests {
             (!self.gone).then_some(DisplayBounds::new(100.0, 50.0, 1001.0, 501.0))
         }
         fn move_to(&mut self, p: Point, dragging: Option<Button>, flags: u64) {
-            self.calls.push(Call::Move(p, dragging, flags));
+            self.calls.borrow_mut().push(Call::Move(p, dragging, flags));
         }
         fn button(&mut self, b: Button, down: bool, p: Point, click_count: i64, flags: u64) {
             self.calls
+                .borrow_mut()
                 .push(Call::Button(b, down, p, click_count, flags));
         }
         fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64) {
-            self.calls.push(Call::Scroll(dx, dy, precise, flags));
+            self.calls
+                .borrow_mut()
+                .push(Call::Scroll(dx, dy, precise, flags));
         }
         fn key(&mut self, keycode: u16, down: bool, flags: u64) {
-            self.calls.push(Call::Key(keycode, down, flags));
+            self.calls
+                .borrow_mut()
+                .push(Call::Key(keycode, down, flags));
         }
     }
 
@@ -518,8 +529,8 @@ mod tests {
         ev(Event::Key(KeyEvent { usage, pressed }))
     }
 
-    fn calls(c: &InputController<Recorder>) -> &[Call] {
-        &c.injector().calls
+    fn calls(c: &InputController<Recorder>) -> Vec<Call> {
+        c.injector().calls.borrow().clone()
     }
 
     fn ev(event: Event) -> InputEvent {
@@ -831,5 +842,60 @@ mod tests {
                 Call::Key(KEY_A, false, 0),
             ]
         );
+    }
+
+    /// Holds Shift, A, and a double-clicked left button at the display's
+    /// top-left corner.
+    fn hold_a_bit_of_everything(c: &mut InputController<Recorder>) {
+        c.handle(&key(USAGE_LEFT_SHIFT, true));
+        c.handle(&key(USAGE_A, true));
+        c.handle_at(&btn(MouseButton::Left, true, 0.0, 0.0), at(0));
+        c.handle_at(&btn(MouseButton::Left, false, 0.0, 0.0), at(10));
+        c.handle_at(&btn(MouseButton::Left, true, 0.0, 0.0), at(20));
+    }
+
+    fn released_everything() -> [Call; 3] {
+        [
+            Call::Button(Button::Left, false, Point::new(100.0, 50.0), 2, 0),
+            Call::Key(KEY_A, false, 0),
+            Call::Key(KEY_SHIFT, false, 0),
+        ]
+    }
+
+    #[test]
+    fn test_release_all_lifts_every_button_and_key_once() {
+        let mut c = controller();
+        hold_a_bit_of_everything(&mut c);
+        let before = calls(&c).len();
+        c.handle(&ev(Event::ReleaseAll(ReleaseAll {})));
+        assert_eq!(calls(&c)[before..], released_everything());
+        // Nothing is held any more, so these are all dropped.
+        c.release_all();
+        c.handle(&key(USAGE_A, false));
+        c.handle(&btn(MouseButton::Left, false, 0.0, 0.0));
+        assert_eq!(calls(&c).len(), before + 3);
+        // The modifiers were cleared too.
+        c.handle(&key(USAGE_A, true));
+        assert_eq!(calls(&c).last(), Some(&Call::Key(KEY_A, true, 0)));
+    }
+
+    #[test]
+    fn test_dropping_the_controller_releases_everything() {
+        let mut c = controller();
+        hold_a_bit_of_everything(&mut c);
+        let log = Rc::clone(&c.injector().calls);
+        let before = log.borrow().len();
+        drop(c);
+        assert_eq!(log.borrow()[before..], released_everything());
+    }
+
+    #[test]
+    fn test_releasing_with_nothing_held_sends_nothing() {
+        let mut c = controller();
+        c.handle(&mv(0.5, 0.5));
+        c.release_all();
+        let log = Rc::clone(&c.injector().calls);
+        drop(c);
+        assert_eq!(log.borrow().len(), 1);
     }
 }
