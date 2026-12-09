@@ -280,6 +280,31 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
     Some(code)
 }
 
+/// A macOS modifier, as far as event flags are concerned. Left and right
+/// keys of one kind give the same modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Modifier {
+    Shift,
+    Control,
+    Option,
+    Command,
+    CapsLock,
+}
+
+/// Returns the modifier a HID page 0x07 usage stands for, or `None` for
+/// every other key.
+#[must_use]
+pub const fn modifier_for_usage(usage: u32) -> Option<Modifier> {
+    match usage {
+        0x39 => Some(Modifier::CapsLock),
+        0xE0 | 0xE4 => Some(Modifier::Control),
+        0xE1 | 0xE5 => Some(Modifier::Shift),
+        0xE2 | 0xE6 => Some(Modifier::Option),
+        0xE3 | 0xE7 => Some(Modifier::Command),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -556,6 +581,29 @@ mod tests {
             if let Some(code) = hid_to_mac_keycode(usage) {
                 assert!(code <= 0x7F, "usage {usage:#04x} gives {code:#x}");
             }
+        }
+    }
+
+    #[test]
+    fn modifier_usages() {
+        assert_eq!(modifier_for_usage(0xE0), Some(Modifier::Control));
+        assert_eq!(modifier_for_usage(0xE1), Some(Modifier::Shift));
+        assert_eq!(modifier_for_usage(0xE2), Some(Modifier::Option));
+        assert_eq!(modifier_for_usage(0xE3), Some(Modifier::Command));
+        assert_eq!(modifier_for_usage(0xE4), Some(Modifier::Control));
+        assert_eq!(modifier_for_usage(0xE5), Some(Modifier::Shift));
+        assert_eq!(modifier_for_usage(0xE6), Some(Modifier::Option));
+        assert_eq!(modifier_for_usage(0xE7), Some(Modifier::Command));
+        assert_eq!(modifier_for_usage(0x39), Some(Modifier::CapsLock));
+    }
+
+    #[test]
+    fn other_usages_are_not_modifiers() {
+        for usage in (0..=0xFF_u32).chain([0x1E0, u32::MAX]) {
+            if usage == 0x39 || (0xE0..=0xE7).contains(&usage) {
+                continue;
+            }
+            assert_eq!(modifier_for_usage(usage), None, "usage {usage:#x}");
         }
     }
 }
