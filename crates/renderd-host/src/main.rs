@@ -2,6 +2,7 @@
 
 mod abr;
 mod app;
+mod audio;
 mod autostart;
 mod capture;
 mod cli;
