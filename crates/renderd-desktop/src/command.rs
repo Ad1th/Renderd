@@ -35,6 +35,10 @@ pub fn host_args(settings: &HostSettings) -> Vec<String> {
     if settings.smooth {
         args.push("--smooth".to_string());
     }
+    // The host turns on PIN pairing by itself when control is allowed.
+    if settings.allow_control {
+        args.push("--remote-input".to_string());
+    }
     args
 }
 
@@ -150,6 +154,26 @@ mod tests {
             ..HostSettings::default()
         };
         assert_eq!(host_args(&settings).last().unwrap(), "--smooth");
+    }
+
+    #[test]
+    fn control_is_not_offered_unless_allowed() {
+        assert!(!host_args(&HostSettings::default()).contains(&"--remote-input".to_string()));
+    }
+
+    #[test]
+    fn allowing_control_adds_the_remote_input_flag() {
+        let settings = HostSettings {
+            allow_control: true,
+            smooth: true,
+            ..HostSettings::default()
+        };
+        let args = host_args(&settings);
+        assert_eq!(
+            args.iter().filter(|arg| *arg == "--remote-input").count(),
+            1
+        );
+        assert!(args.contains(&"--smooth".to_string()));
     }
 
     #[test]
