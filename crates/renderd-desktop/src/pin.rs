@@ -21,6 +21,15 @@ pub const PIN_ENV: &str = "RENDERD_PIN";
 /// # Errors
 /// Returns a sentence for the window when the text is not 6 digits.
 pub fn parse_pin(typed: &str) -> Result<Option<String>, String> {
+    parse_pin_on(typed, cfg!(target_os = "linux"))
+}
+
+/// Reads a PIN as [`parse_pin`] does. On Linux the host may be any computer,
+/// not a Mac, so the error names it that way.
+///
+/// # Errors
+/// Returns a sentence for the window when the text is not 6 digits.
+pub fn parse_pin_on(typed: &str, linux: bool) -> Result<Option<String>, String> {
     let digits: String = typed
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '-')
@@ -31,7 +40,8 @@ pub fn parse_pin(typed: &str) -> Result<Option<String>, String> {
     if digits.len() == PIN_LENGTH && digits.chars().all(|c| c.is_ascii_digit()) {
         Ok(Some(digits))
     } else {
-        Err("The PIN is the 6 digits shown on the Mac.".to_string())
+        let host = if linux { "other computer" } else { "Mac" };
+        Err(format!("The PIN is the 6 digits shown on the {host}."))
     }
 }
 
@@ -70,5 +80,17 @@ mod tests {
             let error = parse_pin(typed).unwrap_err();
             assert!(error.contains("6 digits"), "{typed}: {error}");
         }
+    }
+
+    #[test]
+    fn the_error_names_the_mac_only_off_linux() {
+        assert_eq!(
+            parse_pin_on("123", false).unwrap_err(),
+            "The PIN is the 6 digits shown on the Mac."
+        );
+        assert_eq!(
+            parse_pin_on("123", true).unwrap_err(),
+            "The PIN is the 6 digits shown on the other computer."
+        );
     }
 }
