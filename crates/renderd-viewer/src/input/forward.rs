@@ -197,6 +197,11 @@ impl InputForwarder {
         self.buttons_down = 0;
         self.coalescer = PointerCoalescer::default();
         self.move_pending = false;
+        match (&self.sink, &sink) {
+            (None, Some(_)) => tracing::info!("Mouse and keyboard go to the host"),
+            (Some(_), None) => tracing::info!("Mouse and keyboard stay on this computer"),
+            _ => {}
+        }
         self.sink = sink;
     }
 
