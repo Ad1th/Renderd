@@ -7,6 +7,8 @@
 
 pub mod geometry;
 pub mod keymap;
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod state;
 
 pub use geometry::{DisplayBounds, Point};
