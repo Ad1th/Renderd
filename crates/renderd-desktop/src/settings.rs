@@ -100,6 +100,10 @@ pub struct HostSettings {
     /// Off unless the user turns it on. The host then also asks every new
     /// viewer for a pairing PIN.
     pub allow_control: bool,
+    /// Rendezvous server (`host:port`) that lets viewers on other networks
+    /// reach this host by its code. The host then also asks every new viewer
+    /// for a pairing PIN.
+    pub rendezvous: Option<String>,
 }
 
 impl Default for HostSettings {
@@ -110,6 +114,7 @@ impl Default for HostSettings {
             port: DEFAULT_PORT,
             display_id: 0,
             allow_control: false,
+            rendezvous: None,
         }
     }
 }

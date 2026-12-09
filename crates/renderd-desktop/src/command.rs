@@ -39,6 +39,16 @@ pub fn host_args(settings: &HostSettings) -> Vec<String> {
     if settings.allow_control {
         args.push("--remote-input".to_string());
     }
+    // Pairing is forced by the host here too.
+    if let Some(server) = settings
+        .rendezvous
+        .as_deref()
+        .map(str::trim)
+        .filter(|server| !server.is_empty())
+    {
+        args.push("--rendezvous".to_string());
+        args.push(server.to_string());
+    }
     args
 }
 
@@ -202,5 +212,22 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--host", "10.0.0.5:4433"]));
         assert!(args.windows(2).any(|w| w == ["--codec", "h264"]));
         assert!(args.contains(&"--fullscreen".to_string()));
+    }
+
+    #[test]
+    fn test_host_passes_the_rendezvous_server_only_when_set() {
+        assert!(!host_args(&HostSettings::default()).contains(&"--rendezvous".to_string()));
+        let settings = HostSettings {
+            rendezvous: Some(" renderd.xyz:7300 ".to_string()),
+            ..HostSettings::default()
+        };
+        assert!(host_args(&settings)
+            .windows(2)
+            .any(|w| w == ["--rendezvous", "renderd.xyz:7300"]));
+        let blank = HostSettings {
+            rendezvous: Some("  ".to_string()),
+            ..HostSettings::default()
+        };
+        assert!(!host_args(&blank).contains(&"--rendezvous".to_string()));
     }
 }
