@@ -126,4 +126,25 @@ mod tests {
         assert_eq!(to_normalized_clamped(rect, (3000.0, -3.0)), (1.0, 0.0));
         assert_eq!(to_normalized_clamped(rect, (480.0, 270.0)), (0.25, 0.25));
     }
+
+    #[test]
+    fn test_pillarbox_centers_horizontally() {
+        // 16:9 picture in a 21:9 window: scaled to 2560x1440, 440 px bars.
+        let rect = picture_rect((3440, 1440), (1920, 1080));
+        assert_eq!(
+            rect,
+            PictureRect {
+                x: 440.0,
+                y: 0.0,
+                w: 2560.0,
+                h: 1440.0
+            }
+        );
+        assert_eq!(to_normalized(rect, (439.0, 720.0)), None);
+        assert_eq!(to_normalized(rect, (3001.0, 720.0)), None);
+        assert_eq!(to_normalized(rect, (440.0, 720.0)), Some((0.0, 0.5)));
+        assert_eq!(to_normalized(rect, (1720.0, 360.0)), Some((0.5, 0.25)));
+        assert_eq!(to_normalized_clamped(rect, (100.0, 720.0)), (0.0, 0.5));
+        assert_eq!(to_normalized_clamped(rect, (3400.0, 0.0)), (1.0, 0.0));
+    }
 }
