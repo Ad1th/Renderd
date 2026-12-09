@@ -14,10 +14,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use renderd_proto::generated::renderd::{
-    input_event::Event, InputEvent, MouseButton, PointerButton, PointerMove, ReleaseAll,
+    input_event::Event, InputEvent, MouseButton, PointerButton, PointerMove, ReleaseAll, Scroll,
 };
 use tokio::sync::mpsc;
-use winit::event::MouseButton as WinitButton;
+use winit::event::{MouseButton as WinitButton, MouseScrollDelta};
 
 use super::coalesce::PointerCoalescer;
 use super::geometry::{picture_rect, to_normalized, to_normalized_clamped, PictureRect};
@@ -240,6 +240,33 @@ impl InputForwarder {
             x,
             y,
         }));
+    }
+
+    /// The wheel turned or the touchpad scrolled. Only a scroll over the
+    /// picture goes to the host.
+    pub fn on_scroll(&mut self, delta: MouseScrollDelta) {
+        if !self.is_enabled() || !self.cursor_over_picture() {
+            return;
+        }
+        let scroll = match delta {
+            MouseScrollDelta::LineDelta(dx, dy) => Scroll {
+                dx,
+                dy,
+                precise: false,
+            },
+            MouseScrollDelta::PixelDelta(_) => return,
+        };
+        if scroll.dx == 0.0 && scroll.dy == 0.0 {
+            return;
+        }
+        self.flush_move();
+        self.send(Event::Scroll(scroll));
+    }
+
+    /// Whether the last cursor position is on the picture.
+    fn cursor_over_picture(&self) -> bool {
+        self.cursor
+            .is_some_and(|pos| to_normalized(self.rect, pos).is_some())
     }
 
     /// Sends the coalesced move when it is due. Call it from every event
@@ -510,6 +537,30 @@ mod tests {
                 button(MouseButton::Left, false, 1.0, 0.0),
             ]
         );
+    }
+
+    fn scrolled(dx: f32, dy: f32, precise: bool) -> Event {
+        Event::Scroll(Scroll { dx, dy, precise })
+    }
+
+    #[test]
+    fn wheel_lines_go_as_coarse_scroll() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((500.0, 250.0), Instant::now());
+        fwd.on_scroll(MouseScrollDelta::LineDelta(0.0, -2.0));
+        fwd.on_scroll(MouseScrollDelta::LineDelta(0.0, 0.0));
+        assert_eq!(
+            drain(&mut source),
+            vec![moved(0.5, 0.5), scrolled(0.0, -2.0, false)]
+        );
+    }
+
+    #[test]
+    fn a_scroll_off_the_picture_stays_local() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((-5.0, 250.0), Instant::now());
+        fwd.on_scroll(MouseScrollDelta::LineDelta(0.0, 1.0));
+        assert_eq!(drain(&mut source), vec![]);
     }
 
     #[test]
