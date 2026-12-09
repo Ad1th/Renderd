@@ -47,6 +47,20 @@ impl HeldInputs {
     pub fn release_button(&mut self, button: MouseButton) -> bool {
         self.buttons.remove(&button)
     }
+
+    /// True when nothing is down, so no `ReleaseAll` is needed.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty() && self.buttons.is_empty()
+    }
+
+    /// Forgets every held key and button. Call it after sending
+    /// `ReleaseAll`, for example when the window loses focus, or when the
+    /// session ends and the host has released everything itself.
+    pub fn clear(&mut self) {
+        self.keys.clear();
+        self.buttons.clear();
+    }
 }
 
 #[cfg(test)]
@@ -96,5 +110,22 @@ mod tests {
         assert!(!held.release_button(MouseButton::Left));
         assert!(!held.release_button(MouseButton::Back));
         assert!(!held.release_button(MouseButton::Forward));
+    }
+
+    #[test]
+    fn test_is_empty_and_clear() {
+        let mut held = HeldInputs::new();
+        assert!(held.is_empty());
+        held.press_key(0xE3);
+        assert!(!held.is_empty());
+        held.press_button(MouseButton::Left);
+        held.release_key(0xE3);
+        assert!(!held.is_empty());
+        held.clear();
+        assert!(held.is_empty());
+        // After a clear, the releases that follow are stray and dropped.
+        assert!(!held.release_button(MouseButton::Left));
+        assert!(!held.release_key(0xE3));
+        assert!(held.press_key(0xE3));
     }
 }
