@@ -514,10 +514,6 @@ impl HostApp {
                             let retransmits_for_ctrl = Arc::clone(&retransmits);
                             let conn_for_ctrl = conn.clone();
                             // Clipboard, files and audio this session allows.
-                            // feature hook (files): accept the viewer's uni
-                            // streams with `conn.accept_uni()` and read each
-                            // one's header with `renderd_net::read_file_header`,
-                            // only when `features.files` is on.
                             // feature hook (audio): send audio datagrams built
                             // with `renderd_frame::encode_audio_datagram` on
                             // `conn`, only when `features.audio` is on.
@@ -541,6 +537,7 @@ impl HostApp {
                             } else {
                                 None
                             };
+                            Self::start_file_transfer(&conn, &host_cfg, features, &control_tx);
                             tokio::spawn(async move {
                                 use renderd_net::framing::recv_control;
                                 use renderd_proto::generated::renderd::envelope::Payload;
@@ -617,9 +614,9 @@ impl HostApp {
                                         }
                                         Some(Payload::FileResult(result)) => {
                                             if features.files {
-                                                // feature hook (files): the viewer
-                                                // reports on a file this host sent.
-                                                let _ = result;
+                                                renderd_net::file_session::log_file_result(
+                                                    &result,
+                                                );
                                             } else if !file_result_dropped_logged {
                                                 file_result_dropped_logged = true;
                                                 tracing::debug!(
@@ -913,6 +910,58 @@ impl HostApp {
             #[cfg(target_os = "linux")]
             CaptureTarget::VirtualMonitor => Some(0),
             _ => None,
+        }
+    }
+
+    /// Starts file transfer for one session: receives the viewer's files
+    /// into the inbox and sends the outbox, reporting results on Stream 0
+    /// through `control`. With files off for the session, the viewer's file
+    /// streams are refused unread.
+    fn start_file_transfer(
+        conn: &quinn::Connection,
+        host_cfg: &renderd_config::HostConfig,
+        features: renderd_proto::SessionFeatures,
+        control: &tokio::sync::mpsc::Sender<renderd_proto::generated::renderd::Envelope>,
+    ) {
+        use renderd_net::file_session;
+        use renderd_proto::generated::renderd::{envelope::Payload, Envelope};
+
+        if !features.files {
+            tokio::spawn(file_session::refuse_file_streams(conn.clone()));
+            return;
+        }
+        let inbox = host_cfg.file_inbox_dir();
+        tracing::info!(
+            inbox = ?inbox,
+            outbox = ?host_cfg.file_outbox,
+            max_file_bytes = host_cfg.max_file_bytes,
+            "File transfer on for this session"
+        );
+        let (results_tx, mut results_rx) = tokio::sync::mpsc::channel(16);
+        let control = control.clone();
+        tokio::spawn(async move {
+            while let Some(result) = results_rx.recv().await {
+                let envelope = Envelope {
+                    payload: Some(Payload::FileResult(result)),
+                };
+                if control.send(envelope).await.is_err() {
+                    return;
+                }
+            }
+        });
+        tokio::spawn(file_session::receive_file_streams(
+            conn.clone(),
+            inbox,
+            host_cfg.max_file_bytes,
+            results_tx,
+        ));
+        if let Some(outbox) = host_cfg.file_outbox.clone() {
+            tokio::spawn(file_session::run_outbox(
+                conn.clone(),
+                outbox,
+                host_cfg.max_file_bytes,
+                std::sync::Arc::new(file_session::TransferIds::new()),
+            ));
         }
     }
 
