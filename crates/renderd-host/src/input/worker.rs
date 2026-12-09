@@ -63,3 +63,46 @@ impl Drop for InputWorker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{Button, DisplayBounds, Point};
+    use renderd_proto::generated::renderd::{input_event::Event, MouseButton, PointerButton};
+    use std::sync::{Arc, Mutex};
+
+    /// Logs button calls from the input thread.
+    #[derive(Debug, Default)]
+    struct SharedLog(Arc<Mutex<Vec<(Button, bool)>>>);
+
+    impl InputInjector for SharedLog {
+        fn bounds(&self) -> Option<DisplayBounds> {
+            Some(DisplayBounds::new(0.0, 0.0, 100.0, 100.0))
+        }
+        fn move_to(&mut self, _p: Point, _dragging: Option<Button>, _flags: u64) {}
+        fn button(&mut self, b: Button, down: bool, _p: Point, _count: i64, _flags: u64) {
+            self.0.lock().unwrap().push((b, down));
+        }
+        fn scroll(&mut self, _dx: f32, _dy: f32, _precise: bool, _flags: u64) {}
+        fn key(&mut self, _keycode: u16, _down: bool, _flags: u64) {}
+    }
+
+    #[test]
+    fn test_ending_the_session_releases_held_buttons() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let worker = InputWorker::spawn(InputController::new(SharedLog(Arc::clone(&log)))).unwrap();
+        assert!(worker.send(InputEvent {
+            event: Some(Event::PointerButton(PointerButton {
+                button: MouseButton::Right as i32,
+                pressed: true,
+                x: 0.5,
+                y: 0.5,
+            })),
+        }));
+        drop(worker);
+        assert_eq!(
+            *log.lock().unwrap(),
+            [(Button::Right, true), (Button::Right, false)]
+        );
+    }
+}
