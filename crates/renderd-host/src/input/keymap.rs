@@ -127,4 +127,19 @@ mod tests {
         assert_eq!(map(0x1A), 0x0D); // W
         assert_eq!(map(0x1D), 0x06); // Z
     }
+
+    #[test]
+    fn digit_row_maps_one_to_zero() {
+        let expected = [
+            KVK_ANSI_1, KVK_ANSI_2, KVK_ANSI_3, KVK_ANSI_4, KVK_ANSI_5, KVK_ANSI_6, KVK_ANSI_7,
+            KVK_ANSI_8, KVK_ANSI_9, KVK_ANSI_0,
+        ];
+        for (usage, code) in (0x1E..=0x27).zip(expected) {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
+        // The digit codes are not in order in Events.h; pin the odd ones.
+        assert_eq!(map(0x22), 0x17); // 5
+        assert_eq!(map(0x23), 0x16); // 6
+        assert_eq!(map(0x27), 0x1D); // 0
+    }
 }
