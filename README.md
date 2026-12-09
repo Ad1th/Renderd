@@ -15,7 +15,7 @@
 
 ---
 
-`Renderd` is an open-source, ultra-low-latency peer-to-peer display streaming system designed specifically for using a Windows PC (Windows 10 or later) as a secondary high-refresh-rate desktop display for a macOS host workstation. Operating directly over QUIC/UDP with hardware-accelerated video pipelines (`ScreenCaptureKit` and `VideoToolbox` on macOS; `Direct3D11` and `MediaFoundation` on Windows), `Renderd` delivers sub-16ms latency display mirroring without cloud relays or intermediary servers.
+`Renderd` is an open-source, ultra-low-latency peer-to-peer display streaming system designed specifically for using a Windows PC (Windows 10 or later) as a secondary high-refresh-rate desktop display for a macOS host workstation. Operating directly over QUIC/UDP with hardware-accelerated video pipelines (`ScreenCaptureKit` and `VideoToolbox` on macOS; `Direct3D11` and `MediaFoundation` on Windows), `Renderd` delivers sub-16ms latency display mirroring without cloud relays. On a LAN the stream goes straight from host to viewer; across networks it can use a rendezvous server you run yourself ([Connect over the internet](#connect-over-the-internet)).
 
 Linux (x86_64 and aarch64) is supported as both a viewer and a host. See [Linux](#linux) below and [docs/LINUX.md](docs/LINUX.md).
 
@@ -419,9 +419,64 @@ extra display. To control the Mac's own screen, use Mirror (`extend_display = fa
 **Keys.** The Windows key works as Command. Windows keeps a few key combinations for itself
 and never passes them on, such as Ctrl+Alt+Del and Win+L, and in some cases Alt+Tab.
 
-**Across networks.** Renderd has no relay server. To use it between two networks, put both
-computers on a VPN such as [Tailscale](https://tailscale.com) and connect to the Mac's VPN
-address. Never open UDP port 4433 to the internet.
+**Across networks.** See [Connect over the internet](#connect-over-the-internet). Never
+open UDP port 4433 to the internet.
+
+### Connect over the internet
+
+A host and a viewer on different networks can find each other through a rendezvous server,
+with no VPN and no open port on either side. The host registers a short code, such as
+`7K3M-Q9TD`, with the server. The viewer asks the server for that code, both sides punch a
+hole through their NATs, and the viewer opens the normal session straight to the host. When
+no direct path works (for example, both sides are behind strict NATs), the session goes
+through a relay instead.
+
+**Run your own server.** `renderd-relay` is the rendezvous server and the relay in one
+program. Run it on any machine with a public IP address and open two UDP ports:
+
+| Port | Use |
+|---|---|
+| 7300/udp | Rendezvous: hosts register, viewers look up codes. |
+| 7301/udp | Relay: forwards packets when no direct path works. |
+
+[docs/RELAY.md](docs/RELAY.md) tells how to install it, run it as a service, and read its
+certificate fingerprint.
+
+**Start the host** with the server's address:
+
+```bash
+renderd-host --rendezvous relay.example.com:7300
+```
+
+or set it in the host config file:
+
+```toml
+[network]
+rendezvous = "relay.example.com:7300"
+# Optional: the server certificate's SHA-256 fingerprint, from docs/RELAY.md.
+# rendezvous_pin_sha256 = "..."
+# Set to false to allow only direct paths.
+relay_allowed = true
+```
+
+The host prints its code and the command for the viewer:
+
+```
+Host code: 7K3M-Q9TD. From another network, connect the viewer with:  renderd-viewer --rendezvous relay.example.com:7300 --code 7K3M-Q9TD
+```
+
+The code stays the same across restarts.
+
+**Start the viewer** with that command. It also reads `RENDERD_RENDEZVOUS` and
+`RENDERD_CODE`. The viewer logs which path it took: `direct-lan`, `direct-public` or
+`relay`.
+
+**Security.** A rendezvous server always turns on PIN pairing on the host. The code is not a
+secret: it only tells the server which host you want. The PIN is the secret. The first time
+a viewer connects, enter the 6-digit PIN the host shows (`--pin`, or the PIN field in the
+app); after that the viewer is paired. Pairing is bound to the session's encryption keys, so
+the rendezvous server and the relay cannot read the stream or take over the session. They
+only see addresses and encrypted packets.
 
 ### Clipboard, files and audio
 
@@ -482,6 +537,8 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--codec <auto\|h264\|hevc>` | `auto` | `auto` offers H.264 first on Windows, HEVC first elsewhere. Pin one if the other misbehaves. |
 | `--decoder <mf\|d3d12>` | `mf` | `mf` uses a Media Foundation decoder MFT, on the GPU (DXVA through D3D11) when `viewer.hw_accel` is on and the MFT supports it. `d3d12` is a development path that does not yet supply DXVA picture parameters. |
 | `--renderer <auto\|soft>` | `auto` | `auto` presents on the GPU through a D3D11 flip-model swap chain and falls back to the CPU renderer if that fails. `soft` forces the CPU renderer. |
+| `--rendezvous <HOST:PORT>` | none | Rendezvous server to find the host through, with `--code`. Also read from `RENDERD_RENDEZVOUS`. See [Connect over the internet](#connect-over-the-internet). |
+| `--code <CODE>` | none | The code the host shows. Skips discovery. Also read from `RENDERD_CODE`. |
 | `--pin <PIN>` | none | The 6-digit PIN a host that requires pairing shows. Also read from `RENDERD_PIN`. |
 | `--clipboard` | off | Ask the host to share the clipboard. See [Clipboard, files and audio](#clipboard-files-and-audio). |
 | `--file-transfer` | off | Ask the host to exchange files. |
@@ -506,6 +563,7 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--clipboard` | off | Share the clipboard with a viewer that asks for it. Turns on PIN pairing. Same as `host.clipboard_sync = true`. See [Clipboard, files and audio](#clipboard-files-and-audio). |
 | `--file-transfer` | off | Exchange files with a viewer that asks for it. Turns on PIN pairing. Same as `host.file_transfer = true`. |
 | `--audio` | off | Stream audio to a viewer that asks for it. Turns on PIN pairing. Same as `host.audio = true`. |
+| `--rendezvous <HOST:PORT>` | none | Register with this rendezvous server so viewers on other networks can connect by code. Turns on PIN pairing. Also read from `RENDERD_RENDEZVOUS`. Same as `network.rendezvous`. |
 | `--exit-with-parent` | off | Stop when standard input closes. The desktop app uses this so the daemon never outlives it. |
 
 #### If nothing appears
@@ -557,6 +615,7 @@ slow:
 ## Documentation Index
 
 - [RFC-0002: System Architecture Specification](docs/RFC-0002-architecture.md) — Comprehensive technical architecture, control/data plane specs, and security design.
+- [RELAY: Rendezvous and relay server](docs/RELAY.md) — Running `renderd-relay` so hosts and viewers can connect across networks.
 - [REPO-0001: Engineering & Repository Guidelines](docs/REPO-0001-repository.md) — Coding standards, DAG dependencies, crate boundaries, and CI rules.
 - [ISSUES-0001: Milestones 1–8 Component Roadmap](docs/ISSUES-0001-milestones.md) — 100-issue breakdown covering component implementation across Milestones 1–8.
 - [ISSUES-0002: Milestone 9 Integration & Validation Roadmap](docs/ISSUES-0002-integration.md) — 18-issue breakdown for end-to-end integration and system validation.

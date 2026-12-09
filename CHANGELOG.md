@@ -20,7 +20,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   desktop app shows the Mac's pairing PIN, has a PIN field on the PC, and hands the PIN to the
   viewer in `RENDERD_PIN`. The protocol gains `InputEvent` and `SessionConfig.input_enabled`.
 
+- **Connect over the internet without a VPN.** `renderd-host --rendezvous <host:port>`
+  registers a short host code with a rendezvous server, and
+  `renderd-viewer --rendezvous <host:port> --code <code>` finds the host by that code. Both
+  sides punch through their NATs; the viewer tries the host's LAN and public addresses, and
+  falls back to the server's relay when neither answers. The viewer logs the path it took
+  (`direct-lan`, `direct-public` or `relay`). A host with a rendezvous server always requires
+  PIN pairing. New `[network]` settings: `rendezvous`, `rendezvous_pin_sha256` and
+  `relay_allowed`. The server is `renderd-relay`; see [docs/RELAY.md](docs/RELAY.md). The
+  desktop app passes a `rendezvous` host setting to the host.
+
 ### Fixed
+- **A failed handshake no longer ends another viewer's session.** When a second connection
+  failed its handshake while a session was running, the host stopped capture and returned to
+  idle, which ended the running session.
 - **Capture cadence drift at 59.94 Hz and 144 Hz.** The capture interval was rounded to whole
   microseconds, so a 144 Hz rate, or a paced interval taken from a 59.94 Hz viewer's vsync,
   lost a fraction of a microsecond every frame and the capture phase slid against the display.
