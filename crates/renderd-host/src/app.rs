@@ -821,7 +821,9 @@ impl HostApp {
         // SessionConfig width and height, never of the frames the viewer
         // decodes: the resolution governor changes the encode size during the
         // session, but this conversion must not follow it.
-        let controller = InputController::new(injector).with_session_size(cfg.width, cfg.height);
+        let controller = InputController::new(injector)
+            .with_keymap(crate::input::platform_keymap())
+            .with_session_size(cfg.width, cfg.height);
         match InputWorker::spawn(controller) {
             Ok(worker) => {
                 tracing::info!(display_id, "Replaying the viewer's mouse and keyboard");

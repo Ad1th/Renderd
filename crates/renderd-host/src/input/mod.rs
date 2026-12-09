@@ -112,6 +112,21 @@ pub fn platform_injector(display_id: u32) -> Result<Box<dyn InputInjector + Send
     Ok(Box::new(macos::MacInjector::new(display_id)?))
 }
 
+/// The table from HID usage to this host's key code, for
+/// [`state::InputController::with_keymap`]: evdev key codes on Linux,
+/// macOS virtual key codes elsewhere.
+#[must_use]
+pub fn platform_keymap() -> fn(u32) -> Option<u16> {
+    #[cfg(target_os = "linux")]
+    {
+        evdev_keymap::hid_to_evdev_keycode
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        keymap::hid_to_mac_keycode
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(not(target_os = "macos"))]
@@ -122,5 +137,13 @@ mod tests {
             Err("remote input is only supported on a macOS host".to_string())
         );
         assert!(super::platform_injector(0).is_err());
+    }
+
+    #[test]
+    fn test_keymap_follows_the_platform() {
+        let keymap = super::platform_keymap();
+        // HID usage 0x04 is A: evdev KEY_A is 30, macOS kVK_ANSI_A is 0.
+        let expected = if cfg!(target_os = "linux") { 30 } else { 0 };
+        assert_eq!(keymap(0x04), Some(expected));
     }
 }

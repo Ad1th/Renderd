@@ -58,7 +58,7 @@ impl Button {
 /// lift it.
 #[derive(Debug, Default)]
 pub struct HeldInputs {
-    /// HID usage and the macOS key code it was pressed as.
+    /// HID usage and the host key code it was pressed as.
     keys: Vec<(u32, u16)>,
     buttons: Vec<Button>,
 }
@@ -271,7 +271,7 @@ pub struct InputController<I: InputInjector> {
     /// The session's size in pixels (`SessionConfig` width and height), to
     /// turn precise scroll pixels into display points.
     session_size: Option<(u32, u32)>,
-    /// HID usage to macOS key code.
+    /// HID usage to the host's key code.
     keycode_for: fn(u32) -> Option<u16>,
 }
 
@@ -289,8 +289,8 @@ impl<I: InputInjector> InputController<I> {
         }
     }
 
-    /// Uses `keycode_for` instead of the built-in key table.
-    #[cfg(test)]
+    /// Uses `keycode_for` instead of the built-in macOS key table: the
+    /// evdev table on a Linux host (see [`super::platform_keymap`]).
     #[must_use]
     pub fn with_keymap(mut self, keycode_for: fn(u32) -> Option<u16>) -> Self {
         self.keycode_for = keycode_for;
@@ -423,12 +423,12 @@ impl<I: InputInjector> InputController<I> {
     /// key repeat: it is sent again as a key down marked as a repeat, and
     /// leaves the modifiers alone, so a repeat of Caps Lock does not toggle
     /// it. One release lifts the key however often it repeated. A release
-    /// of a key that is not held, or any key with no macOS key code, is
+    /// of a key that is not held, or any key with no host key code, is
     /// dropped.
     fn key(&mut self, usage: u32, pressed: bool) {
         let (keycode, repeat) = if pressed {
             let Some(keycode) = (self.keycode_for)(usage) else {
-                tracing::debug!(usage, "no macOS key for HID usage; dropped");
+                tracing::debug!(usage, "no host key for HID usage; dropped");
                 return;
             };
             let repeat = !self.held.press_key(usage, keycode);

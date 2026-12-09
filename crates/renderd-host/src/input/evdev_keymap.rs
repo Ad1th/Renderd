@@ -66,7 +66,6 @@ const KEY_LEFTALT: u16 = 56;
 const KEY_SPACE: u16 = 57;
 const KEY_CAPSLOCK: u16 = 58;
 const KEY_F1: u16 = 59;
-const KEY_F10: u16 = 68;
 const KEY_NUMLOCK: u16 = 69;
 const KEY_SCROLLLOCK: u16 = 70;
 const KEY_KP7: u16 = 71;
