@@ -67,6 +67,7 @@ pub const KEEP_ALIVE: Duration = Duration::from_secs(2);
 pub fn transport_config(initial_mtu: u16) -> quinn::TransportConfig {
     let mut transport = quinn::TransportConfig::default();
     transport.max_concurrent_bidi_streams(100_u32.into());
+    // Each file in flight takes one unidirectional stream (see `file_stream`).
     transport.max_concurrent_uni_streams(100_u32.into());
     transport.max_idle_timeout(Some(quinn::VarInt::from_u32(IDLE_TIMEOUT_MS).into()));
     transport.keep_alive_interval(Some(KEEP_ALIVE));
