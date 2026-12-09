@@ -221,10 +221,9 @@ cd {{ rel.mac.name | replace(from=".tar.gz", to="") }}
         <li>The Mac must have Apple Silicon (M1 or later) and macOS 13 or later.</li>
         <li>Both computers must be on the same local network. No use over the internet yet.</li>
         <li>No sound. Audio stays on the Mac.</li>
-        <li>The PC is a screen only. Its mouse and keyboard do not control the Mac yet.</li>
         <li>The Mac side runs from Terminal for now.</li>
       </ul>
-      <p class="next"><span class="label">On the list</span>Sharper text at every resolution (now), then input from the PC, audio, a shared clipboard, file transfer and use across the internet.<sup><a href="#n4" id="r4">4</a></sup></p>
+      <p class="next"><span class="label">On the list</span>Sharper text at every resolution (now), then audio, a shared clipboard, file transfer and use across the internet.<sup><a href="#n4" id="r4">4</a></sup></p>
     </aside>
   </div>
 </section>
@@ -291,7 +290,7 @@ cd {{ rel.mac.name | replace(from=".tar.gz", to="") }}
     <details><summary>Which Macs and PCs does it support?</summary><p>Macs with Apple Silicon (M1 or later) on macOS 13 Ventura or later. PCs with Windows 10 or 11, on x64 or ARM64. Intel Macs are not supported.</p></details>
     <details><summary>Is it an extended display, or a mirror?</summary><p>Extended. macOS gets a new display called Renderd Display that you can arrange like any monitor. If macOS will not create it, Renderd falls back to mirroring your main screen.</p></details>
     <details><summary>How much delay is there?</summary><p>We have not published a measured number yet, and we will not guess one. The test tool is in the repository (<code>tools/latency-bench</code>), and results go on this page once they are measured on real hardware.</p></details>
-    <details><summary>Can I use the PC's mouse and keyboard?</summary><p>Not yet. For now the PC is a screen, and you work with the Mac's own mouse and keyboard. Input from the PC is on the list.</p></details>
+    <details><summary>Can I use the PC's mouse and keyboard?</summary><p>Yes, if you turn it on. It is off by default. Start the host with <code>--remote-input</code> (or turn on Allow control from the PC in the app), allow Renderd under Accessibility on the Mac, and type the PIN the Mac shows. Use Mirror to control the Mac's own screen.</p></details>
     <details><summary>Does it cost anything?</summary><p>No. Renderd is free and open source under the MIT licence, with no account and no subscription.</p></details>
   </div>
 </section>
