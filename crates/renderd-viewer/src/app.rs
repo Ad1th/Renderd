@@ -102,6 +102,9 @@ pub struct App {
     input: InputForwarder,
     /// Whether the local cursor is hidden because the host draws its own.
     cursor_hidden: bool,
+    /// Where files dropped on the window go, while file transfer is on for
+    /// the session.
+    file_drops: Option<crate::network::files::DropSender>,
 }
 
 /// The next event from `source`, or never when there is none.
@@ -178,6 +181,7 @@ impl App {
             #[cfg(target_os = "linux")]
             refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             session_link: SessionLink::default(),
+            file_drops: None,
             input: InputForwarder::new(),
             cursor_hidden: false,
         }
@@ -901,7 +905,21 @@ impl App {
             self.input.set_picture_size(width, height);
         }
         self.input.attach(session.sink);
+        self.file_drops = session.files;
         self.update_cursor();
+    }
+
+    /// Sends a file dropped on the window to the host, if file transfer is
+    /// on for the session. Folders and files over `viewer.max_file_bytes`
+    /// are refused here, before anything is sent.
+    fn on_dropped_file(&self, path: &std::path::Path) {
+        let max = self.config.config.viewer.max_file_bytes;
+        match crate::network::files::queue_dropped_file(self.file_drops.as_ref(), path, max) {
+            Ok(bytes) => {
+                tracing::info!(path = %path.display(), bytes, "Sending a dropped file to the host");
+            }
+            Err(e) => tracing::warn!(path = %path.display(), "Dropped file not sent: {e}"),
+        }
     }
 
     /// Hides the local cursor while it is over the picture and input goes to
@@ -1078,6 +1096,7 @@ impl ApplicationHandler<WakeReason> for App {
                     ws.window().request_redraw();
                 }
             }
+            WindowEvent::DroppedFile(path) => self.on_dropped_file(&path),
             WindowEvent::RedrawRequested if self.window_system.is_some() => {
                 self.present_next_frame();
             }
