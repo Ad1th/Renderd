@@ -36,6 +36,17 @@ impl SessionFeatures {
         }
     }
 
+    /// The features on in both `self` and `other`. The viewer uses this so
+    /// a host cannot turn on a feature the viewer did not ask for.
+    #[must_use]
+    pub const fn both(self, other: Self) -> Self {
+        Self {
+            clipboard: self.clipboard && other.clipboard,
+            files: self.files && other.files,
+            audio: self.audio && other.audio,
+        }
+    }
+
     /// Whether a control message of `kind` may be acted on this session.
     ///
     /// `ClipboardUpdate` needs clipboard on and `FileResult` needs files on.
@@ -53,6 +64,32 @@ impl SessionFeatures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_both_keeps_only_features_on_in_each() {
+        let host = SessionFeatures {
+            clipboard: true,
+            files: true,
+            audio: false,
+        };
+        let viewer = SessionFeatures {
+            clipboard: false,
+            files: true,
+            audio: true,
+        };
+        assert_eq!(
+            host.both(viewer),
+            SessionFeatures {
+                clipboard: false,
+                files: true,
+                audio: false,
+            }
+        );
+        assert_eq!(
+            host.both(SessionFeatures::default()),
+            SessionFeatures::default()
+        );
+    }
 
     #[test]
     fn test_nothing_is_on_by_default() {
