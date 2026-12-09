@@ -625,7 +625,20 @@ mod tests {
 
     #[test]
     fn test_unknown_keys_map_to_none() {
-        assert_eq!(keycode_to_hid(KeyCode::Fn), None);
-        assert_eq!(keycode_to_hid(KeyCode::Hyper), None);
+        // Fn never reaches the OS on most keyboards; Meta and Hyper are X11
+        // leftovers next to Super; media and browser keys live on the
+        // Consumer page, not the Keyboard page.
+        for code in [
+            KeyCode::Fn,
+            KeyCode::FnLock,
+            KeyCode::Meta,
+            KeyCode::Hyper,
+            KeyCode::BrowserBack,
+            KeyCode::MediaPlayPause,
+            KeyCode::LaunchMail,
+            KeyCode::F35,
+        ] {
+            assert_eq!(keycode_to_hid(code), None, "{code:?}");
+        }
     }
 }
