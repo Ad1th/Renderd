@@ -8,6 +8,8 @@ use winit::keyboard::KeyCode;
 
 /// Returns the HID usage (page 0x07) for a winit physical key code, or `None`
 /// for keys the host cannot inject.
+// One flat table reads better than splitting it by key group.
+#[allow(clippy::too_many_lines)]
 #[must_use]
 pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
     let usage = match code {
@@ -116,6 +118,25 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::ArrowLeft => 0x50,
         KeyCode::ArrowDown => 0x51,
         KeyCode::ArrowUp => 0x52,
+        // Num Lock and the main numeric keypad.
+        KeyCode::NumLock => 0x53,
+        KeyCode::NumpadDivide => 0x54,
+        KeyCode::NumpadMultiply => 0x55,
+        KeyCode::NumpadSubtract => 0x56,
+        KeyCode::NumpadAdd => 0x57,
+        KeyCode::NumpadEnter => 0x58,
+        KeyCode::Numpad1 => 0x59,
+        KeyCode::Numpad2 => 0x5A,
+        KeyCode::Numpad3 => 0x5B,
+        KeyCode::Numpad4 => 0x5C,
+        KeyCode::Numpad5 => 0x5D,
+        KeyCode::Numpad6 => 0x5E,
+        KeyCode::Numpad7 => 0x5F,
+        KeyCode::Numpad8 => 0x60,
+        KeyCode::Numpad9 => 0x61,
+        KeyCode::Numpad0 => 0x62,
+        KeyCode::NumpadDecimal => 0x63,
+        KeyCode::NumpadEqual => 0x67,
         _ => return None,
     };
     Some(usage)
@@ -285,6 +306,33 @@ mod tests {
         assert_eq!(keycode_to_hid(KeyCode::ArrowLeft), Some(0x50));
         assert_eq!(keycode_to_hid(KeyCode::ArrowDown), Some(0x51));
         assert_eq!(keycode_to_hid(KeyCode::ArrowUp), Some(0x52));
+    }
+
+    #[test]
+    fn test_numeric_keypad() {
+        let keys = [
+            KeyCode::NumLock,
+            KeyCode::NumpadDivide,
+            KeyCode::NumpadMultiply,
+            KeyCode::NumpadSubtract,
+            KeyCode::NumpadAdd,
+            KeyCode::NumpadEnter,
+            KeyCode::Numpad1,
+            KeyCode::Numpad2,
+            KeyCode::Numpad3,
+            KeyCode::Numpad4,
+            KeyCode::Numpad5,
+            KeyCode::Numpad6,
+            KeyCode::Numpad7,
+            KeyCode::Numpad8,
+            KeyCode::Numpad9,
+            KeyCode::Numpad0,
+            KeyCode::NumpadDecimal,
+        ];
+        for (i, code) in (0x53u32..).zip(keys) {
+            assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
+        }
+        assert_eq!(keycode_to_hid(KeyCode::NumpadEqual), Some(0x67));
     }
 
     #[test]
