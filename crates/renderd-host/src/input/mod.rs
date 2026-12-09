@@ -40,3 +40,54 @@ pub trait InputInjector {
     /// Presses or releases the key with macOS virtual key code `keycode`.
     fn key(&mut self, keycode: u16, down: bool, flags: u64);
 }
+
+impl<T: InputInjector + ?Sized> InputInjector for Box<T> {
+    fn bounds(&self) -> Option<DisplayBounds> {
+        (**self).bounds()
+    }
+    fn move_to(&mut self, p: Point, dragging: Option<Button>, flags: u64) {
+        (**self).move_to(p, dragging, flags);
+    }
+    fn button(&mut self, b: Button, down: bool, p: Point, click_count: i64, flags: u64) {
+        (**self).button(b, down, p, click_count, flags);
+    }
+    fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64) {
+        (**self).scroll(dx, dy, precise, flags);
+    }
+    fn key(&mut self, keycode: u16, down: bool, flags: u64) {
+        (**self).key(keycode, down, flags);
+    }
+}
+
+/// Why remote input cannot work on this host.
+#[cfg(not(target_os = "macos"))]
+const UNSUPPORTED: &str = "remote input is only supported on a macOS host";
+
+/// Checks that this host may post input events, without making an injector.
+///
+/// On macOS that is the Accessibility permission; asking also shows the
+/// system prompt once if the user has not decided yet.
+#[cfg(not(target_os = "macos"))]
+pub fn check_permission() -> Result<(), String> {
+    Err(UNSUPPORTED.to_string())
+}
+
+/// The injector that replays input on display `display_id` (0 for the main
+/// display) of this host.
+#[cfg(not(target_os = "macos"))]
+pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
+    Err(UNSUPPORTED.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn test_input_is_refused_off_macos() {
+        assert_eq!(
+            super::check_permission(),
+            Err("remote input is only supported on a macOS host".to_string())
+        );
+        assert!(super::platform_injector(0).is_err());
+    }
+}
