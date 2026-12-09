@@ -74,6 +74,20 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::IntlYen => 0x89,
         KeyCode::Lang1 => 0x90,
         KeyCode::Lang2 => 0x91,
+        // Caps Lock and F1 to F12.
+        KeyCode::CapsLock => 0x39,
+        KeyCode::F1 => 0x3A,
+        KeyCode::F2 => 0x3B,
+        KeyCode::F3 => 0x3C,
+        KeyCode::F4 => 0x3D,
+        KeyCode::F5 => 0x3E,
+        KeyCode::F6 => 0x3F,
+        KeyCode::F7 => 0x40,
+        KeyCode::F8 => 0x41,
+        KeyCode::F9 => 0x42,
+        KeyCode::F10 => 0x43,
+        KeyCode::F11 => 0x44,
+        KeyCode::F12 => 0x45,
         _ => return None,
     };
     Some(usage)
@@ -173,6 +187,28 @@ mod tests {
         assert_eq!(keycode_to_hid(KeyCode::IntlYen), Some(0x89));
         assert_eq!(keycode_to_hid(KeyCode::Lang1), Some(0x90));
         assert_eq!(keycode_to_hid(KeyCode::Lang2), Some(0x91));
+    }
+
+    #[test]
+    fn test_caps_lock_and_f1_to_f12() {
+        assert_eq!(keycode_to_hid(KeyCode::CapsLock), Some(0x39));
+        let keys = [
+            KeyCode::F1,
+            KeyCode::F2,
+            KeyCode::F3,
+            KeyCode::F4,
+            KeyCode::F5,
+            KeyCode::F6,
+            KeyCode::F7,
+            KeyCode::F8,
+            KeyCode::F9,
+            KeyCode::F10,
+            KeyCode::F11,
+            KeyCode::F12,
+        ];
+        for (i, code) in (0x3Au32..).zip(keys) {
+            assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
+        }
     }
 
     #[test]
