@@ -123,7 +123,7 @@ mod tests {
     fn no_pin_means_no_environment() {
         for typed in [None, Some(""), Some("  ")] {
             let launch = plan(&settings(Role::Viewer), None, typed).unwrap();
-            assert!(launch.env.is_empty());
+            assert_eq!(launch.env, Vec::<(String, String)>::new());
         }
     }
 
@@ -136,6 +136,6 @@ mod tests {
     #[test]
     fn sharing_never_takes_a_pin() {
         let launch = plan(&settings(Role::Host), None, Some("123456")).unwrap();
-        assert!(launch.env.is_empty());
+        assert_eq!(launch.env, Vec::<(String, String)>::new());
     }
 }
