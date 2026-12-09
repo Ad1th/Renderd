@@ -349,4 +349,33 @@ mod tests {
         assert_eq!(acc.add(0.0, 0.5, true), (0, 0));
         assert_eq!(acc.add(0.0, 0.5, true), (0, 1));
     }
+
+    #[test]
+    fn test_held_keys_ignore_repeats_and_unknown_releases() {
+        let mut held = HeldInputs::default();
+        assert!(held.press_key(0x04, 0));
+        assert!(!held.press_key(0x04, 0));
+        assert_eq!(held.release_key(0x05), None);
+        assert_eq!(held.release_key(0x04), Some(0));
+        assert_eq!(held.release_key(0x04), None);
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn test_first_held_button_drags_and_everything_releases_latest_first() {
+        let mut held = HeldInputs::default();
+        assert_eq!(held.dragging(), None);
+        assert!(held.press_button(Button::Right));
+        assert!(held.press_button(Button::Left));
+        assert!(!held.press_button(Button::Left));
+        assert_eq!(held.dragging(), Some(Button::Right));
+        assert!(held.release_button(Button::Right));
+        assert!(!held.release_button(Button::Right));
+        assert_eq!(held.dragging(), Some(Button::Left));
+        assert!(held.press_key(0xE1, 56));
+        assert!(held.press_key(0x04, 0));
+        assert_eq!(held.take_all(), (vec![0, 56], vec![Button::Left]));
+        assert!(held.is_empty());
+        assert_eq!(held.take_all(), (vec![], vec![]));
+    }
 }
