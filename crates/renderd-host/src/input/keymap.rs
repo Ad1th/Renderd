@@ -65,6 +65,8 @@ const KVK_ANSI_COMMA: u16 = 0x2B;
 const KVK_ANSI_SLASH: u16 = 0x2C;
 const KVK_ANSI_PERIOD: u16 = 0x2F;
 const KVK_ANSI_GRAVE: u16 = 0x32;
+/// The extra key left of Z on ISO keyboards.
+const KVK_ISO_SECTION: u16 = 0x0A;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -120,13 +122,18 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x2E => KVK_ANSI_EQUAL,
         0x2F => KVK_ANSI_LEFT_BRACKET,
         0x30 => KVK_ANSI_RIGHT_BRACKET,
-        0x31 => KVK_ANSI_BACKSLASH,
         0x33 => KVK_ANSI_SEMICOLON,
         0x34 => KVK_ANSI_QUOTE,
         0x35 => KVK_ANSI_GRAVE,
         0x36 => KVK_ANSI_COMMA,
         0x37 => KVK_ANSI_PERIOD,
         0x38 => KVK_ANSI_SLASH,
+        // Backslash (0x31) and Non-US # (0x32). The ISO # key sits where
+        // ANSI has backslash, next to Enter, and Apple keyboards report it
+        // as the backslash key too.
+        0x31 | 0x32 => KVK_ANSI_BACKSLASH,
+        // Non-US backslash, left of Z on ISO keyboards.
+        0x64 => KVK_ISO_SECTION,
         // MARK: more rows
         _ => return None,
     };
@@ -206,5 +213,13 @@ mod tests {
         for (usage, code) in cases {
             assert_eq!(map(usage), code, "usage {usage:#04x}");
         }
+    }
+
+    #[test]
+    fn iso_keys() {
+        assert_eq!(map(0x32), KVK_ANSI_BACKSLASH, "Non-US #");
+        assert_eq!(map(0x32), map(0x31), "Non-US # shares the backslash key");
+        assert_eq!(map(0x64), KVK_ISO_SECTION, "Non-US backslash");
+        assert_eq!(map(0x64), 0x0A);
     }
 }
