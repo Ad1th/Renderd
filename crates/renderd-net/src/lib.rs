@@ -7,6 +7,7 @@ pub mod connection;
 pub mod error;
 pub mod file_names;
 pub mod file_stream;
+pub mod file_transfer;
 pub mod framing;
 pub mod mock;
 pub mod raw;
