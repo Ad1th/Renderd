@@ -69,6 +69,7 @@ function failure(status, platform) {
     host_unreachable: `Check that both computers are on the same network and that Renderd is sharing on the ${
       platform === "linux" ? "other computer" : "Mac"
     }.`,
+    pairing_failed: "Type the 6-digit PIN the Mac shows now, then connect again. A PIN works for 60 seconds.",
     crashed: "Try again. If it keeps happening, the activity log in settings says why.",
     other: problem.detail,
   };
@@ -220,6 +221,11 @@ const ONGOING = {
     run: null,
   },
   host_unreachable: { text: "No answer from that address yet. Still trying.", action: null, run: null },
+  pairing_failed: {
+    text: "The Mac did not accept the PIN. Cancel, type the PIN the Mac shows now, and connect again.",
+    action: null,
+    run: null,
+  },
 };
 
 /**
