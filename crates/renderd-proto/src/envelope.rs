@@ -38,6 +38,8 @@ pub enum MessageKind {
     PairReply,
     /// Viewer's PIN pairing confirmation
     PairFinish,
+    /// Viewer mouse, scroll or keyboard event
+    Input,
     /// Unknown or empty payload
     Unknown,
 }
@@ -62,6 +64,7 @@ impl Envelope {
             Some(Payload::PairStart(_)) => MessageKind::PairStart,
             Some(Payload::PairReply(_)) => MessageKind::PairReply,
             Some(Payload::PairFinish(_)) => MessageKind::PairFinish,
+            Some(Payload::Input(_)) => MessageKind::Input,
             None => MessageKind::Unknown,
         }
     }
@@ -245,6 +248,7 @@ mod tests {
             initial_bitrate_kbps: 30000,
             codec_extra_data: vec![],
             phase_sync_enabled: true,
+            input_enabled: false,
         };
 
         assert!(config.validate().is_ok());
