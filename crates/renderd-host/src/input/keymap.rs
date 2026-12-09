@@ -348,6 +348,13 @@ impl ModifierState {
         }
     }
 
+    /// Forgets every held modifier, as on `ReleaseAll`. Caps Lock stays as
+    /// it is: it is a lock on the Mac, not a held key, and releasing keys
+    /// does not turn it off there.
+    pub fn reset(&mut self) {
+        self.held = 0;
+    }
+
     /// The `CGEventFlags` bits for the modifiers in effect.
     #[must_use]
     pub const fn flags(self) -> u64 {
@@ -796,6 +803,29 @@ mod tests {
         state.update(0xE5, true);
         assert_eq!(state.flags(), FLAG_ALPHA_SHIFT | FLAG_SHIFT);
         state.update(0xE5, false);
+        assert_eq!(state.flags(), FLAG_ALPHA_SHIFT);
+    }
+
+    #[test]
+    fn reset_releases_held_modifiers() {
+        let mut state = ModifierState::default();
+        for usage in 0xE0..=0xE7 {
+            state.update(usage, true);
+        }
+        state.reset();
+        assert_eq!(state.flags(), 0);
+        assert_eq!(state, ModifierState::default());
+        // Releases that arrive after the reset change nothing.
+        state.update(0xE1, false);
+        assert_eq!(state.flags(), 0);
+    }
+
+    #[test]
+    fn reset_keeps_caps_lock() {
+        let mut state = ModifierState::default();
+        state.update(0x39, true);
+        state.update(0xE3, true);
+        state.reset();
         assert_eq!(state.flags(), FLAG_ALPHA_SHIFT);
     }
 }
