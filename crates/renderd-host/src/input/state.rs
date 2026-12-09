@@ -268,9 +268,9 @@ pub struct InputController<I: InputInjector> {
     modifiers: ModifierState,
     /// Where the pointer was last put, for releases that carry no position.
     last_point: Option<Point>,
-    /// Size of the streamed picture in pixels, to turn precise scroll
-    /// pixels into display points.
-    picture: Option<(u32, u32)>,
+    /// The session's size in pixels (`SessionConfig` width and height), to
+    /// turn precise scroll pixels into display points.
+    session_size: Option<(u32, u32)>,
     /// HID usage to macOS key code.
     keycode_for: fn(u32) -> Option<u16>,
 }
@@ -284,7 +284,7 @@ impl<I: InputInjector> InputController<I> {
             clicks: ClickTracker::default(),
             modifiers: ModifierState::default(),
             last_point: None,
-            picture: None,
+            session_size: None,
             keycode_for: keymap::hid_to_mac_keycode,
         }
     }
@@ -297,14 +297,18 @@ impl<I: InputInjector> InputController<I> {
         self
     }
 
-    /// Sets the size of the streamed picture, `width` x `height` pixels.
+    /// Sets the session's size, `width` x `height` pixels: the
+    /// `SessionConfig` width and height agreed with the viewer.
     ///
-    /// Precise scroll deltas arrive in its pixels; without a size they are
-    /// taken as display points.
+    /// The viewer sends precise scroll deltas in pixels of that size, not of
+    /// the frames it decodes, which the resolution governor makes smaller or
+    /// larger with the link. So this must be the fixed session size and never
+    /// the current encode size. Without a size the deltas are taken as
+    /// display points.
     #[must_use]
-    pub const fn with_picture_size(mut self, width: u32, height: u32) -> Self {
+    pub const fn with_session_size(mut self, width: u32, height: u32) -> Self {
         if width > 0 && height > 0 {
-            self.picture = Some((width, height));
+            self.session_size = Some((width, height));
         }
         self
     }
@@ -442,14 +446,20 @@ impl<I: InputInjector> InputController<I> {
         self.injector.key(keycode, pressed, repeat, flags);
     }
 
-    /// Scrolls by (`dx`, `dy`) lines, or picture pixels when `precise`.
+    /// Scrolls by (`dx`, `dy`) lines, or session pixels when `precise`.
+    ///
+    /// Contract with the viewer: precise deltas are in pixels of the session
+    /// size (`SessionConfig` width and height), whatever size the frames it
+    /// decodes have at the moment, so the scale below uses that size only.
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     fn scroll(&mut self, dx: f32, dy: f32, precise: bool) {
         let (mut dx, mut dy) = clamp_scroll(dx, dy, precise);
         if precise {
-            if let (Some((width, height)), Some(bounds)) = (self.picture, self.injector.bounds()) {
-                // Picture pixels to display points: the picture covers the
-                // whole display, so the scale is display size over picture
+            if let (Some((width, height)), Some(bounds)) =
+                (self.session_size, self.injector.bounds())
+            {
+                // Session pixels to display points: the session covers the
+                // whole display, so the scale is display size over session
                 // size on each axis.
                 dx = (f64::from(dx) * bounds.width / f64::from(width)) as f32;
                 dy = (f64::from(dy) * bounds.height / f64::from(height)) as f32;
@@ -861,9 +871,9 @@ mod tests {
     }
 
     #[test]
-    fn test_precise_scrolls_scale_picture_pixels_to_points() {
-        // The picture has twice the display's resolution on each axis.
-        let mut c = controller().with_picture_size(2002, 1002);
+    fn test_precise_scrolls_scale_session_pixels_to_points() {
+        // The session has twice the display's resolution on each axis.
+        let mut c = controller().with_session_size(2002, 1002);
         c.handle(&scroll(100.0, -40.0, true));
         c.handle(&scroll(0.0, 1e6, true));
         assert_eq!(
