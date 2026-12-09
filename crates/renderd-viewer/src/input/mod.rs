@@ -4,4 +4,5 @@
 //! host. The pieces here hold no window or network state, so they are tested
 //! without a display.
 
+pub mod geometry;
 pub mod keymap;
