@@ -75,10 +75,15 @@ pub fn get_logs(state: State<'_, AppState>) -> Vec<LogLine> {
 /// Shared by the window's start button and the `--start` flag.
 ///
 /// # Errors
-/// Returns a sentence for the window when the typed address is not usable.
-pub fn start_session(state: &AppState, host: Option<&str>) -> Result<Status, String> {
+/// Returns a sentence for the window when the typed address or PIN is not
+/// usable.
+pub fn start_session(
+    state: &AppState,
+    host: Option<&str>,
+    pin: Option<&str>,
+) -> Result<Status, String> {
     let mut settings = state.settings();
-    let launch = launch::plan(&settings, host, None)?;
+    let launch = launch::plan(&settings, host, pin)?;
 
     if let Some(addr) = launch.host.as_deref() {
         settings.viewer.remember_host(addr);
@@ -89,19 +94,27 @@ pub fn start_session(state: &AppState, host: Option<&str>) -> Result<Status, Str
     // name lets the system find one installed on the PATH.
     let program = sidecar::locate_installed(launch.role)
         .unwrap_or_else(|| PathBuf::from(sidecar::file_name(launch.role)));
-    Ok(state.supervisor.start(&program, &launch.args))
+    Ok(state
+        .supervisor
+        .start_with_env(&program, &launch.args, &launch.env))
 }
 
 /// Starts sharing or viewing, depending on the saved role.
 ///
 /// `host` is the address typed in the window when viewing. Leave it out to
-/// let the viewer find a host on the network.
+/// let the viewer find a host on the network. `pin` is the pairing PIN shown
+/// on the Mac, for a host that allows control and has not met this viewer.
 ///
 /// # Errors
-/// Returns a sentence for the window when the typed address is not usable.
+/// Returns a sentence for the window when the typed address or PIN is not
+/// usable.
 #[tauri::command]
-pub fn start(state: State<'_, AppState>, host: Option<String>) -> Result<Status, String> {
-    start_session(&state, host.as_deref())
+pub fn start(
+    state: State<'_, AppState>,
+    host: Option<String>,
+    pin: Option<String>,
+) -> Result<Status, String> {
+    start_session(&state, host.as_deref(), pin.as_deref())
 }
 
 /// Stops the running session.
