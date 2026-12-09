@@ -346,3 +346,33 @@ impl InputInjector for MacInjector {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_each_button_has_its_own_event_types() {
+        assert_eq!(button_event_type(Button::Left, true), 1);
+        assert_eq!(button_event_type(Button::Left, false), 2);
+        assert_eq!(button_event_type(Button::Right, true), 3);
+        assert_eq!(button_event_type(Button::Right, false), 4);
+        assert_eq!(button_event_type(Button::Middle, true), 25);
+        assert_eq!(button_event_type(Button::Forward, false), 26);
+        assert_eq!(move_event_type(None), 5);
+        assert_eq!(move_event_type(Some(Button::Left)), 6);
+        assert_eq!(move_event_type(Some(Button::Right)), 7);
+        assert_eq!(move_event_type(Some(Button::Back)), 27);
+        assert_eq!(
+            [
+                Button::Left,
+                Button::Right,
+                Button::Middle,
+                Button::Back,
+                Button::Forward
+            ]
+            .map(cg_button),
+            [0, 1, 2, 3, 4]
+        );
+    }
+}
