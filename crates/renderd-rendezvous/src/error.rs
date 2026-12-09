@@ -45,6 +45,10 @@ pub enum RendezvousError {
         message: String,
     },
 
+    /// No path to the host completed a handshake.
+    #[error("could not reach the host: {0}")]
+    Unreachable(String),
+
     /// A host code could not be parsed.
     #[error(transparent)]
     Code(#[from] CodeError),
