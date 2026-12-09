@@ -7,7 +7,7 @@ use renderd_net::framing::{recv_control, send_control};
 use renderd_proto::{
     envelope::{ValidateConfig, ValidateHello},
     generated::renderd::{envelope::Payload, DisplayInfo, Envelope, SessionConfig, SessionHello},
-    PROTOCOL_VERSION,
+    SessionFeatures, PROTOCOL_VERSION,
 };
 use uuid::Uuid;
 
@@ -17,12 +17,14 @@ use crate::error::ViewerError;
 pub struct ViewerControlClient {
     viewer_id: Uuid,
     auth: Option<Arc<dyn ViewerAuthBackend>>,
+    wants: SessionFeatures,
 }
 
 impl std::fmt::Debug for ViewerControlClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ViewerControlClient")
             .field("viewer_id", &self.viewer_id)
+            .field("wants", &self.wants)
             .finish_non_exhaustive()
     }
 }
@@ -34,6 +36,43 @@ impl ViewerControlClient {
         Self {
             viewer_id,
             auth: None,
+            wants: SessionFeatures {
+                clipboard: false,
+                files: false,
+                audio: false,
+            },
+        }
+    }
+
+    /// Asks the host for clipboard sync, file transfer and audio as `wants`
+    /// says (`SessionHello.wants_*`). The host turns each on only if it
+    /// allows it too and this viewer is paired.
+    #[must_use]
+    pub const fn with_features(mut self, wants: SessionFeatures) -> Self {
+        self.wants = wants;
+        self
+    }
+
+    /// The `SessionHello` this client sends.
+    fn hello(
+        &self,
+        display: DisplayInfo,
+        supported_codecs: Vec<String>,
+        max_decode_bitrate_kbps: u32,
+        hw_decode_available: bool,
+    ) -> SessionHello {
+        SessionHello {
+            protocol_version: PROTOCOL_VERSION,
+            min_required_version: 1,
+            viewer_id: self.viewer_id.to_string(),
+            supported_codecs,
+            max_decode_bitrate_kbps,
+            display: Some(display),
+            hw_decode_available,
+            session_nonce: Uuid::new_v4().to_string(),
+            wants_clipboard: self.wants.clipboard,
+            wants_files: self.wants.files,
+            wants_audio: self.wants.audio,
         }
     }
 
@@ -70,20 +109,12 @@ impl ViewerControlClient {
             .await
             .map_err(|e| ViewerError::Network(format!("Failed to open Stream 0 to host: {e}")))?;
 
-        let session_nonce = Uuid::new_v4().to_string();
-        let hello = SessionHello {
-            protocol_version: PROTOCOL_VERSION,
-            min_required_version: 1,
-            viewer_id: self.viewer_id.to_string(),
-            supported_codecs: supported_codecs.clone(),
+        let hello = self.hello(
+            display,
+            supported_codecs.clone(),
             max_decode_bitrate_kbps,
-            display: Some(display),
             hw_decode_available,
-            session_nonce,
-            wants_clipboard: false,
-            wants_files: false,
-            wants_audio: false,
-        };
+        );
 
         hello
             .validate(PROTOCOL_VERSION)
@@ -159,5 +190,171 @@ impl ViewerControlClient {
         );
 
         Ok((hello, config, send_stream, recv_stream))
+    }
+}
+
+/// What the host control reader dropped, for logs and tests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HostControlDrops {
+    /// `ClipboardUpdate`s dropped because clipboard sync is off.
+    pub clipboard: u64,
+    /// `FileResult`s dropped because file transfer is off.
+    pub file_results: u64,
+}
+
+/// Reads what the host sends on Stream 0 after `SessionConfig`, until the
+/// stream ends.
+///
+/// `ClipboardUpdate` and `FileResult` are dropped when `features` has their
+/// feature off (logged once each at debug). Other messages are ignored.
+pub async fn run_host_control_reader<R>(
+    mut recv_stream: R,
+    features: SessionFeatures,
+) -> HostControlDrops
+where
+    R: tokio::io::AsyncReadExt + Unpin,
+{
+    let mut drops = HostControlDrops::default();
+    while let Ok(envelope) = recv_control(&mut recv_stream).await {
+        match envelope.payload {
+            Some(Payload::Clipboard(update)) => {
+                if features.clipboard {
+                    // feature hook (clipboard): apply `update` to this
+                    // computer's clipboard here.
+                    let _ = update;
+                } else {
+                    if drops.clipboard == 0 {
+                        tracing::debug!(
+                            "Host sent a clipboard update but clipboard sync is off for this session; dropping it"
+                        );
+                    }
+                    drops.clipboard += 1;
+                }
+            }
+            Some(Payload::FileResult(result)) => {
+                if features.files {
+                    // feature hook (files): the host reports on a file this
+                    // viewer sent.
+                    let _ = result;
+                } else {
+                    if drops.file_results == 0 {
+                        tracing::debug!(
+                            "Host sent a file result but file transfer is off for this session; dropping it"
+                        );
+                    }
+                    drops.file_results += 1;
+                }
+            }
+            other => {
+                tracing::trace!(
+                    kind = ?other.map(|p| std::mem::discriminant(&p)),
+                    "Ignoring host control message"
+                );
+            }
+        }
+    }
+    drops
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn display() -> DisplayInfo {
+        DisplayInfo {
+            width: 1920,
+            height: 1080,
+            refresh_rate: 60.0,
+            vrr_supported: false,
+        }
+    }
+
+    fn clipboard() -> Envelope {
+        Envelope {
+            payload: Some(Payload::Clipboard(
+                renderd_proto::generated::renderd::ClipboardUpdate {
+                    seq: 1,
+                    content: Some(
+                        renderd_proto::generated::renderd::clipboard_update::Content::Text(
+                            "hi".to_string(),
+                        ),
+                    ),
+                },
+            )),
+        }
+    }
+
+    fn file_result() -> Envelope {
+        Envelope {
+            payload: Some(Payload::FileResult(
+                renderd_proto::generated::renderd::FileResult {
+                    transfer_id: 3,
+                    ok: true,
+                    error: String::new(),
+                },
+            )),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_reader_drops_feature_messages_when_off() {
+        let (mut host, viewer) = tokio::io::duplex(4096);
+        for env in [clipboard(), file_result(), clipboard()] {
+            send_control(&mut host, &env).await.unwrap();
+        }
+        drop(host);
+        let drops = run_host_control_reader(viewer, SessionFeatures::default()).await;
+        assert_eq!(
+            drops,
+            HostControlDrops {
+                clipboard: 2,
+                file_results: 1
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn test_reader_passes_feature_messages_when_on() {
+        let (mut host, viewer) = tokio::io::duplex(4096);
+        send_control(&mut host, &clipboard()).await.unwrap();
+        send_control(&mut host, &file_result()).await.unwrap();
+        drop(host);
+        let on = SessionFeatures {
+            clipboard: true,
+            files: true,
+            audio: false,
+        };
+        assert_eq!(
+            run_host_control_reader(viewer, on).await,
+            HostControlDrops::default()
+        );
+    }
+
+    #[test]
+    fn test_hello_asks_for_nothing_by_default() {
+        let hello = ViewerControlClient::new(Uuid::new_v4()).hello(
+            display(),
+            vec!["h264".to_string()],
+            50_000,
+            true,
+        );
+        assert!(hello.validate(PROTOCOL_VERSION).is_ok());
+        assert_eq!(
+            SessionFeatures::requested(&hello),
+            SessionFeatures::default()
+        );
+    }
+
+    #[test]
+    fn test_hello_carries_the_requested_features() {
+        let wants = SessionFeatures {
+            clipboard: true,
+            files: false,
+            audio: true,
+        };
+        let hello = ViewerControlClient::new(Uuid::new_v4())
+            .with_features(wants)
+            .hello(display(), vec!["h264".to_string()], 50_000, true);
+        assert_eq!(SessionFeatures::requested(&hello), wants);
     }
 }

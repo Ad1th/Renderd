@@ -220,6 +220,15 @@ impl DatagramReceiver {
     ) -> Result<(), ViewerError> {
         self.received_datagrams.fetch_add(1, Ordering::Relaxed);
 
+        // Audio shares the connection's datagrams but is not video: keep it
+        // out of the frame window and the loss counts.
+        if renderd_frame::classify_datagram(datagram) == renderd_frame::DatagramKind::Audio {
+            // feature hook (audio): when SessionConfig.audio_enabled is on,
+            // decode with `renderd_frame::decode_audio_datagram` and hand the
+            // samples to playback here. Until then audio is dropped.
+            return Ok(());
+        }
+
         if datagram.len() < HEADER_SIZE {
             self.dropped_fragments.fetch_add(1, Ordering::Relaxed);
             return Err(ViewerError::Network(format!(
@@ -665,6 +674,30 @@ mod tests {
         let res = receiver.process_datagram(&short_pkt, &mut decoder);
         assert!(res.is_err());
         assert_eq!(receiver.dropped_fragments(), 1);
+    }
+
+    /// An audio datagram never reaches the frame window and is not counted
+    /// as a dropped video fragment.
+    #[test]
+    fn test_audio_datagrams_are_kept_out_of_video() {
+        let mut receiver = DatagramReceiver::new();
+        let mut decoder = NullDecoder::new();
+        decoder.initialize("hevc", 1920, 1080).unwrap();
+
+        let audio = renderd_frame::encode_audio_datagram(
+            renderd_frame::AudioPacketHeader {
+                seq: 1,
+                capture_us: 5,
+            },
+            &[0; 960],
+        )
+        .unwrap();
+        assert_eq!(
+            receiver.process_datagram(&audio, &mut decoder).unwrap(),
+            None
+        );
+        assert_eq!(receiver.dropped_fragments(), 0);
+        assert_eq!(receiver.reassembled_frames(), 0);
     }
 
     /// Test-only decoder that records the `pts_ns` it was asked to decode with,

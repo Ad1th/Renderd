@@ -87,6 +87,20 @@ impl ViewerAppConfig {
     }
 }
 
+impl ViewerAppConfig {
+    /// The clipboard, file and audio features this viewer asks the host for,
+    /// from `viewer.clipboard`, `viewer.file_transfer` and `viewer.audio`.
+    #[must_use]
+    pub const fn requested_features(&self) -> renderd_proto::SessionFeatures {
+        let viewer = &self.config.viewer;
+        renderd_proto::SessionFeatures {
+            clipboard: viewer.clipboard,
+            files: viewer.file_transfer,
+            audio: viewer.audio,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +112,17 @@ mod tests {
         assert_eq!(cfg.window_height, 1080);
         assert!(!cfg.fullscreen);
         assert!(cfg.manual_host.is_none());
+        assert_eq!(
+            cfg.requested_features(),
+            renderd_proto::SessionFeatures::default()
+        );
+    }
+
+    #[test]
+    fn test_requested_features_follow_the_viewer_config() {
+        let mut cfg = ViewerAppConfig::default();
+        cfg.config.viewer.file_transfer = true;
+        let wants = cfg.requested_features();
+        assert!(wants.files && !wants.clipboard && !wants.audio);
     }
 }

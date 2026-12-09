@@ -7,6 +7,8 @@ use std::net::SocketAddr;
 pub const DEFAULT_HOST_PORT: u16 = 4433;
 
 /// Windows viewer display client.
+// Each bool is an on/off command-line flag.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 #[command(name = "renderd-viewer", author, version, about)]
 pub struct ViewerCli {
@@ -78,6 +80,37 @@ pub struct ViewerCli {
     /// Needed only the first time this viewer connects to such a host.
     #[arg(long, value_name = "PIN", env = "RENDERD_PIN", hide_env_values = true)]
     pub pin: Option<String>,
+
+    /// Ask the host to share the clipboard, both ways.
+    ///
+    /// The host must allow it too (`renderd-host --clipboard`) and pairs
+    /// with a PIN first. Same as `viewer.clipboard = true` in the config.
+    #[arg(long)]
+    pub clipboard: bool,
+
+    /// Ask the host to exchange files with this viewer.
+    ///
+    /// The host must allow it too (`renderd-host --file-transfer`) and pairs
+    /// with a PIN first. Same as `viewer.file_transfer = true` in the config.
+    #[arg(long)]
+    pub file_transfer: bool,
+
+    /// Ask the host to stream its audio to this viewer.
+    ///
+    /// The host must allow it too (`renderd-host --audio`) and pairs with a
+    /// PIN first. Same as `viewer.audio = true` in the config.
+    #[arg(long)]
+    pub audio: bool,
+}
+
+impl ViewerCli {
+    /// Turns on what `--clipboard`, `--file-transfer` and `--audio` ask for.
+    /// A flag only turns a feature on; the config can also turn it on.
+    pub const fn apply_feature_flags(&self, viewer: &mut renderd_config::ViewerConfig) {
+        viewer.clipboard |= self.clipboard;
+        viewer.file_transfer |= self.file_transfer;
+        viewer.audio |= self.audio;
+    }
 }
 
 /// How log lines are rendered.
@@ -233,6 +266,21 @@ mod tests {
     fn test_decoder_backend_can_be_overridden() {
         let cli = ViewerCli::parse_from(["renderd-viewer", "--decoder", "d3d12"]);
         assert_eq!(cli.decoder, DecoderBackend::D3d12);
+    }
+
+    #[test]
+    fn test_feature_flags_are_off_unless_asked_for() {
+        let mut viewer = renderd_config::ViewerConfig::default();
+        ViewerCli::parse_from(["renderd-viewer"]).apply_feature_flags(&mut viewer);
+        assert_eq!(viewer, renderd_config::ViewerConfig::default());
+
+        ViewerCli::parse_from(["renderd-viewer", "--clipboard", "--audio"])
+            .apply_feature_flags(&mut viewer);
+        assert!(viewer.clipboard && viewer.audio && !viewer.file_transfer);
+
+        ViewerCli::parse_from(["renderd-viewer", "--file-transfer"])
+            .apply_feature_flags(&mut viewer);
+        assert!(viewer.file_transfer && viewer.clipboard, "flags only add");
     }
 
     #[test]

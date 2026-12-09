@@ -484,6 +484,7 @@ impl App {
                 self.config.pairing_pin.clone(),
             ));
         let offered_codecs = self.offered_codecs();
+        let wanted_features = self.config.requested_features();
         let initial_mtu = self.config.config.network.quic_mtu;
         let (window_width, window_height) = (self.config.window_width, self.config.window_height);
 
@@ -497,7 +498,9 @@ impl App {
         let session_link = self.session_link.clone();
 
         rt.spawn(async move {
-            let control_client = ViewerControlClient::new(viewer_id).with_auth(credentials);
+            let control_client = ViewerControlClient::new(viewer_id)
+                .with_auth(credentials)
+                .with_features(wanted_features);
             let mut backoff = INITIAL_RECONNECT_BACKOFF;
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
@@ -556,7 +559,7 @@ impl App {
                     .negotiate(&conn, display, offered_codecs.clone(), 50_000, true)
                     .await
                 {
-                    Ok((_hello, session_config, mut send_stream, mut _recv_stream)) => {
+                    Ok((_hello, session_config, mut send_stream, recv_stream)) => {
                         tracing::info!(
                             codec = %session_config.selected_codec,
                             width = session_config.width,
@@ -579,6 +582,28 @@ impl App {
                             picture: Some((session_config.width, session_config.height)),
                         });
                         let _ = frame_proxy.send_event(WakeReason::InputChanged);
+
+                        // What the host sends on Stream 0 from here on.
+                        // Clipboard and file results are dropped unless the
+                        // host turned their feature on for this session.
+                        let features =
+                            renderd_proto::SessionFeatures::from_config(&session_config);
+                        if features != renderd_proto::SessionFeatures::default() {
+                            tracing::info!(
+                                clipboard = features.clipboard,
+                                files = features.files,
+                                audio = features.audio,
+                                "Optional features on for this session"
+                            );
+                        }
+                        // feature hook (files): accept the host's uni streams
+                        // with `conn.accept_uni()` and read each one's header
+                        // with `renderd_net::read_file_header`, only when
+                        // `features.files` is on.
+                        tokio::spawn(crate::network::control::run_host_control_reader(
+                            recv_stream,
+                            features,
+                        ));
 
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);

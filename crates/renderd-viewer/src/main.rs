@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.renderer_choice = cli.renderer;
     config.exit_with_parent = cli.exit_with_parent;
     config.pairing_pin.clone_from(&cli.pin);
+    cli.apply_feature_flags(&mut config.config.viewer);
 
     if cli.fullscreen {
         config.fullscreen = true;
