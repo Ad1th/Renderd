@@ -201,10 +201,11 @@ pub async fn send_file_on(
 }
 
 /// Sends each path from `paths` on `conn`, one at a time, until `paths`
-/// closes or the connection does. Failures are logged.
+/// closes or the connection does. Failures are logged. `paths` is bounded,
+/// so the queue of files waiting to go out cannot grow without limit.
 pub async fn send_queued_files(
     conn: quinn::Connection,
-    mut paths: mpsc::UnboundedReceiver<PathBuf>,
+    mut paths: mpsc::Receiver<PathBuf>,
     max_bytes: u64,
     ids: Arc<TransferIds>,
 ) {
