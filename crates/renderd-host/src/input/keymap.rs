@@ -291,6 +291,20 @@ pub enum Modifier {
     CapsLock,
 }
 
+impl Modifier {
+    /// The `CGEventFlags` bit this modifier sets.
+    #[must_use]
+    pub const fn flag(self) -> u64 {
+        match self {
+            Self::Shift => FLAG_SHIFT,
+            Self::Control => FLAG_CONTROL,
+            Self::Option => FLAG_ALTERNATE,
+            Self::Command => FLAG_COMMAND,
+            Self::CapsLock => FLAG_ALPHA_SHIFT,
+        }
+    }
+}
+
 /// Returns the modifier a HID page 0x07 usage stands for, or `None` for
 /// every other key.
 #[must_use]
@@ -827,5 +841,34 @@ mod tests {
         state.update(0xE3, true);
         state.reset();
         assert_eq!(state.flags(), FLAG_ALPHA_SHIFT);
+    }
+
+    #[test]
+    fn modifier_flags_are_distinct() {
+        let all = [
+            Modifier::Shift,
+            Modifier::Control,
+            Modifier::Option,
+            Modifier::Command,
+            Modifier::CapsLock,
+        ];
+        let combined = all.iter().fold(0, |acc, m| acc | m.flag());
+        assert_eq!(combined.count_ones(), 5);
+        assert_eq!(Modifier::Option.flag(), FLAG_ALTERNATE);
+        assert_eq!(Modifier::CapsLock.flag(), FLAG_ALPHA_SHIFT);
+    }
+
+    #[test]
+    fn modifier_state_agrees_with_modifier_for_usage() {
+        for usage in 0xE0..=0xE7 {
+            let mut state = ModifierState::default();
+            state.update(usage, true);
+            let modifier = modifier_for_usage(usage).expect("modifier usage");
+            assert_eq!(state.flags(), modifier.flag(), "usage {usage:#04x}");
+            assert!(hid_to_mac_keycode(usage).is_some(), "usage {usage:#04x}");
+        }
+        let mut state = ModifierState::default();
+        state.update(0x39, true);
+        assert_eq!(state.flags(), Modifier::CapsLock.flag());
     }
 }
