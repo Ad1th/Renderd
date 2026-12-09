@@ -122,6 +122,10 @@ pub struct DatagramReceiver {
     /// Most recently reconstructed absolute timestamp, in microseconds.
     /// `None` until the first frame.
     last_pts_us: Option<u64>,
+    /// Where audio datagrams go; set only when the session has audio on.
+    audio: Option<crate::audio::AudioFeed>,
+    /// Audio datagrams dropped as malformed.
+    dropped_audio: AtomicU64,
 }
 
 impl Default for DatagramReceiver {
@@ -141,7 +145,22 @@ impl DatagramReceiver {
             reassembled_frames: AtomicU64::new(0),
             dropped_fragments: AtomicU64::new(0),
             last_pts_us: None,
+            audio: None,
+            dropped_audio: AtomicU64::new(0),
         }
+    }
+
+    /// Sends audio datagrams to `feed` from now on, or drops them if `None`.
+    ///
+    /// Set it only when `SessionConfig.audio_enabled` is on.
+    pub fn set_audio_feed(&mut self, feed: Option<crate::audio::AudioFeed>) {
+        self.audio = feed;
+    }
+
+    /// Audio datagrams dropped as malformed.
+    #[must_use]
+    pub fn dropped_audio(&self) -> u64 {
+        self.dropped_audio.load(Ordering::Relaxed)
     }
 
     /// Reconstructs an absolute presentation timestamp, in nanoseconds, from the
@@ -223,9 +242,14 @@ impl DatagramReceiver {
         // Audio shares the connection's datagrams but is not video: keep it
         // out of the frame window and the loss counts.
         if renderd_frame::classify_datagram(datagram) == renderd_frame::DatagramKind::Audio {
-            // feature hook (audio): when SessionConfig.audio_enabled is on,
-            // decode with `renderd_frame::decode_audio_datagram` and hand the
-            // samples to playback here. Until then audio is dropped.
+            // Played only when the session turned audio on; otherwise the
+            // feed is unset and the datagram is dropped.
+            if let Some(feed) = &self.audio {
+                if let Err(e) = feed.push_datagram(datagram) {
+                    self.dropped_audio.fetch_add(1, Ordering::Relaxed);
+                    tracing::trace!("dropping audio datagram: {e:?}");
+                }
+            }
             return Ok(());
         }
 
@@ -707,6 +731,42 @@ mod tests {
         );
         assert_eq!(receiver.dropped_fragments(), 0);
         assert_eq!(receiver.reassembled_frames(), 0);
+    }
+
+    fn audio_datagram(seq: u32, pcm: &[u8]) -> Vec<u8> {
+        renderd_frame::encode_audio_datagram(
+            renderd_frame::AudioPacketHeader { seq, capture_us: 0 },
+            pcm,
+        )
+        .unwrap()
+    }
+
+    /// With a feed set, audio datagrams reach the jitter buffer and still
+    /// stay out of video; without one they are dropped.
+    #[test]
+    fn test_audio_reaches_the_feed_only_when_set() {
+        let mut decoder = NullDecoder::new();
+        decoder.initialize("hevc", 1920, 1080).unwrap();
+        let feed = crate::audio::AudioFeed::new(crate::audio::StreamFormat::DEFAULT);
+
+        let mut off = DatagramReceiver::new();
+        off.process_datagram(&audio_datagram(1, &[0; 960]), &mut decoder)
+            .unwrap();
+        assert_eq!(feed.buffered_frames(), 0);
+
+        let mut on = DatagramReceiver::new();
+        on.set_audio_feed(Some(feed.clone()));
+        on.process_datagram(&audio_datagram(1, &[0; 960]), &mut decoder)
+            .unwrap();
+        assert_eq!(feed.buffered_frames(), 240);
+        assert_eq!(on.reassembled_frames(), 0);
+        assert_eq!(on.dropped_fragments(), 0);
+
+        // Not whole stereo frames: dropped and counted, not an error.
+        on.process_datagram(&audio_datagram(2, &[0; 962]), &mut decoder)
+            .unwrap();
+        assert_eq!(on.dropped_audio(), 1);
+        assert_eq!(feed.buffered_frames(), 240);
     }
 
     /// Test-only decoder that records the `pts_ns` it was asked to decode with,

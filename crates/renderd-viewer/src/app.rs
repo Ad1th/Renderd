@@ -838,6 +838,25 @@ impl App {
 
                         let mut receiver = DatagramReceiver::new();
 
+                        // The host's audio, only when it turned audio on for
+                        // this session. Opening the device can block briefly.
+                        // Without a device the session goes on silent.
+                        let audio = match crate::audio::StreamFormat::for_session(&session_config) {
+                            Ok(Some(format)) => {
+                                let feed = crate::audio::AudioFeed::new(format);
+                                tokio::task::block_in_place(|| {
+                                    crate::audio::AudioPlayback::start(format, feed.clone())
+                                })
+                                .map(|playback| (feed, playback))
+                            }
+                            Ok(None) => None,
+                            Err(e) => {
+                                tracing::warn!("Host audio not played: {e}");
+                                None
+                            }
+                        };
+                        receiver.set_audio_feed(audio.as_ref().map(|(feed, _)| feed.clone()));
+
                         if let Err(e) = decoder.reset() {
                             tracing::warn!("Decoder reset error: {e}");
                         }
@@ -864,6 +883,21 @@ impl App {
                             .await
                         {
                             tracing::warn!("Datagram receiver loop ended: {e}");
+                        }
+
+                        if let Some((feed, playback)) = audio {
+                            tokio::task::block_in_place(|| drop(playback));
+                            let stats = feed.stats();
+                            tracing::debug!(
+                                stored = stats.stored,
+                                missing = stats.missing,
+                                late = stats.late,
+                                overflow = stats.overflow,
+                                underruns = stats.underruns,
+                                resets = stats.resets,
+                                malformed = receiver.dropped_audio(),
+                                "Host audio stopped"
+                            );
                         }
 
                         tracing::info!(
