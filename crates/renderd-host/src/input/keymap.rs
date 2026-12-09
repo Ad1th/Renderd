@@ -121,6 +121,10 @@ const KVK_ANSI_KEYPAD_9: u16 = 0x5C;
 const KVK_VOLUME_UP: u16 = 0x48;
 const KVK_VOLUME_DOWN: u16 = 0x49;
 const KVK_MUTE: u16 = 0x4A;
+const KVK_JIS_YEN: u16 = 0x5D;
+const KVK_JIS_UNDERSCORE: u16 = 0x5E;
+const KVK_JIS_EISU: u16 = 0x66;
+const KVK_JIS_KANA: u16 = 0x68;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -248,6 +252,11 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x7F => KVK_MUTE,
         0x80 => KVK_VOLUME_UP,
         0x81 => KVK_VOLUME_DOWN,
+        // Japanese keyboards.
+        0x87 => KVK_JIS_UNDERSCORE, // International1 (Ro)
+        0x89 => KVK_JIS_YEN,        // International3
+        0x90 => KVK_JIS_KANA,       // Lang1
+        0x91 => KVK_JIS_EISU,       // Lang2
         // MARK: more rows
         _ => return None,
     };
@@ -449,5 +458,16 @@ mod tests {
         // macOS has no context menu key, and Power must not reach the host.
         assert_eq!(hid_to_mac_keycode(0x65), None, "Application");
         assert_eq!(hid_to_mac_keycode(0x66), None, "Power");
+    }
+
+    #[test]
+    fn jis_keys() {
+        assert_eq!(map(0x87), KVK_JIS_UNDERSCORE, "International1");
+        assert_eq!(map(0x89), KVK_JIS_YEN, "International3");
+        assert_eq!(map(0x90), KVK_JIS_KANA, "Lang1");
+        assert_eq!(map(0x91), KVK_JIS_EISU, "Lang2");
+        for usage in [0x88, 0x8A, 0x8B, 0x8C, 0x92, 0x93] {
+            assert_eq!(hid_to_mac_keycode(usage), None, "usage {usage:#04x}");
+        }
     }
 }
