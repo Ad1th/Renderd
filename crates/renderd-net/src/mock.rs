@@ -105,6 +105,7 @@ mod tests {
                 display: None,
                 hw_decode_available: true,
                 session_nonce: "nonce".to_string(),
+                ..SessionHello::default()
             })),
         };
 

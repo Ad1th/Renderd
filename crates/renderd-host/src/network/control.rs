@@ -168,6 +168,10 @@ impl ControlDispatcher {
                 auth.is_some(),
                 crate::input::check_permission,
             ),
+            clipboard_enabled: false,
+            files_enabled: false,
+            audio_enabled: false,
+            audio_format: None,
         };
 
         let config_env = Envelope {
@@ -411,6 +415,7 @@ mod tests {
             }),
             hw_decode_available: true,
             session_nonce: "test-nonce-abc123".to_string(),
+            ..SessionHello::default()
         }
     }
 

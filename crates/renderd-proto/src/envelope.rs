@@ -40,6 +40,10 @@ pub enum MessageKind {
     PairFinish,
     /// Viewer mouse, scroll or keyboard event
     Input,
+    /// Clipboard text or image, either direction
+    ClipboardUpdate,
+    /// Outcome of one received file, receiver to sender
+    FileResult,
     /// Unknown or empty payload
     Unknown,
 }
@@ -65,6 +69,8 @@ impl Envelope {
             Some(Payload::PairReply(_)) => MessageKind::PairReply,
             Some(Payload::PairFinish(_)) => MessageKind::PairFinish,
             Some(Payload::Input(_)) => MessageKind::Input,
+            Some(Payload::Clipboard(_)) => MessageKind::ClipboardUpdate,
+            Some(Payload::FileResult(_)) => MessageKind::FileResult,
             None => MessageKind::Unknown,
         }
     }
@@ -189,7 +195,9 @@ impl ValidateConfig for SessionConfig {
 mod tests {
 
     use super::*;
-    use crate::generated::renderd::{DisplayInfo, SessionConfig, SessionHello};
+    use crate::generated::renderd::{
+        ClipboardUpdate, DisplayInfo, FileResult, SessionConfig, SessionHello,
+    };
 
     #[test]
     fn test_envelope_kind() {
@@ -200,6 +208,71 @@ mod tests {
             payload: Some(Payload::Hello(SessionHello::default())),
         };
         assert_eq!(env_hello.kind(), MessageKind::SessionHello);
+
+        let env_clipboard = Envelope {
+            payload: Some(Payload::Clipboard(ClipboardUpdate::default())),
+        };
+        assert_eq!(env_clipboard.kind(), MessageKind::ClipboardUpdate);
+
+        let env_file = Envelope {
+            payload: Some(Payload::FileResult(FileResult::default())),
+        };
+        assert_eq!(env_file.kind(), MessageKind::FileResult);
+    }
+
+    /// The new fields keep their numbers, so older peers skip them and newer
+    /// peers read them back.
+    #[test]
+    fn test_feature_messages_round_trip() {
+        use crate::generated::renderd::{
+            audio_format::Codec, clipboard_update::Content, AudioFormat, ClipboardImage, FileHeader,
+        };
+        use prost::Message;
+
+        let clip = Envelope {
+            payload: Some(Payload::Clipboard(ClipboardUpdate {
+                seq: 7,
+                content: Some(Content::Image(ClipboardImage {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![1, 2, 3, 4],
+                })),
+            })),
+        };
+        let bytes = clip.encode_to_vec();
+        // Envelope field 30, length-delimited: varint key (30 << 3 | 2) = 0xF2 0x01.
+        assert_eq!(&bytes[..2], &[0xF2, 0x01]);
+        assert_eq!(Envelope::decode(&bytes[..]).unwrap(), clip);
+
+        let header = FileHeader {
+            name: "a.txt".to_string(),
+            size: 3,
+            sha256: vec![0; 32],
+            transfer_id: 9,
+        };
+        assert_eq!(
+            FileHeader::decode(&header.encode_to_vec()[..]).unwrap(),
+            header
+        );
+
+        let config = SessionConfig {
+            audio_enabled: true,
+            audio_format: Some(AudioFormat {
+                sample_rate: 48_000,
+                channels: 2,
+                codec: Codec::PcmS16le.into(),
+            }),
+            ..SessionConfig::default()
+        };
+        assert_eq!(
+            SessionConfig::decode(&config.encode_to_vec()[..]).unwrap(),
+            config
+        );
+
+        // A hello from an older viewer has none of the wants_* fields: all off.
+        let old = SessionHello::default();
+        let decoded = SessionHello::decode(&old.encode_to_vec()[..]).unwrap();
+        assert!(!decoded.wants_clipboard && !decoded.wants_files && !decoded.wants_audio);
     }
 
     #[test]
@@ -218,6 +291,7 @@ mod tests {
             }),
             hw_decode_available: true,
             session_nonce: "nonce_123".to_string(),
+            ..SessionHello::default()
         };
 
         assert!(hello.validate(1).is_ok());
@@ -249,6 +323,7 @@ mod tests {
             codec_extra_data: vec![],
             phase_sync_enabled: true,
             input_enabled: false,
+            ..SessionConfig::default()
         };
 
         assert!(config.validate().is_ok());

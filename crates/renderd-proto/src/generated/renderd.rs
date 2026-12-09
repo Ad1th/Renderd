@@ -4,7 +4,7 @@
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Payload",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 30, 31"
     )]
     pub payload: ::core::option::Option<envelope::Payload>,
 }
@@ -44,6 +44,10 @@ pub mod envelope {
         PairFinish(super::PairFinish),
         #[prost(message, tag = "16")]
         Input(super::InputEvent),
+        #[prost(message, tag = "30")]
+        Clipboard(super::ClipboardUpdate),
+        #[prost(message, tag = "31")]
+        FileResult(super::FileResult),
     }
 }
 /// Host -> Viewer: the host needs the viewer to authenticate.
@@ -118,6 +122,15 @@ pub struct SessionHello {
     /// Nonce for session key derivation
     #[prost(string, tag = "8")]
     pub session_nonce: ::prost::alloc::string::String,
+    /// Viewer will sync its clipboard
+    #[prost(bool, tag = "9")]
+    pub wants_clipboard: bool,
+    /// Viewer will send and take files
+    #[prost(bool, tag = "10")]
+    pub wants_files: bool,
+    /// Viewer will play the host's audio
+    #[prost(bool, tag = "11")]
+    pub wants_audio: bool,
 }
 /// Session configuration negotiated by Host (Host -> Viewer)
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -142,6 +155,18 @@ pub struct SessionConfig {
     /// Host replays this viewer's InputEvents
     #[prost(bool, tag = "8")]
     pub input_enabled: bool,
+    /// Both sides may send ClipboardUpdate
+    #[prost(bool, tag = "9")]
+    pub clipboard_enabled: bool,
+    /// Both sides may open file uni streams
+    #[prost(bool, tag = "10")]
+    pub files_enabled: bool,
+    /// Host sends audio datagrams
+    #[prost(bool, tag = "11")]
+    pub audio_enabled: bool,
+    /// Set when audio_enabled is true
+    #[prost(message, optional, tag = "12")]
+    pub audio_format: ::core::option::Option<AudioFormat>,
 }
 /// Viewer -> Host: Vsync phase report (~16.7 ms period)
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -368,6 +393,129 @@ pub struct KeyEvent {
 /// window loses focus. The host also does this when the session ends.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct ReleaseAll {}
+/// Viewer <-> Host, on Stream 0: the sender's clipboard changed. Sent only
+/// after SessionConfig.clipboard_enabled = true.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClipboardUpdate {
+    /// Grows with each update from this sender; drop older ones
+    #[prost(uint64, tag = "1")]
+    pub seq: u64,
+    #[prost(oneof = "clipboard_update::Content", tags = "2, 3")]
+    pub content: ::core::option::Option<clipboard_update::Content>,
+}
+/// Nested message and enum types in `ClipboardUpdate`.
+pub mod clipboard_update {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Content {
+        #[prost(string, tag = "2")]
+        Text(::prost::alloc::string::String),
+        #[prost(message, tag = "3")]
+        Image(super::ClipboardImage),
+    }
+}
+/// An image on the clipboard, as 8-bit RGBA rows, top row first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClipboardImage {
+    #[prost(uint32, tag = "1")]
+    pub width: u32,
+    #[prost(uint32, tag = "2")]
+    pub height: u32,
+    /// width * height * 4 bytes
+    #[prost(bytes = "vec", tag = "3")]
+    pub rgba: ::prost::alloc::vec::Vec<u8>,
+}
+/// File transfer, either direction, after SessionConfig.files_enabled = true.
+/// Each file goes on its own QUIC unidirectional stream: a 4-byte big-endian
+/// length, a FileHeader of that length (at most 4 KiB), then exactly
+/// FileHeader.size bytes of file content, then the stream finishes. This
+/// message is not in Envelope.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FileHeader {
+    /// Base name only; the receiver strips any path
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// Bytes of content after the header
+    #[prost(uint64, tag = "2")]
+    pub size: u64,
+    /// 32-byte SHA-256 of the content
+    #[prost(bytes = "vec", tag = "3")]
+    pub sha256: ::prost::alloc::vec::Vec<u8>,
+    /// Chosen by the sender, unique in the session
+    #[prost(uint64, tag = "4")]
+    pub transfer_id: u64,
+}
+/// Receiver -> Sender, on Stream 0: what became of one file stream.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FileResult {
+    /// FileHeader.transfer_id
+    #[prost(uint64, tag = "1")]
+    pub transfer_id: u64,
+    /// Saved, size and SHA-256 matched
+    #[prost(bool, tag = "2")]
+    pub ok: bool,
+    /// Why not, when ok = false
+    #[prost(string, tag = "3")]
+    pub error: ::prost::alloc::string::String,
+}
+/// The host's audio, in SessionConfig when audio_enabled = true.
+///
+/// Audio rides QUIC datagrams on the same connection as video. Each audio
+/// datagram starts with a 16-byte header laid over the video FragmentHeader:
+///    bytes 0..8   u64 LE  capture timestamp, microseconds
+///    bytes 8..10  u16 LE  kind, 1 = audio            (video: frag_id)
+///    bytes 10..12 u16 LE  0                          (video: frag_total)
+///    bytes 12..16 u32 LE  sequence number
+/// then up to 1100 bytes of samples. A video fragment always has
+/// frag_total >= 1, so frag_total = 0 marks a datagram that is not video. A
+/// viewer that does not know audio rejects the header as invalid and drops it.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AudioFormat {
+    /// Hz, for example 48000
+    #[prost(uint32, tag = "1")]
+    pub sample_rate: u32,
+    /// 1 = mono, 2 = stereo
+    #[prost(uint32, tag = "2")]
+    pub channels: u32,
+    #[prost(enumeration = "audio_format::Codec", tag = "3")]
+    pub codec: i32,
+}
+/// Nested message and enum types in `AudioFormat`.
+pub mod audio_format {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Codec {
+        /// Interleaved signed 16-bit little-endian samples
+        PcmS16le = 0,
+    }
+    impl Codec {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::PcmS16le => "PCM_S16LE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "PCM_S16LE" => Some(Self::PcmS16le),
+                _ => None,
+            }
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum MouseButton {

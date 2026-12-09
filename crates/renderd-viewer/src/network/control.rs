@@ -80,6 +80,9 @@ impl ViewerControlClient {
             display: Some(display),
             hw_decode_available,
             session_nonce,
+            wants_clipboard: false,
+            wants_files: false,
+            wants_audio: false,
         };
 
         hello
