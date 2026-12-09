@@ -6,4 +6,5 @@
 
 pub mod coalesce;
 pub mod geometry;
+pub mod held;
 pub mod keymap;
