@@ -16,11 +16,12 @@ export const getSettings = () => backend.invoke("get_settings");
 export const saveSettings = (settings) => backend.invoke("save_settings", { settings });
 export const getStatus = () => backend.invoke("get_status");
 export const getLogs = () => backend.invoke("get_logs");
-export const start = (host) => backend.invoke("start", { host: host ?? null });
+export const start = (host, pin) => backend.invoke("start", { host: host ?? null, pin: pin ?? null });
 export const stop = () => backend.invoke("stop");
 export const screenAccess = () => backend.invoke("screen_access");
 export const requestScreenAccess = () => backend.invoke("request_screen_access");
 export const openScreenSettings = () => backend.invoke("open_screen_settings");
+export const openAccessibilitySettings = () => backend.invoke("open_accessibility_settings");
 
 /** Calls `handler` with every new status. */
 export const onStatus = (handler) => backend.listen("status", (event) => handler(event.payload));

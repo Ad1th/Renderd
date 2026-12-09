@@ -40,7 +40,7 @@ export function createMock(query) {
 
   let settings = {
     role,
-    host: { mode: "extend", smooth: false, port: 4433, display_id: 0 },
+    host: { mode: "extend", smooth: false, port: 4433, display_id: 0, allow_control: false },
     viewer: { fullscreen: false, codec: "auto", recent_hosts: ["192.168.1.20:4433", "10.0.0.7:5000"] },
   };
   let status = emptyStatus(role);
@@ -134,6 +134,7 @@ export function createMock(query) {
     screen_access: () => query.get("access") ?? (platform === "macos" ? "granted" : "unneeded"),
     request_screen_access: () => "denied",
     open_screen_settings: () => null,
+    open_accessibility_settings: () => null,
   };
 
   const initial = query.get("phase");
