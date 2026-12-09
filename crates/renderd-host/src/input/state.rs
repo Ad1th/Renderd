@@ -4,9 +4,11 @@
 
 use std::time::{Duration, Instant};
 
-use renderd_proto::generated::renderd::MouseButton;
+use renderd_proto::generated::renderd::{input_event::Event, InputEvent, MouseButton};
 
 use super::geometry::Point;
+use super::keymap::ModifierState;
+use super::InputInjector;
 
 /// Longest gap between two presses of one button that still counts them as
 /// one double or triple click.
@@ -248,6 +250,66 @@ impl ClickTracker {
     /// Ends any series, so the next press is a single click.
     pub const fn reset(&mut self) {
         self.last = None;
+    }
+}
+
+/// Replays one viewer's input through an [`InputInjector`].
+///
+/// Owns the session's input state: held keys and buttons, the click series
+/// and the modifiers, whose flags go with every event.
+#[derive(Debug)]
+pub struct InputController<I: InputInjector> {
+    injector: I,
+    held: HeldInputs,
+    clicks: ClickTracker,
+    modifiers: ModifierState,
+    /// Where the pointer was last put, for releases that carry no position.
+    last_point: Option<Point>,
+}
+
+impl<I: InputInjector> InputController<I> {
+    /// A controller with nothing held that injects through `injector`.
+    pub fn new(injector: I) -> Self {
+        Self {
+            injector,
+            held: HeldInputs::default(),
+            clicks: ClickTracker::default(),
+            modifiers: ModifierState::default(),
+            last_point: None,
+        }
+    }
+
+    /// The injector, for inspection.
+    #[cfg(test)]
+    pub const fn injector(&self) -> &I {
+        &self.injector
+    }
+
+    /// Replays `event`.
+    pub fn handle(&mut self, event: &InputEvent) {
+        self.handle_at(event, Instant::now());
+    }
+
+    /// Replays `event` as if it arrived at `now`.
+    pub fn handle_at(&mut self, event: &InputEvent, _now: Instant) {
+        if let Some(Event::PointerMove(m)) = event.event {
+            self.pointer_move(m.x, m.y);
+        }
+    }
+
+    /// The global point for the normalized (`x`, `y`), or `None` if the
+    /// position or the display is unusable.
+    fn point(&self, x: f32, y: f32) -> Option<Point> {
+        self.injector.bounds()?.to_global(x, y)
+    }
+
+    fn pointer_move(&mut self, x: f32, y: f32) {
+        let Some(p) = self.point(x, y) else {
+            return;
+        };
+        self.last_point = Some(p);
+        let flags = self.modifiers.flags();
+        self.injector.move_to(p, self.held.dragging(), flags);
     }
 }
 
