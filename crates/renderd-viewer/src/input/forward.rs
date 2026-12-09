@@ -129,6 +129,9 @@ pub const fn map_button(button: WinitButton) -> Option<MouseButton> {
 pub struct InputForwarder {
     sink: Option<InputSink>,
     held: HeldInputs,
+    /// Buttons sent as pressed and not yet released. While any is down a
+    /// drag may leave the picture, and its moves are clamped to the edge.
+    buttons_down: u32,
     coalescer: PointerCoalescer,
     /// A move went into the coalescer and has not come out yet.
     move_pending: bool,
@@ -154,6 +157,7 @@ impl InputForwarder {
         Self {
             sink: None,
             held: HeldInputs::default(),
+            buttons_down: 0,
             coalescer: PointerCoalescer::default(),
             move_pending: false,
             cursor: None,
@@ -179,6 +183,7 @@ impl InputForwarder {
         }
         self.release_all();
         self.held.clear();
+        self.buttons_down = 0;
         self.coalescer = PointerCoalescer::default();
         self.move_pending = false;
         self.sink = sink;
@@ -190,7 +195,12 @@ impl InputForwarder {
         if !self.is_enabled() {
             return;
         }
-        if let Some((x, y)) = to_normalized(self.rect, pos) {
+        let at = if self.buttons_down > 0 {
+            Some(to_normalized_clamped(self.rect, pos))
+        } else {
+            to_normalized(self.rect, pos)
+        };
+        if let Some((x, y)) = at {
             self.coalescer.push(x, y, now);
             self.move_pending = true;
         }
@@ -214,11 +224,13 @@ impl InputForwarder {
             if !self.held.press_button(code) {
                 return;
             }
+            self.buttons_down += 1;
             at
         } else {
             if !self.held.release_button(code) {
                 return;
             }
+            self.buttons_down = self.buttons_down.saturating_sub(1);
             to_normalized_clamped(self.rect, pos)
         };
         self.flush_move();
@@ -470,6 +482,33 @@ mod tests {
         assert_eq!(
             drain(&mut source),
             vec![moved(0.1, 0.1), button(MouseButton::Left, true, 0.1, 0.1)]
+        );
+    }
+
+    #[test]
+    fn a_drag_out_of_the_picture_is_clamped() {
+        let (sink, mut source) = input_channel();
+        let mut fwd = InputForwarder::new();
+        fwd.set_window_size(1000, 1000);
+        fwd.set_picture_size(2000, 1000);
+        fwd.attach(Some(sink));
+        let later = Instant::now() + std::time::Duration::from_secs(1);
+        fwd.on_cursor_moved((500.0, 500.0), later);
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_cursor_moved((1200.0, 100.0), later);
+        fwd.tick(later);
+        fwd.on_mouse_button(WinitButton::Left, false);
+        // Without a button held, a move outside goes nowhere.
+        fwd.on_cursor_moved((500.0, 100.0), later);
+        fwd.tick(later);
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                moved(0.5, 0.5),
+                button(MouseButton::Left, true, 0.5, 0.5),
+                moved(1.0, 0.0),
+                button(MouseButton::Left, false, 1.0, 0.0),
+            ]
         );
     }
 
