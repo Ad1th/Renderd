@@ -5,4 +5,5 @@
 //! injector is pure, so the rules for clicks, drags, scrolling and held keys
 //! are tested on any machine.
 
+pub mod geometry;
 pub mod keymap;
