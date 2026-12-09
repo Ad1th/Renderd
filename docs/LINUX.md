@@ -166,7 +166,7 @@ The desktop app shows the same log under **Settings, Activity**, and has a Copy 
 
 | What you see | Likely cause and fix |
 |---|---|
-| `error while loading shared libraries: libva.so.2` (or `libva-drm.so.2`, `libdrm.so.2`, `libpipewire-0.3.so.0`, `libxkbcommon-x11.so.0`) | A runtime library is missing. Install `libva2 libva-drm2 libdrm2 libpipewire-0.3-0 libxkbcommon-x11-0` on Debian and Ubuntu, `libva libdrm pipewire-libs libxkbcommon-x11` on Fedora, `libva libdrm libpipewire libxkbcommon-x11` on Arch. |
+| `error while loading shared libraries: libva.so.2` (or `libva-drm.so.2`, `libdrm.so.2`, `libpipewire-0.3.so.0`, `libasound.so.2`, `libxkbcommon-x11.so.0`) | A runtime library is missing. Install `libva2 libva-drm2 libdrm2 libpipewire-0.3-0 libasound2 libxkbcommon-x11-0` on Debian and Ubuntu, `libva libdrm pipewire-libs alsa-lib libxkbcommon-x11` on Fedora, `libva libdrm libpipewire alsa-lib libxkbcommon-x11` on Arch. |
 | The desktop app does not start, with a message about `libwebkit2gtk-4.1` or GTK | Install `libwebkit2gtk-4.1-0` and `libgtk-3-0` (Debian, Ubuntu), `webkit2gtk4.1 gtk3` (Fedora) or `webkit2gtk-4.1 gtk3` (Arch). `renderd-host` and `renderd-viewer` do not need them. |
 | `vainfo` reports `failed to initialize display` or no driver | Install the driver for your GPU (see above) and make sure you can open `/dev/dri/renderD128`. |
 | The picture is smooth but the CPU is busy | Decoding or encoding is in software. Check `vainfo`, and look for a line about falling back to software in the log (`RUST_LOG=debug`). |

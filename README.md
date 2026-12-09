@@ -171,7 +171,7 @@ renderd/
 - [ ] **Sharp text at every resolution** (current focus: encoder/scaler quality for text and fine detail)
 - [x] **Mouse and keyboard control** (off by default, PIN pairing; see [Control the Mac from the PC](#control-the-mac-from-the-pc))
 - [ ] **Touch and pen input** from the viewer
-- [ ] **Audio streaming** (CoreAudio capture & WASAPI / DirectSound playback)
+- [ ] **Audio streaming** (Linux host capture through PipeWire and playback on every viewer are in; macOS host capture is next. See [Clipboard, files and audio](#clipboard-files-and-audio))
 - [ ] **Clipboard sync** (Bidirectional text and image pasteboard synchronization)
 - [x] **File transfer** (drop a file on the viewer window; host outbox folder; see [Sending files](#sending-files))
 - [ ] **WAN / NAT traversal** (STUN/TURN/ICE signaling fallback for remote network connections)
@@ -237,11 +237,11 @@ Install the build dependencies first.
 sudo apt install build-essential pkg-config clang libclang-dev \
   libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
   libavcodec-dev libavutil-dev libavformat-dev libswscale-dev \
-  libva-dev libdrm-dev libpipewire-0.3-dev libdbus-1-dev \
+  libva-dev libdrm-dev libpipewire-0.3-dev libdbus-1-dev libasound2-dev \
   libxkbcommon-dev libwayland-dev
 ```
 
-On Fedora the equivalents are `gcc pkgconf-pkg-config clang clang-devel gtk3-devel webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel ffmpeg-free-devel libva-devel libdrm-devel pipewire-devel dbus-devel libxkbcommon-devel wayland-devel`. On Arch: `base-devel clang gtk3 webkit2gtk-4.1 libayatana-appindicator librsvg ffmpeg libva libdrm libpipewire dbus libxkbcommon wayland`.
+On Fedora the equivalents are `gcc pkgconf-pkg-config clang clang-devel gtk3-devel webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel ffmpeg-free-devel libva-devel libdrm-devel pipewire-devel dbus-devel alsa-lib-devel libxkbcommon-devel wayland-devel`. On Arch: `base-devel clang gtk3 webkit2gtk-4.1 libayatana-appindicator librsvg ffmpeg libva libdrm libpipewire dbus alsa-lib libxkbcommon wayland`.
 
 Then build. This links the FFmpeg your distribution ships:
 
@@ -493,6 +493,20 @@ Like remote input, any of them turns on PIN pairing on the host, and the host tu
 on for a session only for a viewer that paired with its PIN.
 
 `max_file_bytes` (default 2 GiB) limits the size of one file.
+
+Audio is what the host computer plays, sent as uncompressed 48 kHz stereo 16-bit PCM in 5 ms
+datagrams, about 1.5 Mbit/s on top of the video. The viewer holds about 40 ms of it to ride out
+network jitter (at most 200 ms; it drops the oldest audio past that) and plays silence for a
+lost packet.
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Host captures audio | Yes, the default output through PipeWire | Being added; the session goes on without sound | No host |
+| Viewer plays audio | Yes, through ALSA (PipeWire and PulseAudio serve it too) | Yes, through Core Audio | Yes, through WASAPI |
+
+The viewer plays on the default output device, at 48 kHz stereo when the device takes it; it
+mixes and resamples for a device that does not. With no output device it logs a warning and
+the session goes on without sound.
 
 **How clipboard sync works.** When the session starts, each side checks its clipboard about
 every 300 ms for text and about once a second for an image. It sends a change to the other
