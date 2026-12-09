@@ -494,8 +494,25 @@ on for a session only for a viewer that paired with its PIN.
 
 Received files go to `Downloads/Renderd` in the home folder; set `file_inbox` to change
 that. On the host, `file_outbox` names a folder whose files it sends to the viewer.
-`max_file_bytes` (default 2 GiB) limits the size of one file, and on the host
-`clipboard_max_bytes` (default 16 MiB) limits the clipboard.
+`max_file_bytes` (default 2 GiB) limits the size of one file.
+
+**How clipboard sync works.** When the session starts, each side checks its clipboard about
+every 300 ms for text and about once a second for an image. It sends a change to the other
+side on the control stream, and the other side puts it on its own clipboard. Only what you
+copy during the session is sent, not what was already on the clipboard. Content that came
+from the other side is not sent back. Limits:
+
+- Text and images only. Files, rich text and HTML are not synced.
+- One update is at most 60 KiB: the UTF-8 text, or the image as a PNG file. A larger copy is
+  not sent (it is logged at debug level). `clipboard_max_bytes` on the host can set a lower
+  limit, but not a higher one.
+- An image must be at most 8192 x 8192 pixels and 64 MiB as RGBA. Each side checks every
+  update it receives against these limits and drops one that breaks them.
+- If both sides copy at the same moment, each one can keep the other's copy.
+- If the clipboard cannot be opened (for example, a Linux computer with no display), that
+  side logs a warning and the session continues without clipboard sync.
+- On Linux, content from the other side can go away when the session ends, unless a
+  clipboard manager keeps it.
 
 ### Running the Applications
 
