@@ -38,6 +38,16 @@ const KVK_ANSI_J: u16 = 0x26;
 const KVK_ANSI_K: u16 = 0x28;
 const KVK_ANSI_N: u16 = 0x2D;
 const KVK_ANSI_M: u16 = 0x2E;
+const KVK_ANSI_1: u16 = 0x12;
+const KVK_ANSI_2: u16 = 0x13;
+const KVK_ANSI_3: u16 = 0x14;
+const KVK_ANSI_4: u16 = 0x15;
+const KVK_ANSI_6: u16 = 0x16;
+const KVK_ANSI_5: u16 = 0x17;
+const KVK_ANSI_9: u16 = 0x19;
+const KVK_ANSI_7: u16 = 0x1A;
+const KVK_ANSI_8: u16 = 0x1C;
+const KVK_ANSI_0: u16 = 0x1D;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -71,6 +81,17 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x1B => KVK_ANSI_X,
         0x1C => KVK_ANSI_Y,
         0x1D => KVK_ANSI_Z,
+        // Digits on the main row: HID 0x1E (1) to 0x27 (0).
+        0x1E => KVK_ANSI_1,
+        0x1F => KVK_ANSI_2,
+        0x20 => KVK_ANSI_3,
+        0x21 => KVK_ANSI_4,
+        0x22 => KVK_ANSI_5,
+        0x23 => KVK_ANSI_6,
+        0x24 => KVK_ANSI_7,
+        0x25 => KVK_ANSI_8,
+        0x26 => KVK_ANSI_9,
+        0x27 => KVK_ANSI_0,
         // MARK: more rows
         _ => return None,
     };
