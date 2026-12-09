@@ -20,6 +20,7 @@ message Envelope {
     PairStart         pair_start         = 13;
     PairReply         pair_reply         = 14;
     PairFinish        pair_finish        = 15;
+    InputEvent        input              = 16;
   }
 }
 
@@ -85,6 +86,7 @@ message SessionConfig {
   uint32 initial_bitrate_kbps = 5;
   bytes  codec_extra_data     = 6;  // HEVC VPS+SPS+PPS or H.264 SPS+PPS
   bool   phase_sync_enabled   = 7;  // Vsync phase sync active flag
+  bool   input_enabled        = 8;  // Host replays this viewer's InputEvents
 }
 
 // Viewer -> Host: Vsync phase report (~16.7 ms period)
@@ -158,3 +160,62 @@ message Error {
   Code   code    = 1;
   string message = 2;
 }
+
+// Viewer -> Host: one mouse, scroll or keyboard event to replay on the host.
+// Sent only after SessionConfig.input_enabled = true. The host drops every
+// InputEvent when input is off for the session. Coordinates are relative to
+// the streamed picture: (0, 0) is its top-left corner, (1, 1) its bottom-right.
+message InputEvent {
+  oneof event {
+    PointerMove   pointer_move   = 1;
+    PointerButton pointer_button = 2;
+    Scroll        scroll         = 3;
+    KeyEvent      key            = 4;
+    ReleaseAll    release_all    = 5;
+  }
+}
+
+// The pointer moved to (x, y) in the streamed picture, each 0.0 to 1.0.
+message PointerMove {
+  float x = 1;
+  float y = 2;
+}
+
+enum MouseButton {
+  MOUSE_BUTTON_LEFT    = 0;
+  MOUSE_BUTTON_RIGHT   = 1;
+  MOUSE_BUTTON_MIDDLE  = 2;
+  MOUSE_BUTTON_BACK    = 3;
+  MOUSE_BUTTON_FORWARD = 4;
+}
+
+// A mouse button went down or up with the pointer at (x, y).
+message PointerButton {
+  MouseButton button  = 1;
+  bool        pressed = 2;
+  float       x       = 3;
+  float       y       = 4;
+}
+
+// Wheel or touchpad scroll. Positive dy scrolls content down (the wheel
+// turned toward the user is negative, as on Windows and winit). With
+// precise = false the deltas are wheel lines; with precise = true, pixels
+// of the streamed picture.
+message Scroll {
+  float dx      = 1;
+  float dy      = 2;
+  bool  precise = 3;
+}
+
+// A key went down or up. usage is the USB HID usage ID on the Keyboard/Keypad
+// page (0x07), for example 0x04 = A, 0xE3 = Left GUI (Windows key, sent as
+// Command on macOS). It names the physical key, not the character, so the
+// host's keyboard layout decides what is typed.
+message KeyEvent {
+  uint32 usage   = 1;
+  bool   pressed = 2;
+}
+
+// Release every key and button the viewer holds down, for example when its
+// window loses focus. The host also does this when the session ends.
+message ReleaseAll {}
