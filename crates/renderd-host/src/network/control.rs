@@ -158,7 +158,11 @@ impl ControlDispatcher {
             initial_bitrate_kbps: host_config.max_bitrate_kbps,
             codec_extra_data: vec![],
             phase_sync_enabled: host_config.vsync_phase_sync,
-            input_enabled: false,
+            input_enabled: decide_input(
+                host_config.remote_input,
+                auth.is_some(),
+                crate::input::check_permission,
+            ),
         };
 
         let config_env = Envelope {
@@ -184,6 +188,37 @@ impl ControlDispatcher {
         );
 
         Ok((hello, session_config, send_stream, recv_stream))
+    }
+}
+
+/// Whether this session replays the viewer's input.
+///
+/// Only when `remote_input` is on, the viewer proved it is paired
+/// (`authenticated`), and `permission` says the host may post input (on
+/// macOS, the Accessibility permission). The permission is only asked for
+/// when the rest allows input, so a host without remote input never shows
+/// the Accessibility prompt.
+fn decide_input(
+    remote_input: bool,
+    authenticated: bool,
+    permission: impl FnOnce() -> Result<(), String>,
+) -> bool {
+    if !remote_input {
+        return false;
+    }
+    if !authenticated {
+        tracing::warn!("Remote input is on but the viewer is not authenticated; input is off");
+        return false;
+    }
+    match permission() {
+        Ok(()) => {
+            tracing::info!("Remote input is on for this session");
+            true
+        }
+        Err(e) => {
+            tracing::warn!("Remote input is off for this session: {e}");
+            false
+        }
     }
 }
 
@@ -319,6 +354,28 @@ mod tests {
             negotiate_stream_size(&display, 60.0, "hevc", 6_000, 1080),
             (1920, 1080)
         );
+    }
+
+    #[test]
+    fn test_input_needs_the_switch_pairing_and_permission() {
+        let granted = || Ok(());
+        let denied = || Err("no Accessibility".to_string());
+        assert!(decide_input(true, true, granted));
+        assert!(!decide_input(false, true, granted));
+        assert!(!decide_input(true, false, granted));
+        assert!(!decide_input(true, true, denied));
+    }
+
+    #[test]
+    fn test_input_permission_is_not_asked_when_input_is_off() {
+        let asked = std::cell::Cell::new(false);
+        let ask = || {
+            asked.set(true);
+            Ok(())
+        };
+        assert!(!decide_input(false, true, ask));
+        assert!(!decide_input(true, false, ask));
+        assert!(!asked.get());
     }
 
     #[test]
