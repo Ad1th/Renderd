@@ -52,6 +52,29 @@ smooth_motion = false
 # the host after you allow it.
 remote_input = false
 
+# Share the clipboard with the viewer, both ways. Off by default. Like
+# remote_input, any of clipboard_sync, file_transfer and audio turns on PIN
+# pairing, and the viewer must ask for the feature too.
+clipboard_sync = false
+
+# Let the viewer and this computer send each other files. Off by default.
+file_transfer = false
+
+# Stream this computer's audio to the viewer. Off by default.
+audio = false
+
+# Folder for files the viewer sends. Unset: Downloads/Renderd in your home.
+# file_inbox = "/Users/me/Downloads/Renderd"
+
+# Folder whose files this computer sends to the viewer. Unset: none.
+# file_outbox = "/Users/me/Renderd Outbox"
+
+# Largest file sent or taken, in bytes (2 GiB).
+max_file_bytes = 2147483648
+
+# Largest clipboard sent or taken, in bytes (16 MiB).
+clipboard_max_bytes = 16777216
+
 [network]
 # IP address string to bind host daemon socket
 bind_address = "0.0.0.0"

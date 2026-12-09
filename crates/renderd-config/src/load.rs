@@ -139,4 +139,56 @@ listen_port = 9000
         assert_eq!(config.host.target_fps, 120);
         assert_eq!(config.network.listen_port, 9999);
     }
+
+    #[test]
+    fn test_peer_features_from_toml() {
+        let mut temp_file = NamedTempFile::new().unwrap();
+        writeln!(
+            temp_file,
+            r#"
+[host]
+clipboard_sync = true
+file_transfer = true
+audio = true
+file_inbox = "/srv/inbox"
+max_file_bytes = 1048576
+
+[viewer]
+clipboard = true
+audio = true
+"#
+        )
+        .unwrap();
+
+        let config = ConfigBuilder::new()
+            .add_file(temp_file.path())
+            .build()
+            .unwrap();
+
+        assert!(config.host.clipboard_sync && config.host.file_transfer && config.host.audio);
+        assert_eq!(config.host.file_inbox, Some(PathBuf::from("/srv/inbox")));
+        assert_eq!(config.host.file_outbox, None);
+        assert_eq!(config.host.max_file_bytes, 1_048_576);
+        assert_eq!(
+            config.host.clipboard_max_bytes,
+            crate::schema::DEFAULT_CLIPBOARD_MAX_BYTES
+        );
+        assert!(config.viewer.clipboard && config.viewer.audio);
+        assert!(!config.viewer.file_transfer);
+    }
+
+    // `Jail` fixes the closure's error type to `figment::Error`.
+    #[allow(clippy::result_large_err)]
+    #[test]
+    fn test_peer_features_from_env() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("RENDERD_HOST__AUDIO", "true");
+            jail.set_env("RENDERD_VIEWER__FILE_TRANSFER", "true");
+            let config = ConfigBuilder::new().add_env().build().unwrap();
+            assert!(config.host.audio);
+            assert!(!config.host.clipboard_sync);
+            assert!(config.viewer.file_transfer);
+            Ok(())
+        });
+    }
 }

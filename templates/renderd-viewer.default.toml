@@ -19,6 +19,18 @@ hw_accel = true
 # Target jitter buffer delay in milliseconds (0 to 500 ms)
 jitter_buffer_ms = 10
 
+# Ask the host to share the clipboard, send files, or stream audio. All off by
+# default. The host must allow each one too, and asks for its PIN.
+clipboard = false
+file_transfer = false
+audio = false
+
+# Folder for files the host sends. Unset: Downloads/Renderd in your home.
+# file_inbox = "C:\\Users\\me\\Downloads\\Renderd"
+
+# Largest file sent or taken, in bytes (2 GiB).
+max_file_bytes = 2147483648
+
 [network]
 # IP address string to bind viewer client socket
 bind_address = "0.0.0.0"

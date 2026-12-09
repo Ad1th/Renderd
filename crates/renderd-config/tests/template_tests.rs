@@ -60,6 +60,11 @@ fn test_viewer_default_template_validates() {
     assert_eq!(config.viewer.window_width, 1920);
     assert_eq!(config.viewer.window_height, 1080);
     assert!(config.viewer.vsync);
+    assert_eq!(
+        config.viewer,
+        renderd_config::RenderdConfig::default().viewer,
+        "template [viewer] differs from defaults"
+    );
 }
 
 /// An old config that still says `require_auth = true` (a key that never did

@@ -37,6 +37,13 @@ impl ValidateConfig for RenderdConfig {
             });
         }
 
+        if self.viewer.max_file_bytes == 0 {
+            return Err(ConfigError::ValidationError {
+                field: "viewer.max_file_bytes",
+                reason: "max_file_bytes must be greater than zero".to_string(),
+            });
+        }
+
         if self.viewer.jitter_buffer_ms > 500 {
             return Err(ConfigError::ValidationError {
                 field: "viewer.jitter_buffer_ms",
@@ -126,6 +133,20 @@ fn validate_host(host: &crate::schema::HostConfig) -> Result<(), ConfigError> {
         });
     }
 
+    if host.max_file_bytes == 0 {
+        return Err(ConfigError::ValidationError {
+            field: "host.max_file_bytes",
+            reason: "max_file_bytes must be greater than zero".to_string(),
+        });
+    }
+
+    if host.clipboard_max_bytes == 0 {
+        return Err(ConfigError::ValidationError {
+            field: "host.clipboard_max_bytes",
+            reason: "clipboard_max_bytes must be greater than zero".to_string(),
+        });
+    }
+
     if host.max_stream_height != 0 && !(360..=4320).contains(&host.max_stream_height) {
         return Err(ConfigError::ValidationError {
             field: "host.max_stream_height",
@@ -162,6 +183,21 @@ mod tests {
             config.host.max_stream_height = bad;
             assert!(config.validate().is_err(), "{bad} should be rejected");
         }
+    }
+
+    #[test]
+    fn test_zero_size_limits_are_rejected() {
+        let mut config = RenderdConfig::default();
+        config.host.max_file_bytes = 0;
+        assert!(config.validate().is_err());
+
+        let mut config = RenderdConfig::default();
+        config.host.clipboard_max_bytes = 0;
+        assert!(config.validate().is_err());
+
+        let mut config = RenderdConfig::default();
+        config.viewer.max_file_bytes = 0;
+        assert!(config.validate().is_err());
     }
 
     #[test]

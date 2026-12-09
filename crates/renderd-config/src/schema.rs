@@ -1,6 +1,34 @@
 //! Configuration schema structs and default value definitions.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
+
+/// Default `max_file_bytes`: the largest file either side accepts (2 GiB).
+pub const DEFAULT_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Default `host.clipboard_max_bytes`: the largest clipboard the host sends
+/// or takes (16 MiB).
+pub const DEFAULT_CLIPBOARD_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Folder received files go to when no `file_inbox` is set:
+/// `Downloads/Renderd` in the user's home folder. `None` if the home folder
+/// is unknown.
+#[must_use]
+pub fn default_file_inbox() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()))?;
+    Some(PathBuf::from(home).join("Downloads").join("Renderd"))
+}
+
+const fn default_max_file_bytes() -> u64 {
+    DEFAULT_MAX_FILE_BYTES
+}
+
+const fn default_clipboard_max_bytes() -> u64 {
+    DEFAULT_CLIPBOARD_MAX_BYTES
+}
 
 /// Top-level application configuration container.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -82,6 +110,57 @@ pub struct HostConfig {
     /// host also needs the Accessibility permission.
     #[serde(default)]
     pub remote_input: bool,
+
+    /// Share the clipboard with the viewer, both ways. Off by default.
+    /// Turning it on also turns on PIN pairing (`crypto.require_pairing`).
+    #[serde(default)]
+    pub clipboard_sync: bool,
+
+    /// Let the viewer send files to this computer, and this computer send
+    /// files to the viewer. Off by default. Turning it on also turns on PIN
+    /// pairing (`crypto.require_pairing`).
+    #[serde(default)]
+    pub file_transfer: bool,
+
+    /// Stream this computer's audio to the viewer. Off by default. Turning
+    /// it on also turns on PIN pairing (`crypto.require_pairing`).
+    #[serde(default)]
+    pub audio: bool,
+
+    /// Folder for files the viewer sends. Unset: `Downloads/Renderd` in the
+    /// home folder (see [`HostConfig::file_inbox_dir`]).
+    #[serde(default)]
+    pub file_inbox: Option<PathBuf>,
+
+    /// Folder whose files the host sends to the viewer. Unset: the host
+    /// sends no files on its own.
+    #[serde(default)]
+    pub file_outbox: Option<PathBuf>,
+
+    /// Largest file the host sends or takes, in bytes. Default 2 GiB.
+    #[serde(default = "default_max_file_bytes")]
+    pub max_file_bytes: u64,
+
+    /// Largest clipboard the host sends or takes, in bytes. Default 16 MiB.
+    #[serde(default = "default_clipboard_max_bytes")]
+    pub clipboard_max_bytes: u64,
+}
+
+impl HostConfig {
+    /// Whether any setting that lets the viewer act on or read from this
+    /// computer is on: remote input, clipboard, files or audio. Each of
+    /// them needs PIN pairing.
+    #[must_use]
+    pub const fn needs_pairing(&self) -> bool {
+        self.remote_input || self.clipboard_sync || self.file_transfer || self.audio
+    }
+
+    /// The folder received files go to: `file_inbox`, or
+    /// [`default_file_inbox`] when it is unset.
+    #[must_use]
+    pub fn file_inbox_dir(&self) -> Option<PathBuf> {
+        self.file_inbox.clone().or_else(default_file_inbox)
+    }
 }
 
 const fn default_extend_display() -> bool {
@@ -105,11 +184,20 @@ impl Default for HostConfig {
             adaptive_resolution: true,
             smooth_motion: false,
             remote_input: false,
+            clipboard_sync: false,
+            file_transfer: false,
+            audio: false,
+            file_inbox: None,
+            file_outbox: None,
+            max_file_bytes: DEFAULT_MAX_FILE_BYTES,
+            clipboard_max_bytes: DEFAULT_CLIPBOARD_MAX_BYTES,
         }
     }
 }
 
 /// Viewer display window and rendering parameters.
+// Each bool is a `true`/`false` switch in the TOML file.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewerConfig {
     /// Initial display window width in pixels.
@@ -133,6 +221,39 @@ pub struct ViewerConfig {
     /// operation. This field is a placeholder; implementation should confirm whether
     /// this becomes a Wi-Fi-mode tunable or is removed before the first public release.
     pub jitter_buffer_ms: u32,
+
+    /// Ask the host to share the clipboard, both ways. Off by default. The
+    /// host must also allow it (`host.clipboard_sync`) and needs a PIN.
+    #[serde(default)]
+    pub clipboard: bool,
+
+    /// Ask the host to exchange files. Off by default. The host must also
+    /// allow it (`host.file_transfer`) and needs a PIN.
+    #[serde(default)]
+    pub file_transfer: bool,
+
+    /// Ask the host for its audio. Off by default. The host must also allow
+    /// it (`host.audio`) and needs a PIN.
+    #[serde(default)]
+    pub audio: bool,
+
+    /// Folder for files the host sends. Unset: `Downloads/Renderd` in the
+    /// home folder (see [`ViewerConfig::file_inbox_dir`]).
+    #[serde(default)]
+    pub file_inbox: Option<PathBuf>,
+
+    /// Largest file the viewer sends or takes, in bytes. Default 2 GiB.
+    #[serde(default = "default_max_file_bytes")]
+    pub max_file_bytes: u64,
+}
+
+impl ViewerConfig {
+    /// The folder received files go to: `file_inbox`, or
+    /// [`default_file_inbox`] when it is unset.
+    #[must_use]
+    pub fn file_inbox_dir(&self) -> Option<PathBuf> {
+        self.file_inbox.clone().or_else(default_file_inbox)
+    }
 }
 
 impl Default for ViewerConfig {
@@ -144,6 +265,11 @@ impl Default for ViewerConfig {
             vsync: true,
             hw_accel: true,
             jitter_buffer_ms: 10,
+            clipboard: false,
+            file_transfer: false,
+            audio: false,
+            file_inbox: None,
+            max_file_bytes: DEFAULT_MAX_FILE_BYTES,
         }
     }
 }
@@ -286,6 +412,60 @@ mod tests {
         assert!(config.host.adaptive_resolution);
         assert!(!config.host.smooth_motion, "sharp unless asked for smooth");
         assert!((config.abr.loss_threshold - 0.02).abs() < f32::EPSILON);
+    }
+
+    /// Clipboard, files and audio are off on both sides unless asked for.
+    #[test]
+    fn test_peer_features_default_off() {
+        let config = RenderdConfig::default();
+        let host = &config.host;
+        assert!(!host.clipboard_sync && !host.file_transfer && !host.audio);
+        assert!(!host.needs_pairing());
+        assert_eq!(host.file_inbox, None);
+        assert_eq!(host.file_outbox, None);
+        assert_eq!(host.max_file_bytes, 2 * 1024 * 1024 * 1024);
+        assert_eq!(host.clipboard_max_bytes, 16 * 1024 * 1024);
+
+        let viewer = &config.viewer;
+        assert!(!viewer.clipboard && !viewer.file_transfer && !viewer.audio);
+        assert_eq!(viewer.file_inbox, None);
+        assert_eq!(viewer.max_file_bytes, DEFAULT_MAX_FILE_BYTES);
+    }
+
+    #[test]
+    fn test_each_peer_feature_needs_pairing() {
+        let switches: [fn(&mut HostConfig); 4] = [
+            |h| h.remote_input = true,
+            |h| h.clipboard_sync = true,
+            |h| h.file_transfer = true,
+            |h| h.audio = true,
+        ];
+        for turn_on in switches {
+            let mut host = HostConfig::default();
+            turn_on(&mut host);
+            assert!(host.needs_pairing());
+        }
+    }
+
+    #[test]
+    fn test_file_inbox_dir_prefers_the_configured_folder() {
+        let mut host = HostConfig::default();
+        assert_eq!(host.file_inbox_dir(), default_file_inbox());
+        host.file_inbox = Some(PathBuf::from("/tmp/inbox"));
+        assert_eq!(host.file_inbox_dir(), Some(PathBuf::from("/tmp/inbox")));
+
+        let viewer = ViewerConfig {
+            file_inbox: Some(PathBuf::from("in")),
+            ..ViewerConfig::default()
+        };
+        assert_eq!(viewer.file_inbox_dir(), Some(PathBuf::from("in")));
+    }
+
+    #[test]
+    fn test_default_file_inbox_is_downloads_renderd() {
+        if let Some(dir) = default_file_inbox() {
+            assert!(dir.ends_with(std::path::Path::new("Downloads").join("Renderd")));
+        }
     }
 
     #[test]
