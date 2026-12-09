@@ -614,8 +614,15 @@ impl HostApp {
                             Self::teardown_session(&capture, &encode, &session, &menu_bar);
                         }
                         Err(e) => {
-                            tracing::warn!("Stream 0 handshake failed: {e}");
-                            Self::teardown_session(&capture, &encode, &session, &menu_bar);
+                            // A failed handshake never took the session: it
+                            // is claimed only as the last step. Tearing down
+                            // here would stop the session of another viewer
+                            // whose connection was accepted at the same time,
+                            // such as a second path a viewer tried and dropped.
+                            tracing::warn!(
+                                peer = %conn.remote_address(),
+                                "Stream 0 handshake failed: {e}"
+                            );
                         }
                     }
                 });
