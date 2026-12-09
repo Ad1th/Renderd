@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the receive path with a heap check, the reconnect flow after a host IP change, display
   geometry across monitors, and `latency-bench report`, which checks per-frame stage times
   against the latency budget. The guide also lists the hardware runs and the final smoke test.
+- **Remote mouse and keyboard control.** The PC can move the Mac's mouse, click, scroll and
+  type. It is off by default: turn it on with `renderd-host --remote-input`,
+  `host.remote_input = true`, or **Allow control from the PC** in the desktop app. Turning it
+  on also turns on PIN pairing, and on macOS the host needs the Accessibility permission. The
+  desktop app shows the Mac's pairing PIN, has a PIN field on the PC, and hands the PIN to the
+  viewer in `RENDERD_PIN`. The protocol gains `InputEvent` and `SessionConfig.input_enabled`.
 
 ### Fixed
 - **Capture cadence drift at 59.94 Hz and 144 Hz.** The capture interval was rounded to whole
