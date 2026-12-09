@@ -67,6 +67,19 @@ const KVK_ANSI_PERIOD: u16 = 0x2F;
 const KVK_ANSI_GRAVE: u16 = 0x32;
 /// The extra key left of Z on ISO keyboards.
 const KVK_ISO_SECTION: u16 = 0x0A;
+const KVK_CAPS_LOCK: u16 = 0x39;
+const KVK_F5: u16 = 0x60;
+const KVK_F6: u16 = 0x61;
+const KVK_F7: u16 = 0x62;
+const KVK_F3: u16 = 0x63;
+const KVK_F8: u16 = 0x64;
+const KVK_F9: u16 = 0x65;
+const KVK_F11: u16 = 0x67;
+const KVK_F10: u16 = 0x6D;
+const KVK_F12: u16 = 0x6F;
+const KVK_F4: u16 = 0x76;
+const KVK_F2: u16 = 0x78;
+const KVK_F1: u16 = 0x7A;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -134,6 +147,20 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x31 | 0x32 => KVK_ANSI_BACKSLASH,
         // Non-US backslash, left of Z on ISO keyboards.
         0x64 => KVK_ISO_SECTION,
+        0x39 => KVK_CAPS_LOCK,
+        // Function keys F1 to F12: HID 0x3A to 0x45.
+        0x3A => KVK_F1,
+        0x3B => KVK_F2,
+        0x3C => KVK_F3,
+        0x3D => KVK_F4,
+        0x3E => KVK_F5,
+        0x3F => KVK_F6,
+        0x40 => KVK_F7,
+        0x41 => KVK_F8,
+        0x42 => KVK_F9,
+        0x43 => KVK_F10,
+        0x44 => KVK_F11,
+        0x45 => KVK_F12,
         // MARK: more rows
         _ => return None,
     };
@@ -221,5 +248,23 @@ mod tests {
         assert_eq!(map(0x32), map(0x31), "Non-US # shares the backslash key");
         assert_eq!(map(0x64), KVK_ISO_SECTION, "Non-US backslash");
         assert_eq!(map(0x64), 0x0A);
+    }
+
+    #[test]
+    fn caps_lock_key() {
+        assert_eq!(map(0x39), KVK_CAPS_LOCK);
+    }
+
+    #[test]
+    fn function_keys_f1_to_f12() {
+        let expected = [
+            KVK_F1, KVK_F2, KVK_F3, KVK_F4, KVK_F5, KVK_F6, KVK_F7, KVK_F8, KVK_F9, KVK_F10,
+            KVK_F11, KVK_F12,
+        ];
+        for (usage, code) in (0x3A..=0x45).zip(expected) {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
+        assert_eq!(map(0x3A), 0x7A); // F1
+        assert_eq!(map(0x45), 0x6F); // F12
     }
 }
