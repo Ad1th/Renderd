@@ -10,6 +10,7 @@ mod encode;
 mod error;
 #[cfg(not(target_os = "macos"))]
 mod frame;
+mod input;
 mod network;
 mod panic;
 mod refine;
