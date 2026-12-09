@@ -25,7 +25,8 @@ pub use state::Button;
 /// Posts synthetic input events to the host's window system.
 ///
 /// `flags` is the `CGEventFlags` bit set of the modifiers held, sent with
-/// every event so a click with Command held is a Command-click.
+/// every event so a click with Command held is a Command-click. The Linux
+/// injector ignores it: the desktop tracks modifiers from the key presses.
 pub trait InputInjector {
     /// Where the captured display sits now, or `None` if it is gone.
     ///
@@ -47,7 +48,9 @@ pub trait InputInjector {
     /// positive `dx` moves it right, as in the protocol.
     fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64);
 
-    /// Presses or releases the key with macOS virtual key code `keycode`.
+    /// Presses or releases the key with host key code `keycode`: a macOS
+    /// virtual key code, or an evdev key code on Linux (see
+    /// [`platform_keymap`]).
     ///
     /// `repeat` marks a press of a key that is already down: the viewer's
     /// auto-repeat, posted as another key down flagged as a repeat. It is
