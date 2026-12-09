@@ -137,6 +137,20 @@ pub const fn keycode_to_hid(code: KeyCode) -> Option<u32> {
         KeyCode::Numpad0 => 0x62,
         KeyCode::NumpadDecimal => 0x63,
         KeyCode::NumpadEqual => 0x67,
+        // Extended keypad keys. NumpadStar (a phone keypad *) has no usage of
+        // its own and stays unmapped; the numpad * is NumpadMultiply.
+        KeyCode::NumpadComma => 0x85,
+        KeyCode::NumpadParenLeft => 0xB6,
+        KeyCode::NumpadParenRight => 0xB7,
+        KeyCode::NumpadBackspace => 0xBB,
+        KeyCode::NumpadHash => 0xCC,
+        KeyCode::NumpadMemoryStore => 0xD0,
+        KeyCode::NumpadMemoryRecall => 0xD1,
+        KeyCode::NumpadMemoryClear => 0xD2,
+        KeyCode::NumpadMemoryAdd => 0xD3,
+        KeyCode::NumpadMemorySubtract => 0xD4,
+        KeyCode::NumpadClear => 0xD8,
+        KeyCode::NumpadClearEntry => 0xD9,
         _ => return None,
     };
     Some(usage)
@@ -333,6 +347,28 @@ mod tests {
             assert_eq!(keycode_to_hid(code), Some(i), "{code:?}");
         }
         assert_eq!(keycode_to_hid(KeyCode::NumpadEqual), Some(0x67));
+    }
+
+    #[test]
+    fn test_extended_keypad_keys() {
+        let expected = [
+            (KeyCode::NumpadComma, 0x85),
+            (KeyCode::NumpadParenLeft, 0xB6),
+            (KeyCode::NumpadParenRight, 0xB7),
+            (KeyCode::NumpadBackspace, 0xBB),
+            (KeyCode::NumpadHash, 0xCC),
+            (KeyCode::NumpadMemoryStore, 0xD0),
+            (KeyCode::NumpadMemoryRecall, 0xD1),
+            (KeyCode::NumpadMemoryClear, 0xD2),
+            (KeyCode::NumpadMemoryAdd, 0xD3),
+            (KeyCode::NumpadMemorySubtract, 0xD4),
+            (KeyCode::NumpadClear, 0xD8),
+            (KeyCode::NumpadClearEntry, 0xD9),
+        ];
+        for (code, usage) in expected {
+            assert_eq!(keycode_to_hid(code), Some(usage), "{code:?}");
+        }
+        assert_eq!(keycode_to_hid(KeyCode::NumpadStar), None);
     }
 
     #[test]
