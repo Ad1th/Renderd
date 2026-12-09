@@ -1,17 +1,17 @@
 name: Security
+# cargo-deny already runs on every push and pull request in ci.yml. This
+# weekly run checks main again against new RustSec advisories, so a new
+# advisory shows up even in a quiet week. A failure here is real: fix the
+# dependency, or add an ignore with a reason in deny.toml.
 on:
   schedule:
     - cron: "0 6 * * 1"
-  pull_request:
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "**/Cargo.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  # cargo-deny license/ban check now also runs on every PR via ci.yml.
-  # This weekly job re-runs it to catch newly published advisory-db advisories
-  # that may affect deps added since the last PR.
   deny:
     runs-on: ubuntu-latest
     steps:
@@ -19,15 +19,3 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
-
-  audit:
-    runs-on: ubuntu-latest
-    # The action reports its findings as a check run, which needs this.
-    permissions:
-      contents: read
-      checks: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
