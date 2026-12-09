@@ -50,6 +50,17 @@ export function availableOn(only, platform) {
   return !only || only.split(/\s+/).includes(platform);
 }
 
+/** The connect form fields that dial when Enter is pressed in them. */
+const ENTER_FIELDS = ["host-input", "pin-input"];
+
+/**
+ * Whether a keydown in the connect form should connect. Only Enter in one of
+ * its text fields does: Enter on a recent-host chip belongs to that chip.
+ */
+export function connectsOnEnter(event) {
+  return event.key === "Enter" && !event.isComposing && ENTER_FIELDS.includes(event.target?.id);
+}
+
 /** What to do about a refused screen share, which differs by platform. */
 function screenHint(platform) {
   return platform === "linux"

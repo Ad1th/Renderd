@@ -4,7 +4,7 @@ import * as api from "./api.js";
 import * as spark from "./spark.js";
 import { parsePin, pinFresh, secondsLeft, spaced } from "./pin.js";
 import { size } from "./format.js";
-import { availableOn, describe, labels, stageLabels } from "./view.js";
+import { availableOn, connectsOnEnter, describe, labels, stageLabels } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -271,8 +271,9 @@ function bind() {
     go();
   });
   // With two fields the form no longer submits on Enter by itself.
+  // Only the two fields: Enter on a recent-host chip clicks that chip instead.
   $("connect-form").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (!connectsOnEnter(event)) return;
     event.preventDefault();
     go();
   });

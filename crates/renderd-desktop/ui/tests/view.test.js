@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { availableOn, describe, labels, stageLabels } from "../scripts/view.js";
+import { availableOn, connectsOnEnter, describe, labels, stageLabels } from "../scripts/view.js";
 
 const METRICS = { fps: null, bitrate_kbps: null, rtt_ms: null, send_queue_kb: null, decode_ms: null, lost_frames: null };
 
@@ -182,4 +182,15 @@ test("a refused PIN that ended the viewer says what to do", () => {
   const view = describe(status("viewer", "failed", { problem: refused }));
   assert.equal(view.title, "The Mac did not accept the PIN");
   assert.match(view.lede, /6-digit PIN/);
+});
+
+test("Enter connects only from the address and PIN fields", () => {
+  const enter = (id, extra = {}) => connectsOnEnter({ key: "Enter", isComposing: false, target: { id }, ...extra });
+  assert.equal(enter("host-input"), true);
+  assert.equal(enter("pin-input"), true);
+  // A recent-host chip sits inside the form; Enter there picks the chip.
+  assert.equal(enter(""), false);
+  assert.equal(enter("recent"), false);
+  assert.equal(enter("host-input", { isComposing: true }), false);
+  assert.equal(enter("host-input", { key: "a" }), false);
 });
