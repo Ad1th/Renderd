@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PIN pairing. New `[network]` settings: `rendezvous`, `rendezvous_pin_sha256` and
   `relay_allowed`. The server is `renderd-relay`; see [docs/RELAY.md](docs/RELAY.md). The
   desktop app passes a `rendezvous` host setting to the host.
+- **`renderd-relay`, a self-hosted rendezvous server and relay.** One binary runs the
+  rendezvous server (7300/udp) and a UDP relay (7301/udp) that forwards a session's encrypted
+  packets when no direct path works. It keeps a generated certificate so its pin stays the
+  same, logs the pin at start, and limits sessions, byte rate and bind attempts. Ships with a
+  Dockerfile and a hardened systemd unit; see [docs/RELAY.md](docs/RELAY.md).
 
 ### Fixed
 - **A failed handshake no longer ends another viewer's session.** When a second connection
