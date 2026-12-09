@@ -62,6 +62,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.window_height = height;
     }
 
+    if let Some(ref path) = cli.latency_csv {
+        renderd_viewer::latency::install(path)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        tracing::info!(path = %path.display(), "Writing per-frame latency CSV");
+    }
+
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         manual_host = ?config.manual_host,
@@ -70,7 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let app = App::new(config);
-    app.run()?;
+    let result = app.run();
+    renderd_viewer::latency::finish();
+    result?;
 
     Ok(())
 }

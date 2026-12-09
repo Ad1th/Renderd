@@ -116,6 +116,16 @@ pub struct ViewerCli {
     /// PIN first. Same as `viewer.audio = true` in the config.
     #[arg(long)]
     pub audio: bool,
+
+    /// Write per-frame stage times to a CSV file at this path.
+    ///
+    /// One row per frame presented:
+    /// `frame_id,recv_unix_us,transport_ms,reassembly_ms,decode_ms,present_ms`.
+    /// Join it with the host's file using `latency-bench merge`. Off by
+    /// default; rows are written by a thread of their own and dropped, never
+    /// waited for, if the disk falls behind.
+    #[arg(long, value_name = "PATH")]
+    pub latency_csv: Option<std::path::PathBuf>,
 }
 
 impl ViewerCli {
@@ -296,6 +306,18 @@ mod tests {
         ViewerCli::parse_from(["renderd-viewer", "--file-transfer"])
             .apply_feature_flags(&mut viewer);
         assert!(viewer.file_transfer && viewer.clipboard, "flags only add");
+    }
+
+    #[test]
+    fn test_latency_csv_is_off_unless_asked_for() {
+        assert!(ViewerCli::parse_from(["renderd-viewer"])
+            .latency_csv
+            .is_none());
+        let cli = ViewerCli::parse_from(["renderd-viewer", "--latency-csv", "viewer.csv"]);
+        assert_eq!(
+            cli.latency_csv,
+            Some(std::path::PathBuf::from("viewer.csv"))
+        );
     }
 
     #[test]

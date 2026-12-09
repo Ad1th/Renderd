@@ -242,6 +242,9 @@ impl DatagramReceiver {
             ViewerError::Network(format!("Fragment header decode error: {err:?}"))
         })?;
 
+        if let Some(latency) = crate::latency::get() {
+            latency.fragment_arrived(header.frame_id, now);
+        }
         let payload = Bytes::copy_from_slice(&datagram[HEADER_SIZE..]);
         let arrived_before = out.arrived.len();
         self.window
@@ -489,6 +492,9 @@ impl DatagramReceiver {
             let mut pushed_any = false;
             for frame in frames {
                 let pts_ns = self.unwrap_pts_ns(frame.pts_offset_us);
+                if let Some(latency) = crate::latency::get() {
+                    latency.decode_submitted(frame.frame_id);
+                }
                 if let Err(e) = decoder.decode_packet(&frame.payload, frame.frame_id, pts_ns) {
                     // Whatever comes next references this frame.
                     tracing::warn!("decode_packet failed for frame {}: {e}", frame.frame_id);
@@ -499,6 +505,9 @@ impl DatagramReceiver {
 
                 // Drain everything the decoder has ready, not just one frame.
                 while let Ok(Some(decoded)) = decoder.receive_frame() {
+                    if let Some(latency) = crate::latency::get() {
+                        latency.decoded(decoded.frame_id);
+                    }
                     let dec_count = DECODED_FRAME_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
                     interval_decoded += 1;
                     if dec_count == 1 {

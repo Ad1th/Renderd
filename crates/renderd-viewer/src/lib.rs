@@ -18,6 +18,7 @@ pub mod error;
 pub mod frame_queue;
 pub mod gpu;
 pub mod input;
+pub mod latency;
 pub mod network;
 pub mod pairing;
 pub mod platform;

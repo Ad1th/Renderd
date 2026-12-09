@@ -904,6 +904,9 @@ impl App {
             self.on_render_error(&e);
             return;
         }
+        if let Some(latency) = crate::latency::get() {
+            latency.presented(frame.frame_id);
+        }
         let count = PRESENTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         WINDOW_PRESENTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut guard) = WINDOW_START.lock() {
