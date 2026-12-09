@@ -14,12 +14,17 @@
 //! to the session's TLS keys, so a server or relay in the middle cannot
 //! read or take over a session.
 
+pub mod client;
 pub mod code;
 pub mod error;
 pub mod protocol;
 pub mod ratelimit;
 pub mod server;
 
+pub use client::{
+    lan_addrs, HostRegistration, IncomingViewer, PeerInfo, RegistrationEvent, RendezvousTarget,
+    ViewerRendezvous,
+};
 pub use code::{load_or_create_code, load_or_create_code_in, CodeError, HostCode};
 pub use error::RendezvousError;
 pub use protocol::{
