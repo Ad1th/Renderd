@@ -88,6 +88,17 @@ const KVK_F13: u16 = 0x69;
 const KVK_F16: u16 = 0x6A;
 const KVK_F14: u16 = 0x6B;
 const KVK_F15: u16 = 0x71;
+/// Help sits where PC keyboards have Insert.
+const KVK_HELP: u16 = 0x72;
+const KVK_HOME: u16 = 0x73;
+const KVK_PAGE_UP: u16 = 0x74;
+const KVK_FORWARD_DELETE: u16 = 0x75;
+const KVK_END: u16 = 0x77;
+const KVK_PAGE_DOWN: u16 = 0x79;
+const KVK_LEFT_ARROW: u16 = 0x7B;
+const KVK_RIGHT_ARROW: u16 = 0x7C;
+const KVK_DOWN_ARROW: u16 = 0x7D;
+const KVK_UP_ARROW: u16 = 0x7E;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -180,6 +191,17 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x6D => KVK_F18,
         0x6E => KVK_F19,
         0x6F => KVK_F20,
+        // Navigation cluster and arrows.
+        0x49 => KVK_HELP,
+        0x4A => KVK_HOME,
+        0x4B => KVK_PAGE_UP,
+        0x4C => KVK_FORWARD_DELETE,
+        0x4D => KVK_END,
+        0x4E => KVK_PAGE_DOWN,
+        0x4F => KVK_RIGHT_ARROW,
+        0x50 => KVK_LEFT_ARROW,
+        0x51 => KVK_DOWN_ARROW,
+        0x52 => KVK_UP_ARROW,
         // MARK: more rows
         _ => return None,
     };
@@ -309,5 +331,28 @@ mod tests {
         for usage in 0x70..=0x73 {
             assert_eq!(hid_to_mac_keycode(usage), None, "usage {usage:#04x}");
         }
+    }
+
+    #[test]
+    fn navigation_cluster() {
+        assert_eq!(map(0x49), KVK_HELP, "Insert");
+        assert_eq!(map(0x4A), KVK_HOME);
+        assert_eq!(map(0x4B), KVK_PAGE_UP);
+        assert_eq!(map(0x4C), KVK_FORWARD_DELETE, "Delete Forward");
+        assert_eq!(map(0x4D), KVK_END);
+        assert_eq!(map(0x4E), KVK_PAGE_DOWN);
+        assert_ne!(map(0x4C), map(0x2A), "forward delete is not backspace");
+    }
+
+    #[test]
+    fn arrow_keys() {
+        assert_eq!(map(0x4F), KVK_RIGHT_ARROW);
+        assert_eq!(map(0x50), KVK_LEFT_ARROW);
+        assert_eq!(map(0x51), KVK_DOWN_ARROW);
+        assert_eq!(map(0x52), KVK_UP_ARROW);
+        assert_eq!(
+            [map(0x50), map(0x4F), map(0x51), map(0x52)],
+            [0x7B, 0x7C, 0x7D, 0x7E]
+        );
     }
 }
