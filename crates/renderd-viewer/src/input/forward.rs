@@ -314,6 +314,22 @@ impl InputForwarder {
         self.send(Event::Key(KeyEvent { usage, pressed }));
     }
 
+    /// The cursor left the window. During a drag the last position is kept,
+    /// so the release still lands at the edge where the drag left.
+    pub fn on_cursor_left(&mut self) {
+        if self.buttons_down == 0 {
+            self.cursor = None;
+        }
+    }
+
+    /// Whether the local cursor should be hidden: input is on and the
+    /// cursor is over the picture, where the host draws its own cursor into
+    /// the video.
+    #[must_use]
+    pub fn wants_cursor_hidden(&self) -> bool {
+        self.is_enabled() && self.cursor_over_picture()
+    }
+
     /// The window gained or lost keyboard focus. On a loss the host lets go
     /// of everything, since the key and button releases now go to another
     /// window.
@@ -694,6 +710,27 @@ mod tests {
                 Event::ReleaseAll(ReleaseAll {}),
             ]
         );
+    }
+
+    #[test]
+    fn the_cursor_hides_only_over_the_picture_with_input_on() {
+        let (sink, _source) = input_channel();
+        let mut fwd = InputForwarder::new();
+        fwd.set_window_size(1000, 1000);
+        fwd.set_picture_size(2000, 1000);
+        let now = Instant::now();
+        fwd.on_cursor_moved((500.0, 500.0), now);
+        assert!(!fwd.wants_cursor_hidden(), "input is off");
+        fwd.attach(Some(sink));
+        assert!(fwd.wants_cursor_hidden());
+        fwd.on_cursor_moved((500.0, 100.0), now);
+        assert!(!fwd.wants_cursor_hidden(), "over the letterbox bar");
+        fwd.on_cursor_moved((500.0, 500.0), now);
+        fwd.on_cursor_left();
+        assert!(!fwd.wants_cursor_hidden(), "outside the window");
+        fwd.on_cursor_moved((500.0, 500.0), now);
+        fwd.attach(None);
+        assert!(!fwd.wants_cursor_hidden(), "input is off again");
     }
 
     #[test]
