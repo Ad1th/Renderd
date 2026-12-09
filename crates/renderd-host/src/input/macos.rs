@@ -258,5 +258,11 @@ impl InputInjector for MacInjector {
 
     fn scroll(&mut self, _dx: f32, _dy: f32, _precise: bool, _flags: u64) {}
 
-    fn key(&mut self, _keycode: u16, _down: bool, _flags: u64) {}
+    fn key(&mut self, keycode: u16, down: bool, flags: u64) {
+        // SAFETY: the source is ours or null, which CoreGraphics accepts.
+        let raw = unsafe { CGEventCreateKeyboardEvent(self.source, keycode, down) };
+        if let Some(event) = Event::from_raw(raw) {
+            event.post(flags);
+        }
+    }
 }
