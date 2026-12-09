@@ -45,6 +45,10 @@ export function labels(platform) {
     pinFrom: linux ? "PIN from the other computer" : "PIN from the Mac",
     pinPlaceholder: linux ? "Only if the other computer shows one" : "Only if the Mac shows one",
     pinFor: linux ? "PIN for the other computer" : "PIN for the PC",
+    controlTitle: linux ? "Allow control from the other computer" : "Allow control from the PC",
+    controlHint: linux
+      ? "The other computer can use this computer's mouse and keyboard. It has to type a PIN shown here first."
+      : "The PC can use this Mac's mouse and keyboard. It has to type a PIN shown here first.",
   };
 }
 

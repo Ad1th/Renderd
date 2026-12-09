@@ -158,7 +158,9 @@ function renderOptions() {
   $("role-setting").hidden = state.info.roles.length < 2;
   $("port-input").value = state.settings.host.port;
   $("display-input").value = state.settings.host.display_id;
-  $("accessibility-row").hidden = !state.settings.host.allow_control;
+  // macOS needs Accessibility; Linux asks through the desktop's own dialog.
+  $("accessibility-row").hidden = !state.settings.host.allow_control || platform !== "macos";
+  $("portal-row").hidden = !state.settings.host.allow_control || platform !== "linux";
   $("port-input").disabled = running();
   $("display-input").disabled = running();
 }
@@ -360,6 +362,9 @@ function applyLabels(platform) {
   $("extend-option").title = text.extendHint;
   $("mirror-option").title = text.mirrorHint;
   $("codec-auto").title = text.codecHint;
+  $("control-title").textContent = text.controlTitle;
+  $("control-hint").textContent = text.controlHint;
+  $("control-choice").setAttribute("aria-label", text.controlTitle);
 }
 
 async function main() {

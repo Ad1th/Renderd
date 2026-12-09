@@ -153,6 +153,21 @@ test("the page text follows the platform", () => {
   assert.equal(labels("macos").extendHint, "The PC becomes an extra display");
 });
 
+test("allowing control is worded for the host's platform", () => {
+  assert.equal(labels("macos").controlTitle, "Allow control from the PC");
+  assert.match(labels("macos").controlHint, /this Mac's mouse and keyboard/);
+  assert.equal(labels("linux").controlTitle, "Allow control from the other computer");
+  for (const text of [labels("linux").controlTitle, labels("linux").controlHint]) {
+    assert.doesNotMatch(text, /Mac|PC/);
+  }
+});
+
+test("control is offered on macOS and Linux hosts", () => {
+  assert.ok(availableOn("macos linux", "macos"));
+  assert.ok(availableOn("macos linux", "linux"));
+  assert.ok(!availableOn("macos linux", "windows"));
+});
+
 test("a waiting host shows its pairing PIN", () => {
   const view = describe(status("host", "waiting", { address: "192.168.1.20:4433", pin: "042917" }), "granted", "macos");
   assert.equal(view.pin, "042917");
