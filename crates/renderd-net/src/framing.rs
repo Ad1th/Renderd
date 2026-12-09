@@ -93,6 +93,33 @@ where
     Ok(envelope)
 }
 
+/// Writes every [`Envelope`] that arrives on `outbound` to `stream`, in order,
+/// until every sender is dropped or a write fails.
+///
+/// This lets several tasks or threads share one Stream 0 send half: each holds
+/// a clone of the [`tokio::sync::mpsc::Sender`]. A message that cannot be
+/// framed (for example, one over [`MAX_CONTROL_MESSAGE_SIZE`]) is logged and
+/// skipped; it does not end the writer.
+pub async fn run_control_writer<W>(
+    mut stream: W,
+    mut outbound: tokio::sync::mpsc::Receiver<Envelope>,
+) where
+    W: AsyncWriteExt + Unpin,
+{
+    while let Some(envelope) = outbound.recv().await {
+        match send_control(&mut stream, &envelope).await {
+            Ok(()) => {}
+            Err(NetError::Framing(e)) => {
+                tracing::warn!("Dropping a control message that cannot be sent: {e}");
+            }
+            Err(e) => {
+                tracing::debug!("Control writer stopped: {e}");
+                break;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +205,28 @@ mod tests {
             matches!(&err, NetError::Framing(m) if m.contains("decode")),
             "{err:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn test_control_writer_skips_oversized_and_keeps_order() {
+        let (client, mut server) = duplex(4 * MAX_CONTROL_MESSAGE_SIZE);
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let hello = |id: &str| Envelope {
+            payload: Some(envelope::Payload::Hello(SessionHello {
+                viewer_id: id.to_string(),
+                ..Default::default()
+            })),
+        };
+        tx.send(hello("first")).await.unwrap();
+        tx.send(hello(&"x".repeat(MAX_CONTROL_MESSAGE_SIZE + 1)))
+            .await
+            .unwrap();
+        tx.send(hello("second")).await.unwrap();
+        drop(tx);
+        run_control_writer(client, rx).await;
+
+        assert_eq!(recv_control(&mut server).await.unwrap(), hello("first"));
+        assert_eq!(recv_control(&mut server).await.unwrap(), hello("second"));
+        assert!(recv_control(&mut server).await.is_err());
     }
 }

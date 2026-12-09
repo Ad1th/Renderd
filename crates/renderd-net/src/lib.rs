@@ -18,7 +18,7 @@ pub use client::QuicClient;
 pub use connection::QuicConnectionExt;
 pub use error::NetError;
 pub use file_stream::{read_file_header, write_file_header, MAX_FILE_HEADER_SIZE};
-pub use framing::{recv_control, send_control};
+pub use framing::{recv_control, run_control_writer, send_control};
 pub use mock::MockConnection;
 pub use raw::RawSender;
 pub use server::QuicServer;
