@@ -67,6 +67,12 @@ impl PointerCoalescer {
         self.pending_since = None;
         self.pending.take()
     }
+
+    /// Drops any pending move and forgets the last send, for example when
+    /// the session restarts.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[cfg(test)]
@@ -146,5 +152,18 @@ mod tests {
         assert_eq!(c.deadline(), Some(t0 + ms(50)));
         assert!(c.flush().is_some());
         assert_eq!(c.deadline(), None);
+    }
+
+    #[test]
+    fn test_reset_drops_the_pending_move_and_the_interval() {
+        let t0 = Instant::now();
+        let mut c = PointerCoalescer::new();
+        c.push(0.1, 0.1, t0);
+        assert!(c.take_due(t0).is_some());
+        c.push(0.2, 0.2, t0 + ms(1));
+        c.reset();
+        assert_eq!(c.flush(), None);
+        c.push(0.3, 0.3, t0 + ms(2));
+        assert_eq!(c.take_due(t0 + ms(2)), Some((0.3, 0.3)));
     }
 }
