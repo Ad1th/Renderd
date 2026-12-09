@@ -125,6 +125,14 @@ const KVK_JIS_YEN: u16 = 0x5D;
 const KVK_JIS_UNDERSCORE: u16 = 0x5E;
 const KVK_JIS_EISU: u16 = 0x66;
 const KVK_JIS_KANA: u16 = 0x68;
+const KVK_RIGHT_COMMAND: u16 = 0x36;
+const KVK_COMMAND: u16 = 0x37;
+const KVK_SHIFT: u16 = 0x38;
+const KVK_OPTION: u16 = 0x3A;
+const KVK_CONTROL: u16 = 0x3B;
+const KVK_RIGHT_SHIFT: u16 = 0x3C;
+const KVK_RIGHT_OPTION: u16 = 0x3D;
+const KVK_RIGHT_CONTROL: u16 = 0x3E;
 
 /// Returns the macOS virtual key code for a HID page 0x07 usage, or `None`
 /// when the key has no macOS equivalent or the usage is unknown.
@@ -257,6 +265,15 @@ pub const fn hid_to_mac_keycode(usage: u32) -> Option<u16> {
         0x89 => KVK_JIS_YEN,        // International3
         0x90 => KVK_JIS_KANA,       // Lang1
         0x91 => KVK_JIS_EISU,       // Lang2
+        // Modifiers. HID GUI is Command and Alt is Option.
+        0xE0 => KVK_CONTROL,
+        0xE1 => KVK_SHIFT,
+        0xE2 => KVK_OPTION,
+        0xE3 => KVK_COMMAND,
+        0xE4 => KVK_RIGHT_CONTROL,
+        0xE5 => KVK_RIGHT_SHIFT,
+        0xE6 => KVK_RIGHT_OPTION,
+        0xE7 => KVK_RIGHT_COMMAND,
         // MARK: more rows
         _ => return None,
     };
@@ -469,5 +486,23 @@ mod tests {
         for usage in [0x88, 0x8A, 0x8B, 0x8C, 0x92, 0x93] {
             assert_eq!(hid_to_mac_keycode(usage), None, "usage {usage:#04x}");
         }
+    }
+
+    #[test]
+    fn modifier_keys_keep_left_and_right() {
+        let expected = [
+            KVK_CONTROL,
+            KVK_SHIFT,
+            KVK_OPTION,
+            KVK_COMMAND,
+            KVK_RIGHT_CONTROL,
+            KVK_RIGHT_SHIFT,
+            KVK_RIGHT_OPTION,
+            KVK_RIGHT_COMMAND,
+        ];
+        for (usage, code) in (0xE0..=0xE7).zip(expected) {
+            assert_eq!(map(usage), code, "usage {usage:#04x}");
+        }
+        assert_eq!(hid_to_mac_keycode(0xE8), None);
     }
 }
