@@ -49,6 +49,34 @@ impl Button {
     }
 }
 
+/// Largest scroll, in wheel lines, one event may ask for.
+pub const MAX_SCROLL_LINES: f32 = 50.0;
+
+/// Largest scroll, in pixels, one precise event may ask for.
+pub const MAX_SCROLL_PIXELS: f32 = 5000.0;
+
+/// Limits one scroll event to a sane size.
+///
+/// A NaN or infinite delta becomes 0. Each axis is clamped to
+/// [`MAX_SCROLL_LINES`], or [`MAX_SCROLL_PIXELS`] when `precise`, so a
+/// broken or hostile viewer cannot fling a document a million lines.
+#[must_use]
+pub fn clamp_scroll(dx: f32, dy: f32, precise: bool) -> (f32, f32) {
+    let limit = if precise {
+        MAX_SCROLL_PIXELS
+    } else {
+        MAX_SCROLL_LINES
+    };
+    let clamp = |d: f32| {
+        if d.is_finite() {
+            d.clamp(-limit, limit)
+        } else {
+            0.0
+        }
+    };
+    (clamp(dx), clamp(dy))
+}
+
 /// Counts presses into single, double and triple clicks.
 ///
 /// The viewer sends plain presses; macOS needs each press to say which click
@@ -172,5 +200,19 @@ mod tests {
             clicks.press(Button::Right, Point::new(110.0, 102.0), at(350)),
             1
         );
+    }
+
+    #[test]
+    fn test_scroll_is_clamped_per_unit() {
+        assert_eq!(clamp_scroll(1.5, -3.0, false), (1.5, -3.0));
+        assert_eq!(clamp_scroll(80.0, -1e9, false), (50.0, -50.0));
+        assert_eq!(clamp_scroll(80.0, -1e9, true), (80.0, -5000.0));
+        assert_eq!(clamp_scroll(9000.0, 4999.0, true), (5000.0, 4999.0));
+    }
+
+    #[test]
+    fn test_non_finite_scroll_is_dropped() {
+        assert_eq!(clamp_scroll(f32::NAN, 2.0, false), (0.0, 2.0));
+        assert_eq!(clamp_scroll(1.0, f32::INFINITY, true), (1.0, 0.0));
     }
 }
