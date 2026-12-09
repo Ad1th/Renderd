@@ -323,12 +323,20 @@ pub const FLAG_COMMAND: u64 = 0x0010_0000;
 pub struct ModifierState {
     /// One bit per usage 0xE0 to 0xE7, bit 0 for left Control.
     held: u8,
+    /// Caps Lock is a toggle: each press flips it, releases do nothing.
+    caps_lock: bool,
 }
 
 impl ModifierState {
     /// Records a key press or release. Keys that are not modifiers are
-    /// ignored.
+    /// ignored. A Caps Lock press toggles Caps Lock.
     pub fn update(&mut self, usage: u32, pressed: bool) {
+        if usage == 0x39 {
+            if pressed {
+                self.caps_lock = !self.caps_lock;
+            }
+            return;
+        }
         if !(0xE0..=0xE7).contains(&usage) {
             return;
         }
@@ -347,6 +355,9 @@ impl ModifierState {
         // same on the right.
         let either = self.held | (self.held >> 4);
         let mut flags = 0;
+        if self.caps_lock {
+            flags |= FLAG_ALPHA_SHIFT;
+        }
         if either & 0b0001 != 0 {
             flags |= FLAG_CONTROL;
         }
@@ -762,5 +773,29 @@ mod tests {
             state.update(usage, false);
         }
         assert_eq!(state.flags(), FLAG_SHIFT);
+    }
+
+    #[test]
+    fn caps_lock_toggles_on_press() {
+        let mut state = ModifierState::default();
+        state.update(0x39, true);
+        assert_eq!(state.flags(), FLAG_ALPHA_SHIFT);
+        state.update(0x39, false);
+        assert_eq!(state.flags(), FLAG_ALPHA_SHIFT, "release keeps it on");
+        state.update(0x39, true);
+        assert_eq!(state.flags(), 0, "second press turns it off");
+        state.update(0x39, false);
+        assert_eq!(state.flags(), 0);
+    }
+
+    #[test]
+    fn caps_lock_combines_with_held_modifiers() {
+        let mut state = ModifierState::default();
+        state.update(0x39, true);
+        state.update(0x39, false);
+        state.update(0xE5, true);
+        assert_eq!(state.flags(), FLAG_ALPHA_SHIFT | FLAG_SHIFT);
+        state.update(0xE5, false);
+        assert_eq!(state.flags(), FLAG_ALPHA_SHIFT);
     }
 }
