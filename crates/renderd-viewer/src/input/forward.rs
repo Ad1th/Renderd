@@ -18,8 +18,8 @@ use renderd_proto::generated::renderd::{
     Scroll,
 };
 use tokio::sync::mpsc;
-use winit::event::{MouseButton as WinitButton, MouseScrollDelta};
-use winit::keyboard::PhysicalKey;
+use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta, WindowEvent};
+use winit::keyboard::{KeyCode, PhysicalKey};
 
 use super::coalesce::PointerCoalescer;
 use super::geometry::{picture_rect, to_normalized, to_normalized_clamped, PictureRect};
@@ -111,6 +111,14 @@ impl InputSource {
     }
 }
 
+/// Keys the viewer acts on itself, so they never reach the host.
+///
+/// The viewer has no keyboard shortcuts today: full screen comes from
+/// `--fullscreen` and the window's own title bar, and closing from the title
+/// bar. When the viewer starts to handle a key itself (for example a full
+/// screen toggle), add it here so the host does not get it too.
+pub const LOCAL_SHORTCUTS: &[KeyCode] = &[];
+
 /// Maps a winit mouse button to the protocol's, `None` for buttons the
 /// protocol has no name for.
 #[must_use]
@@ -190,6 +198,35 @@ impl InputForwarder {
         self.coalescer = PointerCoalescer::default();
         self.move_pending = false;
         self.sink = sink;
+    }
+
+    /// Feeds one window event to the forwarder. Events it does not use are
+    /// ignored, so the app can pass every event through.
+    pub fn handle_window_event(&mut self, event: &WindowEvent, now: Instant) {
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                self.on_cursor_moved((position.x, position.y), now);
+            }
+            WindowEvent::CursorLeft { .. } => self.on_cursor_left(),
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.on_mouse_button(*button, *state == ElementState::Pressed);
+            }
+            WindowEvent::MouseWheel { delta, .. } => self.on_scroll(*delta),
+            // Synthetic key events are winit's guesses at keys held while
+            // focus changed: presses the host never saw and releases that
+            // focus loss already covers with ReleaseAll.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => self.on_key(
+                event.physical_key,
+                event.state == ElementState::Pressed,
+                event.repeat,
+            ),
+            WindowEvent::Focused(focused) => self.on_focus(*focused),
+            _ => {}
+        }
     }
 
     /// The cursor moved to `pos` in window pixels.
@@ -297,6 +334,9 @@ impl InputForwarder {
         let PhysicalKey::Code(code) = key else {
             return;
         };
+        if LOCAL_SHORTCUTS.contains(&code) {
+            return;
+        }
         let Some(usage) = keycode_to_hid(code) else {
             return;
         };
