@@ -121,6 +121,9 @@ pub struct SessionInput {
     /// fixed for the session, unlike the decoded size, which follows
     /// adaptive resolution.
     pub picture: Option<(u32, u32)>,
+    /// Where files dropped on the window go, `None` when file transfer is
+    /// off for the session or no session is up.
+    pub files: Option<crate::network::files::DropSender>,
 }
 
 /// Hands [`SessionInput`] from the network task to the UI thread, which
@@ -659,6 +662,7 @@ mod tests {
         writer.set(SessionInput {
             sink: Some(sink.clone()),
             picture: Some((1920, 1080)),
+            files: None,
         });
         let got = link.get();
         assert!(got.sink.is_some_and(|s| s.same_channel(&sink)));

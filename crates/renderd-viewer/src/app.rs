@@ -497,6 +497,8 @@ impl App {
             ));
         let offered_codecs = self.offered_codecs();
         let wanted_features = self.config.requested_features();
+        let file_inbox = self.config.config.viewer.file_inbox_dir();
+        let max_file_bytes = self.config.config.viewer.max_file_bytes;
         let initial_mtu = self.config.config.network.quic_mtu;
         let (window_width, window_height) = (self.config.window_width, self.config.window_height);
 
@@ -628,11 +630,6 @@ impl App {
                         } else {
                             (None, None)
                         };
-                        session_link.set(SessionInput {
-                            sink: input_sink,
-                            picture: Some((session_config.width, session_config.height)),
-                        });
-                        let _ = frame_proxy.send_event(WakeReason::InputChanged);
 
                         // What the host sends on Stream 0 from here on.
                         // Clipboard and file results are dropped unless the
@@ -647,19 +644,30 @@ impl App {
                                 "Optional features on for this session"
                             );
                         }
-                        // feature hook (files): accept the host's uni streams
-                        // with `conn.accept_uni()` and read each one's header
-                        // with `renderd_net::read_file_header`, only when
-                        // `features.files` is on.
                         // Other tasks and threads queue Stream 0 messages
-                        // here; the writer task below sends them in order.
+                        // (clipboard updates, file results) here; the writer
+                        // task below sends them in order.
                         let (control_tx, mut control_rx) =
                             tokio::sync::mpsc::channel::<renderd_proto::Envelope>(CONTROL_QUEUE);
+                        let file_drops = crate::network::files::start_file_transfer(
+                            &conn,
+                            features,
+                            file_inbox.clone(),
+                            max_file_bytes,
+                            &control_tx,
+                        );
+                        session_link.set(SessionInput {
+                            sink: input_sink,
+                            picture: Some((session_config.width, session_config.height)),
+                            files: file_drops,
+                        });
+                        let _ = frame_proxy.send_event(WakeReason::InputChanged);
                         // The viewer has no byte limit of its own: it sends
                         // and takes what fits in one control message.
                         let clipboard = if features.clipboard {
                             renderd_clipboard::ClipboardSync::start(u64::MAX, control_tx)
                         } else {
+                            drop(control_tx);
                             None
                         };
                         // Aborted when the session ends, which also stops
