@@ -5199,6 +5199,7 @@ dependencies = [
  "quinn",
  "rcgen",
  "renderd-abr",
+ "renderd-clipboard",
  "renderd-clock",
  "renderd-config",
  "renderd-crypto",

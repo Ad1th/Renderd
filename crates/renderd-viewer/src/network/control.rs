@@ -207,9 +207,12 @@ pub struct HostControlDrops {
 ///
 /// `ClipboardUpdate` and `FileResult` are dropped when `features` has their
 /// feature off (logged once each at debug). Other messages are ignored.
+/// With clipboard sync on, each `ClipboardUpdate` goes to `clipboard`, which
+/// stops when this reader ends with the session.
 pub async fn run_host_control_reader<R>(
     mut recv_stream: R,
     features: SessionFeatures,
+    clipboard: Option<renderd_clipboard::ClipboardSync>,
 ) -> HostControlDrops
 where
     R: tokio::io::AsyncReadExt + Unpin,
@@ -219,9 +222,10 @@ where
         match envelope.payload {
             Some(Payload::Clipboard(update)) => {
                 if features.clipboard {
-                    // feature hook (clipboard): apply `update` to this
-                    // computer's clipboard here.
-                    let _ = update;
+                    // Handed to the clipboard thread; this never waits.
+                    if let Some(clipboard) = &clipboard {
+                        clipboard.apply(update);
+                    }
                 } else {
                     if drops.clipboard == 0 {
                         tracing::debug!(
@@ -303,7 +307,7 @@ mod tests {
             send_control(&mut host, &env).await.unwrap();
         }
         drop(host);
-        let drops = run_host_control_reader(viewer, SessionFeatures::default()).await;
+        let drops = run_host_control_reader(viewer, SessionFeatures::default(), None).await;
         assert_eq!(
             drops,
             HostControlDrops {
@@ -325,9 +329,64 @@ mod tests {
             audio: false,
         };
         assert_eq!(
-            run_host_control_reader(viewer, on).await,
+            run_host_control_reader(viewer, on, None).await,
             HostControlDrops::default()
         );
+    }
+
+    /// An in-memory clipboard shared with the test.
+    struct FakeClipboard(std::sync::Arc<std::sync::Mutex<Option<renderd_clipboard::ClipContent>>>);
+
+    impl renderd_clipboard::ClipboardBackend for FakeClipboard {
+        fn read(&mut self, _include_image: bool) -> Option<renderd_clipboard::ClipContent> {
+            self.0.lock().unwrap().clone()
+        }
+        fn write(&mut self, content: &renderd_clipboard::ClipContent) -> Result<(), String> {
+            *self.0.lock().unwrap() = Some(content.clone());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn test_reader_applies_clipboard_and_stops_sync_at_session_end() {
+        use std::time::Duration;
+        let wait = Duration::from_secs(5);
+        let held = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let for_thread = std::sync::Arc::clone(&held);
+        let sync = renderd_clipboard::ClipboardSync::start_with(
+            renderd_clipboard::MAX_WIRE_BYTES,
+            tx,
+            Duration::from_millis(5),
+            move || Ok(FakeClipboard(for_thread)),
+        )
+        .unwrap();
+
+        let (mut host, viewer) = tokio::io::duplex(4096);
+        send_control(&mut host, &clipboard()).await.unwrap();
+        let on = SessionFeatures {
+            clipboard: true,
+            ..SessionFeatures::default()
+        };
+        let reader = tokio::spawn(run_host_control_reader(viewer, on, Some(sync)));
+        tokio::time::timeout(wait, async {
+            while *held.lock().unwrap()
+                != Some(renderd_clipboard::ClipContent::Text("hi".to_string()))
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        // The session ends: the reader returns, the sync stops, and it lets
+        // go of the Stream 0 queue without echoing the host's text.
+        drop(host);
+        assert_eq!(reader.await.unwrap(), HostControlDrops::default());
+        assert!(tokio::time::timeout(wait, rx.recv())
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[test]

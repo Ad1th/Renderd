@@ -57,6 +57,10 @@ const MAX_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_sec
 /// Time the host has to finish the Stream 0 handshake, pairing included.
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
+/// Control messages other tasks and threads may queue for Stream 0 after
+/// `SessionConfig`, such as clipboard changes.
+const CONTROL_QUEUE: usize = 64;
+
 /// Messages the background tasks send to wake the event loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeReason {
@@ -647,10 +651,26 @@ impl App {
                         // with `conn.accept_uni()` and read each one's header
                         // with `renderd_net::read_file_header`, only when
                         // `features.files` is on.
-                        tokio::spawn(crate::network::control::run_host_control_reader(
-                            recv_stream,
-                            features,
-                        ));
+                        // Other tasks and threads queue Stream 0 messages
+                        // here; the writer task below sends them in order.
+                        let (control_tx, mut control_rx) =
+                            tokio::sync::mpsc::channel::<renderd_proto::Envelope>(CONTROL_QUEUE);
+                        // The viewer has no byte limit of its own: it sends
+                        // and takes what fits in one control message.
+                        let clipboard = if features.clipboard {
+                            renderd_clipboard::ClipboardSync::start(u64::MAX, control_tx)
+                        } else {
+                            None
+                        };
+                        // Aborted when the session ends, which also stops
+                        // the clipboard sync it owns.
+                        let control_reader = tokio::spawn(
+                            crate::network::control::run_host_control_reader(
+                                recv_stream,
+                                features,
+                                clipboard,
+                            ),
+                        );
 
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);
@@ -725,6 +745,15 @@ impl App {
                                         };
                                         if send_control(&mut send_stream, &env).await.is_err() {
                                             break;
+                                        }
+                                    }
+                                    Some(env) = control_rx.recv() => {
+                                        match send_control(&mut send_stream, &env).await {
+                                            Ok(()) => {}
+                                            Err(renderd_net::NetError::Framing(e)) => {
+                                                tracing::warn!("Dropping a control message that cannot be sent: {e}");
+                                            }
+                                            Err(_) => break,
                                         }
                                     }
                                     Some(signal) = loss_rx.recv() => {
@@ -827,6 +856,7 @@ impl App {
                             "Host stream ended — clearing stale frames and re-discovering"
                         );
                         frame_queue.clear();
+                        control_reader.abort();
                         // Input stops with the session: the UI thread sends a
                         // last ReleaseAll, shows the cursor, and drops the sink.
                         session_link.set(SessionInput::default());
