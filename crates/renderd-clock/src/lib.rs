@@ -17,6 +17,8 @@
 //! - [`stats`] — [`RollingStats`]: a stack-allocated, fixed-capacity ring buffer
 //!   for computing rolling mean, variance, and percentile estimates without heap
 //!   allocation.
+//! - [`csv_log`] — [`csv_log::CsvLog`]: the per-frame latency CSV behind the
+//!   daemons' `--latency-csv` option, written by a thread of its own.
 //!
 //! # Usage
 //!
@@ -35,7 +37,8 @@
 //! # Design Note
 //!
 //! Like `renderd-abr`, all types in this crate are **pure state machines** driven
-//! by the application layer. No threads, timers, or async runtimes are spawned here.
+//! by the application layer. No timers or async runtimes are spawned here, and the
+//! only thread is the CSV writer [`csv_log::CsvLog`] starts when asked to.
 //!
 //! # Panics
 //!
@@ -45,6 +48,7 @@
 //!
 //! All other operations in this crate do not panic.
 
+pub mod csv_log;
 pub mod epoch;
 pub mod instant;
 pub mod stats;
