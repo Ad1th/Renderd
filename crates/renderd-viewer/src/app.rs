@@ -38,6 +38,10 @@ use crate::window::WindowSystem;
 /// Delay before the first reconnect attempt after a host stream ends.
 const INITIAL_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// How soon the event loop wakes again while a coalesced pointer move waits
+/// to go to the host.
+const POINTER_TICK: std::time::Duration = std::time::Duration::from_millis(4);
+
 /// Upper bound on the exponential reconnect backoff.
 const MAX_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -864,9 +868,17 @@ impl ApplicationHandler<WakeReason> for App {
     }
 
     /// Sleep until something actually happens. A decoded frame, an OS window event,
-    /// or a reconnect all wake the loop; nothing here schedules work on its own.
+    /// or a reconnect all wake the loop. The one exception is a coalesced pointer
+    /// move still waiting to go to the host: the loop then wakes again after
+    /// [`POINTER_TICK`] to send it, and goes back to plain waiting once it is out.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(ControlFlow::Wait);
+        let now = std::time::Instant::now();
+        self.input.tick(now);
+        if self.input.has_pending_move() {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(now + POINTER_TICK));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: WakeReason) {
