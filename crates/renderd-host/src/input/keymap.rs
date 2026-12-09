@@ -6,7 +6,6 @@
 //! an ANSI keyboard. This module holds that table and nothing platform
 //! specific, so it builds and tests on every host.
 
-
 // Virtual key codes from Carbon HIToolbox/Events.h. The ANSI names give the
 // key position on a US layout; the active input source picks the character.
 

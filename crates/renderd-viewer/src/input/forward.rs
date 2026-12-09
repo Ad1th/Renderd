@@ -297,13 +297,13 @@ impl InputForwarder {
             let Some(at) = to_normalized(self.rect, pos) else {
                 return;
             };
-            if !self.held.press_button(code) {
+            if !self.held.press_button(mapped) {
                 return;
             }
             self.buttons_down += 1;
             at
         } else {
-            if !self.held.release_button(code) {
+            if !self.held.release_button(mapped) {
                 return;
             }
             self.buttons_down = self.buttons_down.saturating_sub(1);
