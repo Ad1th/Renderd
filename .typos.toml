@@ -1,7 +1,8 @@
 [default]
 extend-words = { prost = "prost", quinn = "quinn", vt = "vt", sc = "sc", renderd = "renderd", Renderd = "Renderd", AIMD = "AIMD", ba = "ba", "8ba1" = "8ba1", metalness = "metalness" }
 # PipeWire's Rust bindings name a buffer's planes `datas`.
-extend-identifiers = { datas_mut = "datas_mut" }
+# Linux input-event-codes.h names the ISO key left of Z KEY_102ND.
+extend-identifiers = { datas_mut = "datas_mut", KEY_102ND = "KEY_102ND" }
 
 [files]
 extend-exclude = ["*.proto", "target/"]
