@@ -5060,6 +5060,7 @@ dependencies = [
  "renderd-keychain",
  "renderd-net",
  "renderd-proto",
+ "renderd-rendezvous",
  "renderd-vt-sys",
  "rustls",
  "softbuffer",

@@ -75,6 +75,21 @@ pub struct ViewerCli {
     #[arg(long)]
     pub exit_with_parent: bool,
 
+    /// Rendezvous server, as `host:port`, used with `--code` to reach a host
+    /// on another network. Same as `network.rendezvous` in the config file.
+    #[arg(long, value_name = "HOST:PORT", env = "RENDERD_RENDEZVOUS")]
+    pub rendezvous: Option<String>,
+
+    /// The code a host shows when it uses a rendezvous server, e.g.
+    /// `ABCD-EFGH`. Case and dashes do not matter. Skips discovery.
+    #[arg(
+        long,
+        value_name = "CODE",
+        env = "RENDERD_CODE",
+        conflicts_with = "host"
+    )]
+    pub code: Option<String>,
+
     /// The 6-digit PIN a host shows when it requires pairing.
     ///
     /// Needed only the first time this viewer connects to such a host.
@@ -296,5 +311,30 @@ mod tests {
         assert_eq!(cli.host.as_deref(), Some("192.168.1.42"));
         assert!(cli.fullscreen);
         assert_eq!(cli.width, Some(2560));
+    }
+
+    #[test]
+    fn test_cli_parses_rendezvous_and_code() {
+        let cli = ViewerCli::parse_from([
+            "renderd-viewer",
+            "--rendezvous",
+            "renderd.xyz:7300",
+            "--code",
+            "abcd-efgh",
+        ]);
+        assert_eq!(cli.rendezvous.as_deref(), Some("renderd.xyz:7300"));
+        assert_eq!(cli.code.as_deref(), Some("abcd-efgh"));
+    }
+
+    #[test]
+    fn test_code_and_host_do_not_mix() {
+        assert!(ViewerCli::try_parse_from([
+            "renderd-viewer",
+            "--host",
+            "192.168.1.42",
+            "--code",
+            "ABCD-EFGH",
+        ])
+        .is_err());
     }
 }

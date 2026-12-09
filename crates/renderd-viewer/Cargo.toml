@@ -29,6 +29,7 @@ renderd-clock      = { workspace = true }
 renderd-abr        = { workspace = true }
 renderd-crypto     = { workspace = true }
 renderd-net        = { workspace = true }
+renderd-rendezvous = { workspace = true }
 renderd-keychain   = { workspace = true }
 renderd-discovery  = { workspace = true }
 uuid               = { workspace = true, features = ["v5"] }

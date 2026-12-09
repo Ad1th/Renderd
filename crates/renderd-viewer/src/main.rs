@@ -28,6 +28,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.manual_host = Some(addr);
     }
 
+    if let Some(server) = cli.rendezvous.clone() {
+        config.config.network.rendezvous = Some(server);
+    }
+    if let Some(ref code) = cli.code {
+        let code = renderd_rendezvous::HostCode::parse(code)
+            .map_err(|e| format!("--code '{code}' is not a host code: {e}"))?;
+        if config.config.network.rendezvous.is_none() {
+            return Err(
+                "--code needs a rendezvous server: pass --rendezvous <host:port> \
+                 or set network.rendezvous"
+                    .into(),
+            );
+        }
+        tracing::info!(%code, "Host code supplied; reaching the host through the rendezvous server");
+        config.host_code = Some(code);
+    }
+
     config.decoder_backend = cli.decoder;
     config.codec_choice = cli.codec;
     config.renderer_choice = cli.renderer;
@@ -48,6 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         manual_host = ?config.manual_host,
+        host_code = ?config.host_code.map(|c| c.to_string()),
         "Starting Renderd Viewer..."
     );
 

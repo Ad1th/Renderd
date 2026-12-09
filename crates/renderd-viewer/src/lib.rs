@@ -22,6 +22,7 @@ pub mod network;
 pub mod pairing;
 pub mod platform;
 pub mod reconnect;
+pub mod remote;
 pub mod render;
 pub mod renderer;
 pub mod state;

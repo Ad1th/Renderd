@@ -413,7 +413,12 @@ impl App {
         // machines cannot see each other's multicast traffic. Otherwise browse mDNS,
         // and fall back to loopback only so a single-machine smoke test still works.
         let manual_host = self.config.manual_host;
+        let by_code = self.config.host_code.is_some();
         rt.block_on(async {
+            if by_code {
+                tracing::info!("Connecting by host code; mDNS discovery is off");
+                return;
+            }
             if let Some(addr) = manual_host {
                 if let Err(e) = discovery.add_manual(addr, "Command-line host") {
                     tracing::error!("Failed to register --host {addr}: {e}");
@@ -496,6 +501,7 @@ impl App {
         #[cfg(target_os = "linux")]
         let refresh_conn = self.refresh_millihertz.clone();
         let session_link = self.session_link.clone();
+        let remote_route = self.config.remote_route();
 
         rt.spawn(async move {
             let control_client = ViewerControlClient::new(viewer_id)
@@ -504,43 +510,72 @@ impl App {
             let mut backoff = INITIAL_RECONNECT_BACKOFF;
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
-                let Some(target_addr) = discovery_conn.snapshot().primary_addr() else {
-                    backoff = INITIAL_RECONNECT_BACKOFF;
-                    continue;
-                };
-
-                state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
-                let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
-                tracing::info!(host_addr = %target_addr, "Connecting to discovered host...");
-
-                let tls_config = match renderd_net::ClientTlsConfig::with_insecure_skip_verify() {
-                    Ok(cfg) => cfg,
-                    Err(e) => {
-                        tracing::warn!("Failed to create ClientTlsConfig: {e}");
-                        continue;
+                // The endpoint must outlive the connection it carries.
+                let (conn, _client) = if let Some(route) = &remote_route {
+                    state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
+                    let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
+                    tracing::info!(
+                        server = %route.server,
+                        code = %route.code,
+                        "Looking for the host through the rendezvous server..."
+                    );
+                    match crate::remote::connect(route, initial_mtu).await {
+                        Ok(remote) => {
+                            tracing::info!(
+                                path = %remote.path,
+                                peer = %remote.connection.remote_address(),
+                                "Reached the host by the {} path",
+                                remote.path
+                            );
+                            (remote.connection, remote.client)
+                        }
+                        Err(e) => {
+                            tracing::warn!("Could not reach the host through the rendezvous server: {e}");
+                            backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
+                            tokio::time::sleep(backoff).await;
+                            continue;
+                        }
                     }
-                };
-
-                let client = match renderd_net::QuicClient::bind_ephemeral() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        tracing::warn!("Failed to bind QuicClient: {e}");
+                } else {
+                    let Some(target_addr) = discovery_conn.snapshot().primary_addr() else {
+                        backoff = INITIAL_RECONNECT_BACKOFF;
                         continue;
-                    }
-                };
+                    };
 
-                // Start at the configured packet size rather than QUIC's 1200-byte
-                // minimum: until path MTU discovery catches up, every frame would
-                // otherwise go out in ~12% more packets.
-                let conn = match client
-                    .connect_with_mtu(target_addr, "renderd-host", tls_config, initial_mtu)
-                    .await
-                {
-                    Ok(c) => c,
-                    Err(e) => {
-                        tracing::warn!("QUIC connection to {target_addr} failed: {e}");
-                        continue;
-                    }
+                    state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
+                    let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
+                    tracing::info!(host_addr = %target_addr, "Connecting to discovered host...");
+
+                    let tls_config = match renderd_net::ClientTlsConfig::with_insecure_skip_verify() {
+                        Ok(cfg) => cfg,
+                        Err(e) => {
+                            tracing::warn!("Failed to create ClientTlsConfig: {e}");
+                            continue;
+                        }
+                    };
+
+                    let client = match renderd_net::QuicClient::bind_ephemeral() {
+                        Ok(c) => c,
+                        Err(e) => {
+                            tracing::warn!("Failed to bind QuicClient: {e}");
+                            continue;
+                        }
+                    };
+
+                    // Start at the configured packet size rather than QUIC's 1200-byte
+                    // minimum: until path MTU discovery catches up, every frame would
+                    // otherwise go out in ~12% more packets.
+                    let conn = match client
+                        .connect_with_mtu(target_addr, "renderd-host", tls_config, initial_mtu)
+                        .await
+                    {
+                        Ok(c) => c,
+                        Err(e) => {
+                            tracing::warn!("QUIC connection to {target_addr} failed: {e}");
+                            continue;
+                        }
+                    };
+                    (conn, client)
                 };
 
                 tracing::info!(peer = %conn.remote_address(), "QUIC connection established with host");

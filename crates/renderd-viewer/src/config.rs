@@ -32,6 +32,9 @@ pub struct ViewerAppConfig {
     pub exit_with_parent: bool,
     /// PIN shown by a host that requires pairing (`--pin`).
     pub pairing_pin: Option<String>,
+    /// Code of a host to reach through the rendezvous server (`--code`).
+    /// When set, discovery is skipped.
+    pub host_code: Option<renderd_rendezvous::HostCode>,
 }
 
 impl Default for ViewerAppConfig {
@@ -48,6 +51,7 @@ impl Default for ViewerAppConfig {
             renderer_choice: crate::cli::RendererChoice::Auto,
             exit_with_parent: false,
             pairing_pin: None,
+            host_code: None,
         }
     }
 }
@@ -82,6 +86,7 @@ impl ViewerAppConfig {
             renderer_choice: crate::cli::RendererChoice::Auto,
             exit_with_parent: false,
             pairing_pin: None,
+            host_code: None,
             config,
         })
     }
@@ -98,6 +103,19 @@ impl ViewerAppConfig {
             files: viewer.file_transfer,
             audio: viewer.audio,
         }
+    }
+
+    /// How to reach the host by code, when a code and a rendezvous server
+    /// (`network.rendezvous`) are both set.
+    #[must_use]
+    pub fn remote_route(&self) -> Option<crate::remote::RemoteRoute> {
+        let network = &self.config.network;
+        Some(crate::remote::RemoteRoute {
+            server: network.rendezvous.clone()?,
+            pin_sha256: network.rendezvous_pin_sha256.clone(),
+            code: self.host_code?,
+            relay_allowed: network.relay_allowed,
+        })
     }
 }
 
@@ -124,5 +142,21 @@ mod tests {
         cfg.config.viewer.file_transfer = true;
         let wants = cfg.requested_features();
         assert!(wants.files && !wants.clipboard && !wants.audio);
+    }
+
+    #[test]
+    fn test_remote_route_needs_both_code_and_server() {
+        let mut cfg = ViewerAppConfig::default();
+        assert!(cfg.remote_route().is_none());
+
+        cfg.host_code = Some(renderd_rendezvous::HostCode::parse("ABCD-EFGH").unwrap());
+        assert!(cfg.remote_route().is_none(), "no server yet");
+
+        cfg.config.network.rendezvous = Some("renderd.xyz:7300".to_string());
+        cfg.config.network.relay_allowed = false;
+        let route = cfg.remote_route().unwrap();
+        assert_eq!(route.server, "renderd.xyz:7300");
+        assert_eq!(route.code.to_string(), "ABCD-EFGH");
+        assert!(!route.relay_allowed);
     }
 }
