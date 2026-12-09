@@ -42,3 +42,9 @@ test("a PIN reads as two groups of three", () => {
   assert.equal(spaced("042917"), "042 917");
   assert.equal(spaced("12"), "12");
 });
+
+test("a bad PIN names the Mac only off Linux", () => {
+  assert.equal(parsePin("123").error, "The PIN is the 6 digits shown on the Mac.");
+  assert.equal(parsePin("123", "windows").error, "The PIN is the 6 digits shown on the Mac.");
+  assert.equal(parsePin("123", "linux").error, "The PIN is the 6 digits shown on the other computer.");
+});

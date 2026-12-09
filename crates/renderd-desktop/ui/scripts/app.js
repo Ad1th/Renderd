@@ -226,7 +226,7 @@ async function connect(host) {
   state.typedHostError = "";
   state.typedPinError = "";
   // The PIN only matters when viewing; the field is hidden otherwise.
-  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value);
+  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value, state.info.platform);
   if (error) {
     state.typedPinError = error;
     render();
@@ -354,6 +354,9 @@ async function copy(text, button) {
 function applyLabels(platform) {
   const text = labels(platform);
   $("host-label").textContent = text.hostAddress;
+  $("pin-label").textContent = text.pinFrom;
+  $("pin-input").placeholder = text.pinPlaceholder;
+  $("pin-for").textContent = text.pinFor;
   $("extend-option").title = text.extendHint;
   $("mirror-option").title = text.mirrorHint;
   $("codec-auto").title = text.codecHint;
