@@ -1,16 +1,26 @@
-//! The host's audio: capturing what this computer plays.
+//! The host's audio: capturing what this computer plays and sending it to
+//! the viewer.
 //!
 //! An [`AudioSource`] captures the default output as 48 kHz stereo 16-bit
 //! samples, the format `SessionConfig.audio_format` announces. A
-//! [`Packetizer`] cuts them into 5 ms audio datagrams.
+//! [`Packetizer`] cuts them into 5 ms audio datagrams, and an
+//! [`AudioStream`] runs both for one session: it starts when the session
+//! turns audio on and stops when the session ends.
+//!
+//! Capture never waits on the network. The capture thread hands datagrams
+//! to a small queue that a task drains onto the connection; when the queue
+//! is full the newest datagram is dropped, and the viewer plays silence for
+//! it.
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod packetizer;
+mod stream;
 
 pub use packetizer::Packetizer;
+pub use stream::AudioStream;
 
 /// Receives interleaved stereo i16 samples at 48 kHz, any chunk length.
 pub type AudioSink = Box<dyn FnMut(&[i16]) + Send + 'static>;

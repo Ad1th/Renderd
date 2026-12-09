@@ -514,9 +514,6 @@ impl HostApp {
                             let retransmits_for_ctrl = Arc::clone(&retransmits);
                             let conn_for_ctrl = conn.clone();
                             // Clipboard, files and audio this session allows.
-                            // feature hook (audio): send audio datagrams built
-                            // with `renderd_frame::encode_audio_datagram` on
-                            // `conn`, only when `features.audio` is on.
                             let features = renderd_proto::SessionFeatures::from_config(&cfg);
                             // Everything the host sends on Stream 0 after
                             // SessionConfig goes through this queue, so a
@@ -538,6 +535,11 @@ impl HostApp {
                                 None
                             };
                             Self::start_file_transfer(&conn, &host_cfg, features, &control_tx);
+                            // This computer's audio, while the session lasts.
+                            // Opening the capture stream can block briefly.
+                            let audio = tokio::task::block_in_place(|| {
+                                crate::audio::AudioStream::start(features.audio, &conn)
+                            });
                             tokio::spawn(async move {
                                 use renderd_net::framing::recv_control;
                                 use renderd_proto::generated::renderd::envelope::Payload;
@@ -669,6 +671,10 @@ impl HostApp {
                             let reason = conn.closed().await;
                             shutdown_flag.store(true, std::sync::atomic::Ordering::Relaxed);
                             drop(control_tx);
+                            // Stopping capture joins its thread.
+                            if let Some(audio) = audio {
+                                tokio::task::block_in_place(|| drop(audio));
+                            }
                             tracing::info!(
                                 peer = %conn.remote_address(),
                                 %reason,
