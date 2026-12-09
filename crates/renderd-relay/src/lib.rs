@@ -8,8 +8,10 @@
 //! them. The relay never reads or answers packets, and the session stays
 //! authenticated end to end by PIN pairing.
 
+pub mod cert;
 pub mod relay;
 
+pub use cert::{load_or_create, load_pem, CertError, Identity};
 pub use relay::{
     Relay, RelayHandle, RelayLimits, RelayStats, BIND_PACKET_LEN, DEFAULT_RELAY_PORT, TOKEN_LEN,
 };

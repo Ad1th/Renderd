@@ -5017,12 +5017,19 @@ dependencies = [
 name = "renderd-relay"
 version = "1.1.0"
 dependencies = [
+ "anyhow",
+ "clap",
  "getrandom 0.3.4",
+ "quinn",
+ "rcgen",
  "renderd-net",
  "renderd-rendezvous",
  "rustls",
+ "tempfile",
+ "thiserror 2.0.19",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

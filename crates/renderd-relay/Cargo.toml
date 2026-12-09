@@ -12,11 +12,23 @@ workspace = true
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "renderd-relay"
+path = "src/main.rs"
+
 [dependencies]
 renderd-net        = { workspace = true }
 renderd-rendezvous = { workspace = true }
+anyhow             = { workspace = true }
+clap               = { workspace = true }
 getrandom          = { workspace = true }
+rcgen              = { workspace = true }
 rustls             = { workspace = true, features = ["ring", "std"] }
+thiserror          = { workspace = true }
 tokio              = { workspace = true }
 tracing            = { workspace = true }
+tracing-subscriber = { workspace = true }
 
+[dev-dependencies]
+quinn    = { workspace = true, features = ["ring", "runtime-tokio"] }
+tempfile = "3"
