@@ -346,7 +346,7 @@ impl<I: InputInjector> InputController<I> {
 mod tests {
     use super::*;
     use crate::input::geometry::DisplayBounds;
-    use renderd_proto::generated::renderd::PointerMove;
+    use renderd_proto::generated::renderd::{PointerButton, PointerMove};
 
     /// One call the controller made on the injector.
     #[derive(Debug, Clone, PartialEq)]
@@ -397,6 +397,15 @@ mod tests {
 
     fn mv(x: f32, y: f32) -> InputEvent {
         ev(Event::PointerMove(PointerMove { x, y }))
+    }
+
+    fn btn(button: MouseButton, pressed: bool, x: f32, y: f32) -> InputEvent {
+        ev(Event::PointerButton(PointerButton {
+            button: button as i32,
+            pressed,
+            x,
+            y,
+        }))
     }
 
     #[test]
@@ -545,5 +554,48 @@ mod tests {
         assert_eq!(held.take_all(), (vec![0, 56], vec![Button::Left]));
         assert!(held.is_empty());
         assert_eq!(held.take_all(), (vec![], vec![]));
+    }
+
+    #[test]
+    fn test_double_click_reaches_the_injector_with_counts() {
+        let mut c = controller();
+        let p = Point::new(600.0, 300.0);
+        c.handle_at(&btn(MouseButton::Left, true, 0.5, 0.5), at(0));
+        c.handle_at(&btn(MouseButton::Left, false, 0.5, 0.5), at(50));
+        c.handle_at(&btn(MouseButton::Left, true, 0.5, 0.5), at(150));
+        c.handle_at(&btn(MouseButton::Left, false, 0.5, 0.5), at(200));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Button(Button::Left, true, p, 1, 0),
+                Call::Button(Button::Left, false, p, 1, 0),
+                Call::Button(Button::Left, true, p, 2, 0),
+                Call::Button(Button::Left, false, p, 2, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_unbalanced_and_unknown_buttons_are_dropped() {
+        let mut c = controller();
+        c.handle(&btn(MouseButton::Right, false, 0.5, 0.5));
+        c.handle(&ev(Event::PointerButton(PointerButton {
+            button: 9,
+            pressed: true,
+            x: 0.5,
+            y: 0.5,
+        })));
+        c.handle(&btn(MouseButton::Back, true, 0.0, 0.0));
+        c.handle(&btn(MouseButton::Back, true, 0.0, 0.0));
+        assert_eq!(
+            calls(&c),
+            [Call::Button(
+                Button::Back,
+                true,
+                Point::new(100.0, 50.0),
+                1,
+                0
+            )]
+        );
     }
 }
