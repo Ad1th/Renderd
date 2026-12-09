@@ -422,6 +422,13 @@ impl InputForwarder {
     /// Sends the coalesced move when it is due. Call it from every event
     /// loop pass.
     pub fn tick(&mut self, now: Instant) {
+        // The writer task ends when Stream 0 fails, which can be before the
+        // app hears the session is over. Stop then rather than queue into
+        // nothing.
+        if self.sink.as_ref().is_some_and(InputSink::is_closed) {
+            self.attach(None);
+            return;
+        }
         if let Some((x, y)) = self.coalescer.take_due(now) {
             self.move_pending = false;
             self.send_move(x, y);
@@ -607,6 +614,14 @@ mod tests {
         fwd.tick(now + std::time::Duration::from_secs(1));
         assert!(!fwd.has_pending_move());
         assert_eq!(drain(&mut source), vec![moved(0.25, 0.25)]);
+    }
+
+    #[test]
+    fn a_gone_writer_turns_input_off() {
+        let (mut fwd, source) = attached();
+        drop(source);
+        fwd.tick(Instant::now());
+        assert!(!fwd.is_enabled());
     }
 
     #[test]

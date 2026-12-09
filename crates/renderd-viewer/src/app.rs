@@ -901,6 +901,7 @@ impl ApplicationHandler<WakeReason> for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = std::time::Instant::now();
         self.input.tick(now);
+        self.update_cursor();
         if self.input.has_pending_move() {
             event_loop.set_control_flow(ControlFlow::WaitUntil(now + POINTER_TICK));
         } else {
