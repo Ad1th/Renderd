@@ -169,7 +169,8 @@ renderd/
 - [x] **Cross-platform support** (macOS host ↔ Windows MediaFoundation/D3D11 viewer, GPU decode and presentation)
 - [x] **Low-bandwidth & lossy links** (delay-based ABR, adaptive resolution, `Nack` loss recovery, still-screen refinement) (`v0.10.0-low-bandwidth`, `v1.0.0`)
 - [ ] **Sharp text at every resolution** (current focus: encoder/scaler quality for text and fine detail)
-- [ ] **Input injection** (Low-latency mouse, keyboard, and touch input event forwarding)
+- [x] **Mouse and keyboard control** (off by default, PIN pairing; see [Control the Mac from the PC](#control-the-mac-from-the-pc))
+- [ ] **Touch and pen input** from the viewer
 - [ ] **Audio streaming** (CoreAudio capture & WASAPI / DirectSound playback)
 - [ ] **Clipboard sync** (Bidirectional text and image pasteboard synchronization)
 - [ ] **File transfer** (Drag-and-drop peer-to-peer file transport)
