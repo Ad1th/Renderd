@@ -305,6 +305,64 @@ pub const fn modifier_for_usage(usage: u32) -> Option<Modifier> {
     }
 }
 
+/// `kCGEventFlagMaskAlphaShift`: Caps Lock is on.
+pub const FLAG_ALPHA_SHIFT: u64 = 0x0001_0000;
+/// `kCGEventFlagMaskShift`.
+pub const FLAG_SHIFT: u64 = 0x0002_0000;
+/// `kCGEventFlagMaskControl`.
+pub const FLAG_CONTROL: u64 = 0x0004_0000;
+/// `kCGEventFlagMaskAlternate`: Option.
+pub const FLAG_ALTERNATE: u64 = 0x0008_0000;
+/// `kCGEventFlagMaskCommand`.
+pub const FLAG_COMMAND: u64 = 0x0010_0000;
+
+/// Tracks which modifier keys the viewer holds, to set the flags on each
+/// injected event. Left and right keys are tracked apart, so releasing one
+/// Shift while the other is held keeps Shift on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModifierState {
+    /// One bit per usage 0xE0 to 0xE7, bit 0 for left Control.
+    held: u8,
+}
+
+impl ModifierState {
+    /// Records a key press or release. Keys that are not modifiers are
+    /// ignored.
+    pub fn update(&mut self, usage: u32, pressed: bool) {
+        if !(0xE0..=0xE7).contains(&usage) {
+            return;
+        }
+        let bit = 1_u8 << (usage - 0xE0);
+        if pressed {
+            self.held |= bit;
+        } else {
+            self.held &= !bit;
+        }
+    }
+
+    /// The `CGEventFlags` bits for the modifiers in effect.
+    #[must_use]
+    pub const fn flags(self) -> u64 {
+        // Bits 0 to 3 are left Control, Shift, Alt, GUI; bits 4 to 7 the
+        // same on the right.
+        let either = self.held | (self.held >> 4);
+        let mut flags = 0;
+        if either & 0b0001 != 0 {
+            flags |= FLAG_CONTROL;
+        }
+        if either & 0b0010 != 0 {
+            flags |= FLAG_SHIFT;
+        }
+        if either & 0b0100 != 0 {
+            flags |= FLAG_ALTERNATE;
+        }
+        if either & 0b1000 != 0 {
+            flags |= FLAG_COMMAND;
+        }
+        flags
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,5 +663,40 @@ mod tests {
             }
             assert_eq!(modifier_for_usage(usage), None, "usage {usage:#x}");
         }
+    }
+
+    #[test]
+    fn no_modifiers_by_default() {
+        assert_eq!(ModifierState::default().flags(), 0);
+    }
+
+    #[test]
+    fn each_modifier_sets_its_flag() {
+        let cases = [
+            (0xE0, FLAG_CONTROL),
+            (0xE1, FLAG_SHIFT),
+            (0xE2, FLAG_ALTERNATE),
+            (0xE3, FLAG_COMMAND),
+            (0xE4, FLAG_CONTROL),
+            (0xE5, FLAG_SHIFT),
+            (0xE6, FLAG_ALTERNATE),
+            (0xE7, FLAG_COMMAND),
+        ];
+        for (usage, flag) in cases {
+            let mut state = ModifierState::default();
+            state.update(usage, true);
+            assert_eq!(state.flags(), flag, "usage {usage:#04x}");
+            state.update(usage, false);
+            assert_eq!(state.flags(), 0, "usage {usage:#04x}");
+        }
+    }
+
+    #[test]
+    fn flag_values_match_cg_event_flags() {
+        assert_eq!(FLAG_ALPHA_SHIFT, 1 << 16);
+        assert_eq!(FLAG_SHIFT, 1 << 17);
+        assert_eq!(FLAG_CONTROL, 1 << 18);
+        assert_eq!(FLAG_ALTERNATE, 1 << 19);
+        assert_eq!(FLAG_COMMAND, 1 << 20);
     }
 }
