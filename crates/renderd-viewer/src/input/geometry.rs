@@ -75,6 +75,22 @@ pub fn to_normalized(rect: PictureRect, pos: (f64, f64)) -> Option<(f32, f32)> {
     }
 }
 
+/// Like [`to_normalized`], but pins positions outside the picture to its
+/// nearest edge. Used while a button is held, so a drag that leaves the
+/// picture keeps moving the host pointer along the edge.
+///
+/// With nothing drawn it returns the picture's center.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn to_normalized_clamped(rect: PictureRect, pos: (f64, f64)) -> (f32, f32) {
+    if rect.is_empty() {
+        return (0.5, 0.5);
+    }
+    let nx = ((pos.0 - rect.x) / rect.w).clamp(0.0, 1.0);
+    let ny = ((pos.1 - rect.y) / rect.h).clamp(0.0, 1.0);
+    (nx as f32, ny as f32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +116,14 @@ mod tests {
         assert_eq!(to_normalized(rect, (1920.0, 1080.0)), Some((1.0, 1.0)));
         assert_eq!(to_normalized(rect, (-1.0, 10.0)), None);
         assert_eq!(to_normalized(rect, (10.0, 1081.0)), None);
+    }
+
+    #[test]
+    fn test_clamped_pins_to_the_nearest_edge() {
+        let rect = picture_rect((1920, 1080), (1920, 1080));
+        assert_eq!(to_normalized_clamped(rect, (-50.0, 540.0)), (0.0, 0.5));
+        assert_eq!(to_normalized_clamped(rect, (960.0, 5000.0)), (0.5, 1.0));
+        assert_eq!(to_normalized_clamped(rect, (3000.0, -3.0)), (1.0, 0.0));
+        assert_eq!(to_normalized_clamped(rect, (480.0, 270.0)), (0.25, 0.25));
     }
 }
