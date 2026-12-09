@@ -699,4 +699,68 @@ mod tests {
         assert_eq!(FLAG_ALTERNATE, 1 << 19);
         assert_eq!(FLAG_COMMAND, 1 << 20);
     }
+
+    #[test]
+    fn releasing_one_side_keeps_the_other() {
+        let mut state = ModifierState::default();
+        state.update(0xE1, true); // left Shift
+        state.update(0xE5, true); // right Shift
+        state.update(0xE1, false);
+        assert_eq!(state.flags(), FLAG_SHIFT, "right Shift still held");
+        state.update(0xE5, false);
+        assert_eq!(state.flags(), 0);
+    }
+
+    #[test]
+    fn right_side_alone_and_mixed_sides() {
+        let mut state = ModifierState::default();
+        state.update(0xE7, true); // right Command
+        state.update(0xE0, true); // left Control
+        state.update(0xE6, true); // right Option
+        assert_eq!(state.flags(), FLAG_COMMAND | FLAG_CONTROL | FLAG_ALTERNATE);
+        state.update(0xE4, false); // right Control was never down
+        assert_eq!(state.flags(), FLAG_COMMAND | FLAG_CONTROL | FLAG_ALTERNATE);
+        state.update(0xE0, false);
+        assert_eq!(state.flags(), FLAG_COMMAND | FLAG_ALTERNATE);
+    }
+
+    #[test]
+    fn repeated_press_needs_one_release() {
+        // Key repeat sends press again; one release ends it.
+        let mut state = ModifierState::default();
+        state.update(0xE3, true);
+        state.update(0xE3, true);
+        state.update(0xE3, false);
+        assert_eq!(state.flags(), 0);
+    }
+
+    #[test]
+    fn all_modifiers_at_once() {
+        let mut state = ModifierState::default();
+        for usage in 0xE0..=0xE7 {
+            state.update(usage, true);
+        }
+        assert_eq!(
+            state.flags(),
+            FLAG_SHIFT | FLAG_CONTROL | FLAG_ALTERNATE | FLAG_COMMAND
+        );
+        for usage in 0xE0..=0xE3 {
+            state.update(usage, false);
+        }
+        assert_eq!(
+            state.flags(),
+            FLAG_SHIFT | FLAG_CONTROL | FLAG_ALTERNATE | FLAG_COMMAND
+        );
+    }
+
+    #[test]
+    fn other_keys_do_not_change_flags() {
+        let mut state = ModifierState::default();
+        state.update(0xE1, true);
+        for usage in [0x04, 0x28, 0x65, 0xE8, 0x1E1, u32::MAX] {
+            state.update(usage, true);
+            state.update(usage, false);
+        }
+        assert_eq!(state.flags(), FLAG_SHIFT);
+    }
 }
