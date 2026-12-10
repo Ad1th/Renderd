@@ -1,4 +1,7 @@
 # clippy.toml — workspace root
+# Lint suggestions stay at the 1.80 API level for now, below the 1.90 the
+# workspace needs: moving this up turns on lints (const fn, is_multiple_of,
+# midpoint, ...) across code that only builds on macOS and Windows.
 msrv = "1.80"
 
 # Disallowed types
