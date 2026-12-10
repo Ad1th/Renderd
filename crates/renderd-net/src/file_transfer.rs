@@ -218,10 +218,18 @@ pub async fn receive_file<R>(
 where
     R: AsyncRead + Unpin,
 {
-    let header = read_file_header(stream).await.map_err(|e| ReceiveError {
-        transfer_id: None,
-        reason: e.to_string(),
-    })?;
+    // A sender that opens a stream and never sends its header would hold a
+    // receive slot for the rest of the session.
+    let header = tokio::time::timeout(FILE_STALL_TIMEOUT, read_file_header(stream))
+        .await
+        .map_err(|_| ReceiveError {
+            transfer_id: None,
+            reason: "the sender stopped sending before the file header".to_string(),
+        })?
+        .map_err(|e| ReceiveError {
+            transfer_id: None,
+            reason: e.to_string(),
+        })?;
     receive_body(stream, &header, inbox, max_bytes)
         .await
         .map(|path| SavedFile {
