@@ -44,6 +44,9 @@ objc2-foundation = { workspace = true }
 renderd-vt-sys   = { workspace = true }
 renderd-sc-sys   = { workspace = true }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd    = { workspace = true }
 nix      = { workspace = true, features = ["time"] }

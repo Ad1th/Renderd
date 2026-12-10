@@ -17,6 +17,12 @@ pub mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod state;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod win_input;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod win_scancode;
+#[cfg(target_os = "windows")]
+mod windows;
 pub mod worker;
 
 pub use geometry::{DisplayBounds, Point};
@@ -26,7 +32,7 @@ pub use state::Button;
 ///
 /// `flags` is the `CGEventFlags` bit set of the modifiers held, sent with
 /// every event so a click with Command held is a Command-click. The Linux
-/// injector ignores it: the desktop tracks modifiers from the key presses.
+/// and Windows injectors ignore it: the desktop tracks modifiers from the key presses.
 pub trait InputInjector {
     /// Where the captured display sits now, or `None` if it is gone.
     ///
@@ -49,7 +55,7 @@ pub trait InputInjector {
     fn scroll(&mut self, dx: f32, dy: f32, precise: bool, flags: u64);
 
     /// Presses or releases the key with host key code `keycode`: a macOS
-    /// virtual key code, or an evdev key code on Linux (see
+    /// virtual key code, an evdev key code on Linux, or a Windows scan code (see
     /// [`platform_keymap`]).
     ///
     /// `repeat` marks a press of a key that is already down: the viewer's
@@ -77,20 +83,32 @@ impl<T: InputInjector + ?Sized> InputInjector for Box<T> {
 }
 
 /// Why remote input cannot work on this host.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-const UNSUPPORTED: &str = "remote input is only supported on a macOS or Linux host";
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+const UNSUPPORTED: &str = "remote input is only supported on a macOS, Linux or Windows host";
 
 /// Checks that this host may post input events, without making an injector.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub fn check_permission() -> Result<(), String> {
     Err(UNSUPPORTED.to_string())
 }
 
 /// The injector that replays input on display `display_id` (0 for the main
 /// display) of this host.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
     Err(UNSUPPORTED.to_string())
+}
+
+/// Windows accepts synthetic input on the current desktop.
+#[cfg(target_os = "windows")]
+pub fn check_permission() -> Result<(), String> {
+    Ok(())
+}
+
+/// Replays input over the virtual desktop. The display ID is unused.
+#[cfg(target_os = "windows")]
+pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
+    Ok(Box::new(windows::WindowsInjector::default()))
 }
 
 /// Checks that this host may post input events, without making an injector.
@@ -135,14 +153,18 @@ pub fn platform_injector(display_id: u32) -> Result<Box<dyn InputInjector + Send
 
 /// The table from HID usage to this host's key code, for
 /// [`state::InputController::with_keymap`]: evdev key codes on Linux,
-/// macOS virtual key codes elsewhere.
+/// Windows set-1 scan codes on Windows, and macOS virtual key codes elsewhere.
 #[must_use]
 pub fn platform_keymap() -> fn(u32) -> Option<u16> {
     #[cfg(target_os = "linux")]
     {
         evdev_keymap::hid_to_evdev_keycode
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        win_scancode::hid_to_scancode
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         keymap::hid_to_mac_keycode
     }
@@ -150,12 +172,12 @@ pub fn platform_keymap() -> fn(u32) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     #[test]
-    fn test_input_is_refused_off_macos_and_linux() {
+    fn test_input_is_refused_on_unsupported_hosts() {
         assert_eq!(
             super::check_permission(),
-            Err("remote input is only supported on a macOS or Linux host".to_string())
+            Err("remote input is only supported on a macOS, Linux or Windows host".to_string())
         );
         assert!(super::platform_injector(0).is_err());
     }
@@ -168,11 +190,23 @@ mod tests {
         assert!(super::platform_injector(0).is_err());
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_windows_input_is_available() {
+        assert!(super::check_permission().is_ok());
+        assert!(super::platform_injector(0).is_ok());
+        assert_eq!(super::platform_keymap()(0xe4), Some(0xe01d));
+    }
+
     #[test]
     fn test_keymap_follows_the_platform() {
         let keymap = super::platform_keymap();
         // HID usage 0x04 is A: evdev KEY_A is 30, macOS kVK_ANSI_A is 0.
-        let expected = if cfg!(target_os = "linux") { 30 } else { 0 };
+        let expected = if cfg!(any(target_os = "linux", target_os = "windows")) {
+            30
+        } else {
+            0
+        };
         assert_eq!(keymap(0x04), Some(expected));
     }
 }
