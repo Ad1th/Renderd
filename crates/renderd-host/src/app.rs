@@ -354,16 +354,25 @@ impl HostApp {
 
                 tokio::spawn(async move {
                     let clock = clock.clone();
-                    match dispatcher
-                        .handle_connection(
+                    // A peer that stops answering mid-handshake must not
+                    // hold a task and a connection here forever.
+                    let handshake = tokio::time::timeout(
+                        HANDSHAKE_TIMEOUT,
+                        dispatcher.handle_connection(
                             &conn,
                             &host_cfg,
                             abr_ceiling_kbps,
                             &session,
                             auth.as_ref(),
-                        )
-                        .await
-                    {
+                        ),
+                    )
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(HostError::Initialization(
+                            "the viewer did not finish the handshake in time".to_string(),
+                        ))
+                    });
+                    match handshake {
                         Ok((hello, cfg, mut _send_stream, mut recv_stream)) => {
                             // Transition session state to STREAMING once connected
                             if let Err(e) = session.begin_streaming() {
@@ -1014,6 +1023,11 @@ impl HostApp {
         Ok(())
     }
 }
+
+/// Time a viewer has to finish the Stream 0 handshake, pairing included.
+/// The session is claimed only as its last step, so a timeout never leaves
+/// it half taken.
+const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Turns on PIN pairing when remote input, clipboard sync, file transfer or
 /// audio is on, so only a viewer that paired with this host can use them.

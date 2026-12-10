@@ -54,6 +54,9 @@ const POINTER_TICK: std::time::Duration = std::time::Duration::from_millis(4);
 /// Upper bound on the exponential reconnect backoff.
 const MAX_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Time the host has to finish the Stream 0 handshake, pairing included.
+const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Messages the background tasks send to wake the event loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeReason {
@@ -590,10 +593,19 @@ impl App {
                     vrr_supported: false,
                 };
 
-                match control_client
-                    .negotiate(&conn, display, offered_codecs.clone(), 50_000, true)
-                    .await
-                {
+                // A host (or something posing as one) that stops answering
+                // must not stall the reconnect loop.
+                let negotiated = tokio::time::timeout(
+                    HANDSHAKE_TIMEOUT,
+                    control_client.negotiate(&conn, display, offered_codecs.clone(), 50_000, true),
+                )
+                .await
+                .unwrap_or_else(|_| {
+                    Err(crate::error::ViewerError::Network(
+                        "the host did not finish the handshake in time".to_string(),
+                    ))
+                });
+                match negotiated {
                     Ok((_hello, session_config, mut send_stream, recv_stream)) => {
                         tracing::info!(
                             codec = %session_config.selected_codec,
