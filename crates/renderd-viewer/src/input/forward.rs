@@ -147,13 +147,11 @@ impl SessionLink {
     }
 }
 
-/// Keys the viewer acts on itself, so they never reach the host.
-///
-/// The viewer has no keyboard shortcuts today: full screen comes from
-/// `--fullscreen` and the window's own title bar, and closing from the title
-/// bar. When the viewer starts to handle a key itself (for example a full
-/// screen toggle), add it here so the host does not get it too.
-pub const LOCAL_SHORTCUTS: &[KeyCode] = &[];
+/// Whether this key press is a local macOS shortcut.
+#[must_use]
+pub const fn is_local_shortcut(code: KeyCode, command: bool, macos: bool) -> bool {
+    matches!(code, KeyCode::KeyQ) && command && macos
+}
 
 /// Whether winit reports Caps Lock as its lock state (Pressed when it turns
 /// on, Released when it turns off) instead of one Pressed and one Released
@@ -208,6 +206,9 @@ pub struct InputForwarder {
     coalescer: PointerCoalescer,
     /// See [`CAPS_EVENTS_ARE_STATE`].
     caps_events_are_state: bool,
+    macos_shortcuts: bool,
+    command_down: bool,
+    cursor_inside: bool,
     /// A move went into the coalescer and has not come out yet.
     move_pending: bool,
     /// The last cursor position in window pixels, `None` once it left.
@@ -243,6 +244,9 @@ impl InputForwarder {
             buttons_down: 0,
             coalescer: PointerCoalescer::default(),
             caps_events_are_state: CAPS_EVENTS_ARE_STATE,
+            macos_shortcuts: cfg!(target_os = "macos"),
+            command_down: false,
+            cursor_inside: false,
             move_pending: false,
             cursor: None,
             focused: false,
@@ -282,7 +286,7 @@ impl InputForwarder {
 
     /// Feeds one window event to the forwarder. Events it does not use are
     /// ignored, so the app can pass every event through.
-    pub fn handle_window_event(&mut self, event: &WindowEvent, now: Instant) {
+    pub fn handle_window_event(&mut self, event: &WindowEvent, now: Instant) -> bool {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 self.on_cursor_moved((position.x, position.y), now);
@@ -299,14 +303,22 @@ impl InputForwarder {
                 event,
                 is_synthetic: false,
                 ..
-            } => self.on_key(
-                event.physical_key,
-                event.state == ElementState::Pressed,
-                event.repeat,
-            ),
+            } => {
+                if self.on_key(
+                    event.physical_key,
+                    event.state == ElementState::Pressed,
+                    event.repeat,
+                ) {
+                    return true;
+                }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.command_down = modifiers.state().super_key();
+            }
             WindowEvent::Focused(focused) => self.on_focus(*focused),
             _ => {}
         }
+        false
     }
 
     /// The cursor moved to `pos` in window pixels. The move goes to the
@@ -315,6 +327,7 @@ impl InputForwarder {
     /// click into a background window still lands where it was made.
     pub fn on_cursor_moved(&mut self, pos: (f64, f64), now: Instant) {
         self.cursor = Some(pos);
+        self.cursor_inside = true;
         if !self.is_enabled() || !self.focused {
             return;
         }
@@ -429,18 +442,20 @@ impl InputForwarder {
     /// host marks a press of a key already down as an auto-repeat. A repeat
     /// of a key the host never saw go down stays local, and the release is
     /// sent once.
-    pub fn on_key(&mut self, key: PhysicalKey, pressed: bool, repeat: bool) {
-        if !self.is_enabled() {
-            return;
-        }
+    pub fn on_key(&mut self, key: PhysicalKey, pressed: bool, repeat: bool) -> bool {
         let PhysicalKey::Code(code) = key else {
-            return;
+            return false;
         };
-        if LOCAL_SHORTCUTS.contains(&code) {
-            return;
+        if pressed && !repeat && is_local_shortcut(code, self.command_down, self.macos_shortcuts) {
+            self.send_key(0xE3, false, false);
+            self.send_key(0xE7, false, false);
+            return true;
+        }
+        if !self.is_enabled() {
+            return false;
         }
         let Some(usage) = keycode_to_hid(code) else {
-            return;
+            return false;
         };
         if code == KeyCode::CapsLock {
             // Caps Lock toggles on the press; its repeats would toggle again.
@@ -449,9 +464,10 @@ impl InputForwarder {
                     self.send_key(usage, state, false);
                 }
             }
-            return;
+            return false;
         }
         self.send_key(usage, pressed, repeat);
+        false
     }
 
     /// Sends one key event for `usage` if the host should get it.
@@ -476,6 +492,7 @@ impl InputForwarder {
     /// The cursor left the window. During a drag the last position is kept,
     /// so the release still lands at the edge where the drag left.
     pub fn on_cursor_left(&mut self) {
+        self.cursor_inside = false;
         if self.buttons_down == 0 {
             self.cursor = None;
         }
@@ -486,7 +503,7 @@ impl InputForwarder {
     /// the video.
     #[must_use]
     pub fn wants_cursor_hidden(&self) -> bool {
-        self.is_enabled() && self.cursor_over_picture()
+        self.is_enabled() && self.focused && self.cursor_inside && self.cursor_over_picture()
     }
 
     /// The window gained or lost keyboard focus. Pointer moves go to the
@@ -494,8 +511,12 @@ impl InputForwarder {
     /// everything, since the key and button releases now go to another
     /// window.
     pub fn on_focus(&mut self, focused: bool) {
+        let was_focused = self.focused;
         self.focused = focused;
-        if focused || !self.is_enabled() {
+        if !focused {
+            self.command_down = false;
+        }
+        if focused || !was_focused || !self.is_enabled() {
             return;
         }
         self.flush_move();
@@ -995,6 +1016,77 @@ mod tests {
     }
 
     #[test]
+    fn local_shortcuts_only_match_command_q_on_macos() {
+        assert!(is_local_shortcut(KeyCode::KeyQ, true, true));
+        assert!(!is_local_shortcut(KeyCode::KeyQ, false, true));
+        assert!(!is_local_shortcut(KeyCode::KeyQ, true, false));
+        assert!(!is_local_shortcut(KeyCode::KeyW, true, true));
+    }
+
+    #[test]
+    fn command_q_releases_both_commands_and_stays_local() {
+        let (mut fwd, mut source) = attached();
+        fwd.macos_shortcuts = true;
+        fwd.on_key(PhysicalKey::Code(KeyCode::SuperLeft), true, false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::SuperRight), true, false);
+        fwd.command_down = true;
+        assert!(fwd.on_key(PhysicalKey::Code(KeyCode::KeyQ), true, false));
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                key_event(0xE3, true),
+                key_event(0xE7, true),
+                key_event(0xE3, false),
+                key_event(0xE7, false)
+            ]
+        );
+        fwd.attach(None);
+        assert_eq!(drain(&mut source), vec![Event::ReleaseAll(ReleaseAll {})]);
+    }
+
+    #[test]
+    fn command_w_reaches_the_host() {
+        let (mut fwd, mut source) = attached();
+        fwd.macos_shortcuts = true;
+        fwd.command_down = true;
+        fwd.on_key(PhysicalKey::Code(KeyCode::SuperLeft), true, false);
+        assert!(!fwd.on_key(PhysicalKey::Code(KeyCode::KeyW), true, false));
+        fwd.on_key(PhysicalKey::Code(KeyCode::KeyW), false, false);
+        assert_eq!(
+            drain(&mut source),
+            vec![
+                key_event(0xE3, true),
+                key_event(0x1A, true),
+                key_event(0x1A, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn command_tab_focus_loss_clears_keys_and_buttons() {
+        let (mut fwd, mut source) = attached();
+        fwd.on_cursor_moved((500.0, 250.0), Instant::now());
+        fwd.on_key(PhysicalKey::Code(KeyCode::SuperLeft), true, false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::Tab), true, false);
+        fwd.on_mouse_button(WinitButton::Left, true);
+        fwd.on_focus(false);
+        fwd.on_focus(false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::SuperLeft), false, false);
+        fwd.on_key(PhysicalKey::Code(KeyCode::Tab), false, false);
+        fwd.on_mouse_button(WinitButton::Left, false);
+        let events = drain(&mut source);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, Event::ReleaseAll(_)))
+                .count(),
+            1
+        );
+        assert_eq!(events.len(), 5);
+        assert!(fwd.held.is_empty());
+    }
+
+    #[test]
     fn losing_focus_releases_everything_once() {
         let (mut fwd, mut source) = attached();
         fwd.on_cursor_moved((500.0, 250.0), Instant::now());
@@ -1022,6 +1114,7 @@ mod tests {
         let mut fwd = InputForwarder::new();
         fwd.set_window_size(1000, 1000);
         fwd.set_picture_size(2000, 1000);
+        fwd.on_focus(true);
         let now = Instant::now();
         fwd.on_cursor_moved((500.0, 500.0), now);
         assert!(!fwd.wants_cursor_hidden(), "input is off");
@@ -1030,9 +1123,18 @@ mod tests {
         fwd.on_cursor_moved((500.0, 100.0), now);
         assert!(!fwd.wants_cursor_hidden(), "over the letterbox bar");
         fwd.on_cursor_moved((500.0, 500.0), now);
+        fwd.on_mouse_button(WinitButton::Left, true);
         fwd.on_cursor_left();
-        assert!(!fwd.wants_cursor_hidden(), "outside the window");
+        assert!(
+            !fwd.wants_cursor_hidden(),
+            "outside the window during a drag"
+        );
+        fwd.on_mouse_button(WinitButton::Left, false);
         fwd.on_cursor_moved((500.0, 500.0), now);
+        fwd.on_focus(false);
+        assert!(!fwd.wants_cursor_hidden(), "window lost focus");
+        fwd.on_focus(true);
+        assert!(fwd.wants_cursor_hidden());
         fwd.attach(None);
         assert!(!fwd.wants_cursor_hidden(), "input is off again");
     }

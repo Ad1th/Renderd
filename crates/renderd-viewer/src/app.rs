@@ -1118,8 +1118,13 @@ impl ApplicationHandler<WakeReason> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        self.input
-            .handle_window_event(&event, std::time::Instant::now());
+        if self
+            .input
+            .handle_window_event(&event, std::time::Instant::now())
+        {
+            self.shut_down(event_loop);
+            return;
+        }
         self.update_cursor();
         match event {
             WindowEvent::CloseRequested => {
