@@ -418,6 +418,9 @@ extra display. To control the Mac's own screen, use Mirror (`extend_display = fa
 
 **Keys.** The Windows key works as Command. Windows keeps a few key combinations for itself
 and never passes them on, such as Ctrl+Alt+Del and Win+L, and in some cases Alt+Tab.
+On a macOS viewer, Command acts as the host's GUI/Windows key. Cmd+Q quits the viewer,
+Cmd+Tab stays on the Mac, and Cmd+W goes to the host. Each Caps Lock toggle is sent to
+the host.
 
 **Across networks.** See [Connect over the internet](#connect-over-the-internet). Never
 open UDP port 4433 to the internet.
