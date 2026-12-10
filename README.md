@@ -171,7 +171,7 @@ renderd/
 - [ ] **Sharp text at every resolution** (current focus: encoder/scaler quality for text and fine detail)
 - [x] **Mouse and keyboard control** (off by default, PIN pairing; see [Control the Mac from the PC](#control-the-mac-from-the-pc))
 - [ ] **Touch and pen input** from the viewer
-- [ ] **Audio streaming** (Linux host capture through PipeWire and playback on every viewer are in; macOS host capture is next. See [Clipboard, files and audio](#clipboard-files-and-audio))
+- [x] **Audio streaming** (host capture on Linux through PipeWire and macOS through ScreenCaptureKit, with playback on every viewer. See [Clipboard, files and audio](#clipboard-files-and-audio))
 - [ ] **Clipboard sync** (Bidirectional text and image pasteboard synchronization)
 - [x] **File transfer** (drop a file on the viewer window; host outbox folder; see [Sending files](#sending-files))
 - [ ] **WAN / NAT traversal** (STUN/TURN/ICE signaling fallback for remote network connections)
@@ -501,7 +501,7 @@ lost packet.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| Host captures audio | Yes, the default output through PipeWire | Being added; the session goes on without sound | No host |
+| Host captures audio | Yes, the default output through PipeWire | Yes, what the Mac plays through ScreenCaptureKit (needs Screen Recording permission, like the screen) | No host |
 | Viewer plays audio | Yes, through ALSA (PipeWire and PulseAudio serve it too) | Yes, through Core Audio | Yes, through WASAPI |
 
 The viewer plays on the default output device, at 48 kHz stereo when the device takes it; it
