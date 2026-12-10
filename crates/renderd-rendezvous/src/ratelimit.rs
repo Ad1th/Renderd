@@ -82,7 +82,22 @@ struct Source {
     last_seen: Instant,
 }
 
-/// Per-IP limits on connections and requests.
+/// The source a limit is kept for: the IPv4 address, or the /64 network of
+/// an IPv6 address. One IPv6 subscriber usually holds a whole /64, so keying
+/// on full addresses would let one machine dodge every per-IP limit and fill
+/// the source table.
+#[must_use]
+pub fn source_key(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => {
+            let bits = u128::from(v6) & !((1_u128 << 64) - 1);
+            IpAddr::V6(std::net::Ipv6Addr::from(bits))
+        }
+        v4 => v4,
+    }
+}
+
+/// Per-IP limits on connections and requests, kept per [`source_key`].
 #[derive(Debug)]
 pub struct IpLimiter {
     connection_rate: Rate,
@@ -119,6 +134,7 @@ impl IpLimiter {
     /// # Errors
     /// The [`Refusal`] if `ip` is over a limit.
     pub fn open(&mut self, ip: IpAddr, now: Instant) -> Result<(), Refusal> {
+        let ip = source_key(ip);
         if !self.sources.contains_key(&ip) && self.sources.len() >= self.max_sources {
             self.prune(now);
             if self.sources.len() >= self.max_sources {
@@ -145,6 +161,7 @@ impl IpLimiter {
 
     /// Releases a connection let in by [`IpLimiter::open`].
     pub fn close(&mut self, ip: IpAddr, now: Instant) {
+        let ip = source_key(ip);
         if let Some(source) = self.sources.get_mut(&ip) {
             source.open = source.open.saturating_sub(1);
             source.last_seen = now;
@@ -156,6 +173,7 @@ impl IpLimiter {
     /// # Errors
     /// [`Refusal::RequestRate`] if `ip` has sent too many requests.
     pub fn request(&mut self, ip: IpAddr, now: Instant) -> Result<(), Refusal> {
+        let ip = source_key(ip);
         let source = self.sources.get_mut(&ip).ok_or(Refusal::RequestRate)?;
         source.last_seen = now;
         if source.requests.try_take(now) {
@@ -191,6 +209,24 @@ mod tests {
 
     fn rate(burst: u32, per_minute: u32) -> Rate {
         Rate { burst, per_minute }
+    }
+
+    #[test]
+    fn test_ipv6_sources_are_kept_per_64() {
+        let mut limiter = IpLimiter::new(rate(100, 60), rate(100, 60), 2, 100);
+        let now = Instant::now();
+        let a: IpAddr = "2001:db8:1:2::1".parse().unwrap();
+        let b: IpAddr = "2001:db8:1:2:ffff::9".parse().unwrap();
+        let c: IpAddr = "2001:db8:1:3::1".parse().unwrap();
+        assert!(limiter.open(a, now).is_ok());
+        assert!(limiter.open(b, now).is_ok());
+        assert_eq!(limiter.open(a, now), Err(Refusal::Concurrent));
+        assert!(limiter.open(c, now).is_ok());
+        assert_eq!(limiter.tracked(), 2);
+        limiter.close(b, now);
+        assert!(limiter.open(a, now).is_ok());
+        let mapped: IpAddr = "::ffff:203.0.113.9".parse().unwrap();
+        assert_eq!(source_key(mapped), IP);
     }
 
     #[test]
