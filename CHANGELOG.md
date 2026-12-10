@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same, logs the pin at start, and limits sessions, byte rate and bind attempts. Ships with a
   Dockerfile and a hardened systemd unit; see [docs/RELAY.md](docs/RELAY.md).
 
+### Changed
+- **Minimum Rust version is now 1.90** (was 1.80). The desktop app's Tauri stack already
+  needed it, and the viewer's audio playback (`cpal`) needs at least 1.85.
+
 ### Fixed
 - **A failed handshake no longer ends another viewer's session.** When a second connection
   failed its handshake while a session was running, the host stopped capture and returned to

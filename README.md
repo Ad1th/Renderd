@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/Ad1th/renderd/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-passing-00E5FF.svg" alt="CI"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-4CAF50.svg" alt="License: MIT"></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.80%2B-FF6B35.svg" alt="Rust: 1.80+"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.90%2B-FF6B35.svg" alt="Rust: 1.90+"></a>
   <a href="assets/brand/BRAND.md"><img src="https://img.shields.io/badge/Brand-Identity-8888FF.svg" alt="Brand Identity"></a>
 </p>
 
@@ -111,7 +111,7 @@ On Linux the same transport and protocol sit on a different media pipeline. The 
 ```text
 renderd/
 ├── Cargo.toml                  # Workspace root manifest (16 members: 14 crates + 2 tools)
-├── rust-toolchain.toml         # Rust toolchain pinning (MSRV 1.80+)
+├── rust-toolchain.toml         # Rust toolchain pinning (MSRV 1.90+)
 ├── clippy.toml                 # Workspace Clippy lint rules
 ├── .rustfmt.toml               # Code formatting rules
 ├── deny.toml                   # Security audit & license policies (cargo-deny)
@@ -291,7 +291,7 @@ Our GitHub Actions CI pipeline validates every commit using the following jobs:
 
 ### Prerequisites
 
-- **Rust:** Stable toolchain 1.80+ (`rustup toolchain install stable`)
+- **Rust:** Stable toolchain 1.90+ (`rustup toolchain install stable`)
 - **macOS (Host Development):** Xcode Command Line Tools (`xcode-select --install`)
 - **Windows (Viewer Development):** Visual Studio 2022 C++ Workload (Windows 10 / 11 SDK)
 

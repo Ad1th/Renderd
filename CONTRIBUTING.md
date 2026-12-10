@@ -33,7 +33,7 @@ Before writing code or opening a pull request:
 
 ### Prerequisites
 
-- **Rust:** Stable toolchain 1.80 or higher (`rustup toolchain install stable`).
+- **Rust:** Stable toolchain 1.90 or higher (`rustup toolchain install stable`).
 - **macOS (Host Development):** Xcode Command Line Tools (`xcode-select --install`). Target architecture: `aarch64-apple-darwin`.
 - **Windows (Viewer Development):** Visual Studio 2022 C++ Workload (Windows 10/11 SDK). Target architecture: `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`.
 
