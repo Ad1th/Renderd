@@ -482,6 +482,7 @@ impl EncodePipeline {
 
     /// Creates a hardware session for `params` and swaps it in. Dropping the
     /// old session waits for its in-flight frames to come out first.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn start_session(&self, params: &EncoderParams, bitrate_kbps: u32) -> Result<(), HostError> {
         #[cfg(target_os = "macos")]
         {
@@ -562,10 +563,17 @@ impl EncodePipeline {
             *guard = Some(encoder);
         }
 
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            let _ = (params, bitrate_kbps);
-        }
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[expect(clippy::unnecessary_wraps, reason = "same signature on every platform")]
+    const fn start_session(
+        &self,
+        _params: &EncoderParams,
+        _bitrate_kbps: u32,
+    ) -> Result<(), HostError> {
+        let _ = self;
         Ok(())
     }
 

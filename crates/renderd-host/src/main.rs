@@ -15,6 +15,7 @@ mod input;
 mod latency;
 mod network;
 mod panic;
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod refine;
 mod rendezvous;
 mod scale;

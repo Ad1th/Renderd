@@ -340,6 +340,7 @@ impl CapturePipeline {
     /// # Errors
     ///
     /// Returns [`HostError::Initialization`] if updating stream pacing fails.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn set_target_interval(&self, target_interval: Duration) -> Result<(), HostError> {
         #[cfg(target_os = "macos")]
         {
@@ -354,11 +355,16 @@ impl CapturePipeline {
         #[cfg(target_os = "linux")]
         self.interval.set(target_interval);
 
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            let _ = target_interval;
-        }
+        Ok(())
+    }
 
+    /// Accepts pacing changes on hosts without a capture backend.
+    ///
+    /// # Errors
+    ///
+    /// This platform has no capture backend, so this does not return an error.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    pub const fn set_target_interval(&self, _target_interval: Duration) -> Result<(), HostError> {
         Ok(())
     }
 

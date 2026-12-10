@@ -79,7 +79,9 @@ struct Encoded {
 #[derive(Debug)]
 struct Tables {
     /// `(pts_ns, submitted at)`, written round-robin.
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     submitted: [Option<(i64, Instant)>; IN_FLIGHT],
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     next_submitted: usize,
     /// Indexed by `frame_id % IN_FLIGHT`.
     encoded: [Option<Encoded>; IN_FLIGHT],
@@ -99,7 +101,9 @@ impl HostLatency {
         Self {
             log,
             tables: Mutex::new(Tables {
+                #[cfg(any(target_os = "macos", target_os = "linux", test))]
                 submitted: [None; IN_FLIGHT],
+                #[cfg(any(target_os = "macos", target_os = "linux", test))]
                 next_submitted: 0,
                 encoded: [None; IN_FLIGHT],
             }),
@@ -107,10 +111,12 @@ impl HostLatency {
     }
 
     /// A frame with presentation timestamp `pts_ns` goes to the encoder now.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn encode_submitted(&self, pts_ns: i64) {
         self.encode_submitted_at(pts_ns, Instant::now());
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     fn encode_submitted_at(&self, pts_ns: i64, now: Instant) {
         if let Ok(mut t) = self.tables.lock() {
             let slot = t.next_submitted;
@@ -121,10 +127,12 @@ impl HostLatency {
 
     /// The encoder produced frame `frame_id` from the submission stamped
     /// `pts_ns`.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn encode_finished(&self, frame_id: u64, pts_ns: i64) {
         self.encode_finished_at(frame_id, pts_ns, Instant::now());
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     fn encode_finished_at(&self, frame_id: u64, pts_ns: i64, now: Instant) {
         let Ok(mut t) = self.tables.lock() else {
             return;
