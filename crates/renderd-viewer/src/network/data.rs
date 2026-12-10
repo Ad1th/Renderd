@@ -1388,7 +1388,18 @@ mod tests {
         assert_eq!(nack.len(), 1);
         assert_eq!(nack[0].frame_id, 2);
         assert_eq!(nack[0].frag_ids, vec![1]);
-        assert_eq!(*decoder.decoded_ids.lock().unwrap(), vec![1]);
+        // The loop signals a pass's requests before it decodes that pass's
+        // frames, so when frame 1 lands in the same pass as the loss, the
+        // request can arrive here first. Wait for frame 1; frames 2 and 3
+        // must still be held back for the retransmit.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while decoder.decoded_ids.lock().unwrap().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+        let decoded_before_retransmit = decoder.decoded_ids.lock().unwrap().clone();
+        assert_eq!(decoded_before_retransmit, vec![1]);
 
         host_conn.send_datagram(frame2[1].clone()).unwrap();
         // Wait for the decoder rather than a fixed time: on a loaded machine
