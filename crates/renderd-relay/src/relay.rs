@@ -35,6 +35,11 @@ pub const DEFAULT_RELAY_PORT: u16 = 7301;
 /// How often expired sessions and allocations are cleared.
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
+/// A paired session silent for this long is over (a Renderd session sends
+/// keep-alives every 2 s and gives up after 10 s), so its peers may bind a
+/// new token.
+const REBIND_AFTER_IDLE: Duration = Duration::from_secs(10);
+
 /// Window of the per-IP bind counter.
 const BIND_WINDOW: Duration = Duration::from_secs(60);
 
@@ -249,45 +254,65 @@ impl Table {
         }
         let bind = bind_token(packet);
 
-        if let Some(&token) = self.peers.get(&from) {
-            let Some(session) = self.sessions.get_mut(&token) else {
+        // The session `from` leaves if this bind for another token succeeds.
+        let mut leaving = None;
+        if let Some(&current) = self.peers.get(&from) {
+            let Some(session) = self.sessions.get_mut(&current) else {
                 self.peers.remove(&from);
                 return Action::Drop(DropReason::Unbound);
             };
             if session.expired(&self.limits, now) {
-                self.remove(&token);
-                return Action::Drop(DropReason::Unbound);
+                self.remove(&current);
+                if bind.is_none() {
+                    return Action::Drop(DropReason::Unbound);
+                }
+            } else if let Some(token) = bind {
+                // A host keeps one port for every viewer. A token it bound
+                // for a viewer that never came, or a session that is over,
+                // must not keep it from binding the next viewer's token. A
+                // live session is never left on a bind alone.
+                let dead = !session.paired()
+                    || now.saturating_duration_since(session.last_seen) >= REBIND_AFTER_IDLE;
+                if token == current || !dead {
+                    return Action::Drop(DropReason::AlreadyBound);
+                }
+                leaving = Some(current);
+            } else {
+                let Some(to) = session.other(from) else {
+                    return Action::Drop(DropReason::NotPaired);
+                };
+                let len = u64::try_from(packet.len()).unwrap_or(u64::MAX);
+                if !session
+                    .bucket
+                    .take(len, self.limits.session_bytes_per_sec, now)
+                {
+                    return Action::Drop(DropReason::ByteRate);
+                }
+                session.last_seen = now;
+                return Action::Forward(to);
             }
-            if bind.is_some() {
-                return Action::Drop(DropReason::AlreadyBound);
-            }
-            let Some(to) = session.other(from) else {
-                return Action::Drop(DropReason::NotPaired);
-            };
-            let len = u64::try_from(packet.len()).unwrap_or(u64::MAX);
-            if !session
-                .bucket
-                .take(len, self.limits.session_bytes_per_sec, now)
-            {
-                return Action::Drop(DropReason::ByteRate);
-            }
-            session.last_seen = now;
-            return Action::Forward(to);
         }
 
         let Some(token) = bind else {
             return Action::Drop(DropReason::Unbound);
         };
+        // Check the token before counting the bind: a source address is
+        // easy to forge, so counting junk binds would let anyone fill the
+        // counter table and lock every real peer out.
+        match self.sessions.get(&token) {
+            None => return Action::Drop(DropReason::UnknownToken),
+            Some(session) if session.expired(&self.limits, now) => {
+                self.remove(&token);
+                return Action::Drop(DropReason::UnknownToken);
+            }
+            Some(session) if session.paired() => return Action::Drop(DropReason::SessionFull),
+            Some(_) => {}
+        }
         if !self.bind_allowed(from.ip().to_canonical(), now) {
             return Action::Drop(DropReason::BindRate);
         }
-        let expired = match self.sessions.get(&token) {
-            None => return Action::Drop(DropReason::UnknownToken),
-            Some(session) => session.expired(&self.limits, now),
-        };
-        if expired {
-            self.remove(&token);
-            return Action::Drop(DropReason::UnknownToken);
+        if let Some(old) = leaving {
+            self.leave(&old, from);
         }
         let full = self.stats().paired >= self.limits.max_sessions;
         let Some(session) = self.sessions.get_mut(&token) else {
@@ -309,6 +334,20 @@ impl Table {
         };
         self.peers.insert(from, token);
         action
+    }
+
+    /// Takes `from` out of the session of `token`. A paired session is
+    /// freed; an unpaired one keeps its token for the other side to bind.
+    fn leave(&mut self, token: &Token, from: SocketAddr) {
+        let Some(session) = self.sessions.get_mut(token) else {
+            return;
+        };
+        if session.paired() {
+            self.remove(token);
+        } else {
+            session.peers = [None, None];
+            self.peers.remove(&from);
+        }
     }
 
     /// Frees expired sessions and forgets old bind counters.
@@ -780,11 +819,11 @@ mod tests {
         };
         let now = Instant::now();
         let mut table = Table::new(limits);
-        let packet = bind_packet([5; 16]);
         for port in 0..3 {
+            let token = table.allocate(now).unwrap();
             assert_eq!(
-                table.handle(&packet, addr(&format!("192.0.2.1:{}", 2000 + port)), now),
-                Action::Drop(DropReason::UnknownToken)
+                table.handle(&bind_packet(token), addr(&format!("192.0.2.1:{}", 2000 + port)), now),
+                Action::Bound
             );
         }
         let token = table.allocate(now).unwrap();
@@ -801,6 +840,75 @@ mod tests {
         assert_eq!(
             table.handle(&bind_packet(token), addr("192.0.2.1:3000"), next),
             Action::Paired
+        );
+    }
+
+    #[test]
+    fn test_forged_binds_with_unknown_tokens_do_not_fill_the_counter() {
+        let limits = RelayLimits {
+            max_tracked_ips: 4,
+            ..RelayLimits::default()
+        };
+        let now = Instant::now();
+        let mut table = Table::new(limits);
+        for i in 0..100_u8 {
+            let from = SocketAddr::from(([198, 18, 0, i], 4000));
+            assert_eq!(
+                table.handle(&bind_packet([i; 16]), from, now),
+                Action::Drop(DropReason::UnknownToken)
+            );
+        }
+        let token = table.allocate(now).unwrap();
+        assert_eq!(
+            table.handle(&bind_packet(token), addr("192.0.2.1:3000"), now),
+            Action::Bound
+        );
+    }
+
+    #[test]
+    fn test_an_unpaired_side_moves_to_a_new_token() {
+        let now = Instant::now();
+        let mut table = Table::new(RelayLimits::default());
+        let (host, stranger, viewer) = (
+            addr("192.0.2.1:4433"),
+            addr("192.0.2.2:5000"),
+            addr("192.0.2.3:6000"),
+        );
+        // A viewer that never binds made the host bind `first`.
+        let first = table.allocate(now).unwrap();
+        let second = table.allocate(now).unwrap();
+        assert_eq!(table.handle(&bind_packet(first), host, now), Action::Bound);
+        assert_eq!(table.handle(&bind_packet(second), host, now), Action::Bound);
+        assert_eq!(table.handle(&bind_packet(second), viewer, now), Action::Paired);
+        // The stranger who later binds `first` is paired with no one.
+        assert_eq!(table.handle(&bind_packet(first), stranger, now), Action::Bound);
+        assert_eq!(table.handle(b"hello", viewer, now), Action::Forward(host));
+        assert_eq!(table.handle(b"hello", host, now), Action::Forward(viewer));
+        assert_eq!(
+            table.handle(b"hello", stranger, now),
+            Action::Drop(DropReason::NotPaired)
+        );
+    }
+
+    #[test]
+    fn test_a_paired_side_leaves_only_a_silent_session() {
+        let now = Instant::now();
+        let mut table = Table::new(RelayLimits::default());
+        let (host, viewer) = (addr("192.0.2.1:4433"), addr("192.0.2.3:6000"));
+        let first = table.allocate(now).unwrap();
+        table.handle(&bind_packet(first), host, now);
+        assert_eq!(table.handle(&bind_packet(first), viewer, now), Action::Paired);
+        let next = table.allocate(now).unwrap();
+        assert_eq!(
+            table.handle(&bind_packet(next), host, now),
+            Action::Drop(DropReason::AlreadyBound)
+        );
+        let later = now + REBIND_AFTER_IDLE;
+        assert_eq!(table.handle(&bind_packet(next), host, later), Action::Bound);
+        assert_eq!(table.stats(), RelayStats { pending: 1, paired: 0 });
+        assert_eq!(
+            table.handle(b"late", viewer, later),
+            Action::Drop(DropReason::Unbound)
         );
     }
 }
