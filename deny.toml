@@ -27,6 +27,10 @@ exceptions = [
     # The Linux viewer and host's raw FFmpeg bindings. WTFPL places no
     # conditions on use; FFmpeg itself is LGPL and linked as such.
     { allow = ["WTFPL"], crate = "ffmpeg-sys-next" },
+    # The Windows clipboard behind clipboard sync (arboard). The Boost
+    # licence is permissive, like MIT.
+    { allow = ["BSL-1.0"], crate = "clipboard-win" },
+    { allow = ["BSL-1.0"], crate = "error-code" },
 ]
 
 [bans]
