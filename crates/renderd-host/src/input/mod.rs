@@ -101,12 +101,14 @@ pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Sen
 
 /// Windows accepts synthetic input on the current desktop.
 #[cfg(target_os = "windows")]
-pub fn check_permission() -> Result<(), String> {
+#[expect(clippy::unnecessary_wraps, reason = "same signature on every platform")]
+pub const fn check_permission() -> Result<(), String> {
     Ok(())
 }
 
 /// Replays input over the virtual desktop. The display ID is unused.
 #[cfg(target_os = "windows")]
+#[expect(clippy::unnecessary_wraps, reason = "same signature on every platform")]
 pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
     Ok(Box::new(windows::WindowsInjector::default()))
 }
