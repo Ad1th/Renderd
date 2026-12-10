@@ -930,7 +930,6 @@ impl HostApp {
         control: &tokio::sync::mpsc::Sender<renderd_proto::generated::renderd::Envelope>,
     ) {
         use renderd_net::file_session;
-        use renderd_proto::generated::renderd::{envelope::Payload, Envelope};
 
         if !features.files {
             tokio::spawn(file_session::refuse_file_streams(conn.clone()));
@@ -943,23 +942,11 @@ impl HostApp {
             max_file_bytes = host_cfg.max_file_bytes,
             "File transfer on for this session"
         );
-        let (results_tx, mut results_rx) = tokio::sync::mpsc::channel(16);
-        let control = control.clone();
-        tokio::spawn(async move {
-            while let Some(result) = results_rx.recv().await {
-                let envelope = Envelope {
-                    payload: Some(Payload::FileResult(result)),
-                };
-                if control.send(envelope).await.is_err() {
-                    return;
-                }
-            }
-        });
         tokio::spawn(file_session::receive_file_streams(
             conn.clone(),
             inbox,
             host_cfg.max_file_bytes,
-            results_tx,
+            control.clone(),
         ));
         if let Some(outbox) = host_cfg.file_outbox.clone() {
             tokio::spawn(file_session::run_outbox(

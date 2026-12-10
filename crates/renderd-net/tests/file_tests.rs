@@ -8,7 +8,17 @@ use renderd_net::file_session::{
 };
 use renderd_net::file_transfer::SendError;
 use renderd_net::{ClientTlsConfig, QuicClient, QuicServer, ServerTlsConfig};
+use renderd_proto::generated::renderd::{envelope::Payload, Envelope};
+use renderd_proto::FileResult;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+
+/// The next `FileResult` queued for Stream 0.
+async fn next_result(control: &mut tokio::sync::mpsc::Receiver<Envelope>) -> FileResult {
+    match control.recv().await.unwrap().payload {
+        Some(Payload::FileResult(result)) => result,
+        other => panic!("expected a FileResult, got {other:?}"),
+    }
+}
 
 async fn connect() -> (quinn::Connection, quinn::Connection) {
     let cert_gen = generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
@@ -46,7 +56,7 @@ async fn test_file_crosses_a_quic_connection() {
     let header = send_file_on(&client, &src, ids.next(), 2_000_000)
         .await
         .unwrap();
-    let result = results_rx.recv().await.unwrap();
+    let result = next_result(&mut results_rx).await;
     assert!(result.ok, "{}", result.error);
     assert_eq!(result.transfer_id, header.transfer_id);
     assert_eq!(std::fs::read(inbox.join("big.bin")).unwrap(), content);
@@ -57,7 +67,7 @@ async fn test_file_crosses_a_quic_connection() {
     let (client2, server2) = connect().await;
     tokio::spawn(receive_file_streams(server2, Some(inbox.clone()), 10, tx));
     assert!(send_file_on(&client2, &src, 5, 2_000_000).await.is_err());
-    let result = rx.recv().await.unwrap();
+    let result = next_result(&mut rx).await;
     assert!(!result.ok);
     assert_eq!(result.transfer_id, 5);
     assert!(result.error.contains("limit"), "{}", result.error);

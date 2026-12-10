@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use renderd_net::file_session;
-use renderd_proto::generated::renderd::{envelope::Payload, Envelope};
+use renderd_proto::generated::renderd::Envelope;
 use renderd_proto::SessionFeatures;
 use tokio::sync::mpsc;
 
@@ -105,23 +105,11 @@ pub fn start_file_transfer(
         max_file_bytes = max_bytes,
         "File transfer on for this session: drop a file on the window to send it"
     );
-    let (results_tx, mut results_rx) = mpsc::channel(16);
-    let control = control.clone();
-    tokio::spawn(async move {
-        while let Some(result) = results_rx.recv().await {
-            let envelope = Envelope {
-                payload: Some(Payload::FileResult(result)),
-            };
-            if control.send(envelope).await.is_err() {
-                return;
-            }
-        }
-    });
     tokio::spawn(file_session::receive_file_streams(
         conn.clone(),
         inbox,
         max_bytes,
-        results_tx,
+        control.clone(),
     ));
     let (drops_tx, drops_rx) = mpsc::channel(DROP_QUEUE_LEN);
     tokio::spawn(file_session::send_queued_files(
@@ -136,6 +124,7 @@ pub fn start_file_transfer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use renderd_proto::generated::renderd::envelope::Payload;
 
     #[test]
     fn test_a_small_file_is_accepted() {
@@ -255,17 +244,20 @@ mod tests {
         );
 
         // Viewer to host: a dropped file goes out on its own stream.
-        let (results_tx, mut results_rx) = mpsc::channel(8);
+        let (host_control_tx, mut host_control_rx) = mpsc::channel(8);
         tokio::spawn(file_session::receive_file_streams(
             host.clone(),
             Some(host_inbox.clone()),
             1 << 20,
-            results_tx,
+            host_control_tx,
         ));
         let dropped = dir.path().join("dropped.bin");
         std::fs::write(&dropped, [9u8; 1000]).unwrap();
         queue_dropped_file(Some(&drops), &dropped, 1 << 20).unwrap();
-        assert!(results_rx.recv().await.unwrap().ok);
+        match host_control_rx.recv().await.unwrap().payload {
+            Some(Payload::FileResult(r)) => assert!(r.ok, "{r:?}"),
+            other => panic!("unexpected {other:?}"),
+        }
         assert_eq!(
             std::fs::read(host_inbox.join("dropped.bin")).unwrap(),
             [9u8; 1000]

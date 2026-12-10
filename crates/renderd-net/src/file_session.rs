@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use renderd_proto::generated::renderd::{envelope, Envelope};
 use renderd_proto::{FileHeader, FileResult};
 use tokio::sync::{mpsc, Semaphore};
 
@@ -87,13 +88,14 @@ pub async fn refuse_file_streams(conn: quinn::Connection) {
 /// At most [`MAX_CONCURRENT_FILE_RECEIVES`] files are read at once; other
 /// streams are stopped with [`FILE_STREAM_BUSY`]. Each file larger than
 /// `max_bytes` is refused before anything is written. A [`FileResult`] for
-/// every stream whose header arrived goes to `results`, for the caller to
-/// send on Stream 0. With no `inbox`, every stream is stopped.
+/// every stream whose header arrived goes to `control`, the session's
+/// Stream 0 queue (see [`crate::framing::run_control_writer`]). With no
+/// `inbox`, every stream is stopped.
 pub async fn receive_file_streams(
     conn: quinn::Connection,
     inbox: Option<PathBuf>,
     max_bytes: u64,
-    results: mpsc::Sender<FileResult>,
+    control: mpsc::Sender<Envelope>,
 ) {
     let Some(inbox) = inbox else {
         tracing::warn!(
@@ -112,7 +114,7 @@ pub async fn receive_file_streams(
             continue;
         };
         let inbox = inbox.clone();
-        let results = results.clone();
+        let control = control.clone();
         tokio::spawn(async move {
             let _permit = permit;
             let result = match receive_file(&mut stream, &inbox, max_bytes).await {
@@ -141,7 +143,10 @@ pub async fn receive_file_streams(
                     }
                 }
             };
-            let _ = results.send(result).await;
+            let envelope = Envelope {
+                payload: Some(envelope::Payload::FileResult(result)),
+            };
+            let _ = control.send(envelope).await;
         });
     }
 }
