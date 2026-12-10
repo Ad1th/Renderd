@@ -166,6 +166,16 @@ impl RendezvousServer {
     /// Serves connections until [`RendezvousServer::close`] is called.
     pub async fn run(&self) {
         while let Some(incoming) = self.endpoint.accept().await {
+            // The source of a first packet can be forged. Make the peer prove
+            // it owns the address with a stateless Retry before it is charged
+            // to that address's limits, so a forger can neither use up another
+            // IP's allowance nor fill the source table.
+            if !incoming.remote_address_validated() {
+                if let Err(e) = incoming.retry() {
+                    e.into_incoming().ignore();
+                }
+                continue;
+            }
             let ip = incoming.remote_address().ip().to_canonical();
             let admitted = self.state.limiter().open(ip, Instant::now());
             if let Err(refusal) = admitted {
