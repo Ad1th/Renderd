@@ -2,7 +2,9 @@
 //!
 //! When the host requires auth it answers a viewer's `SessionHello` with an
 //! [`AuthChallenge`] instead of a `SessionConfig`. A paired viewer answers
-//! with an [`AuthProof`]. An unpaired viewer runs the PIN pairing:
+//! with an [`AuthProof`], and the host answers with its own [`AuthProof`] so
+//! the viewer knows it did not reach an impostor (a relay or rendezvous
+//! server cannot make one). An unpaired viewer runs the PIN pairing:
 //! [`PairStart`], [`PairReply`], [`PairFinish`]. See
 //! [`renderd_crypto::auth`] for the cryptography.
 //!
@@ -10,8 +12,8 @@
 //! runs in the host and viewer binaries and in tests over in-memory streams.
 
 use renderd_crypto::auth::{
-    connection_proof, verify_connection_proof, Binding, PairingExchange, EXPORTER_LABEL,
-    EXPORTER_LEN,
+    connection_proof, host_connection_proof, verify_connection_proof,
+    verify_host_connection_proof, Binding, PairingExchange, EXPORTER_LABEL, EXPORTER_LEN,
 };
 use renderd_proto::generated::renderd::{
     envelope::Payload, error::Code, AuthChallenge, AuthProof, Envelope, Error as ProtoErrorMsg,
@@ -101,6 +103,10 @@ pub enum AuthFailure {
     /// The viewer is not paired, or its proof is wrong.
     #[error("the host refused this viewer: it is not paired")]
     Unauthorized,
+    /// The peer did not prove it holds the pair token: it is not the host
+    /// this viewer paired with.
+    #[error("the peer could not prove it is the paired host; the connection may be intercepted")]
+    HostNotVerified,
     /// Too many failed attempts.
     #[error("too many wrong PINs: try again in {0} s")]
     LockedOut(u64),
@@ -215,8 +221,11 @@ where
     };
     match reply {
         Payload::AuthProof(AuthProof { proof }) => {
-            if token.is_some_and(|t| verify_connection_proof(&t, &binding, &proof)) {
-                Ok(())
+            if let Some(token) =
+                token.filter(|t| verify_connection_proof(t, &binding, &proof))
+            {
+                let proof = host_connection_proof(&token, &binding).to_vec();
+                send(send_stream, Payload::AuthProof(AuthProof { proof })).await
             } else {
                 send_error(send_stream, Code::AuthFailed, "viewer is not paired").await;
                 Err(AuthFailure::Unauthorized)
@@ -339,7 +348,19 @@ where
     if !challenge.pin_required {
         if let Some(token) = backend.pair_token(host_id) {
             let proof = connection_proof(&token, &binding).to_vec();
-            return send(send_stream, Payload::AuthProof(AuthProof { proof })).await;
+            send(send_stream, Payload::AuthProof(AuthProof { proof })).await?;
+            // Only the real host holds the token. Without this check anyone
+            // on the path could pose as the host and receive this viewer's
+            // input, clipboard and files.
+            return match recv(recv_stream).await? {
+                Payload::AuthProof(AuthProof { proof })
+                    if verify_host_connection_proof(&token, &binding, &proof) =>
+                {
+                    Ok(())
+                }
+                Payload::AuthProof(_) => Err(AuthFailure::HostNotVerified),
+                other => Err(AuthFailure::Protocol(kind(&other))),
+            };
         }
     }
 
@@ -552,9 +573,41 @@ mod tests {
         viewer.tokens.lock().unwrap().insert(HOST, vec![2; 32]);
         let (h, v) = connect(&host, &viewer, 1, 1).await;
         assert_eq!(h, Err(AuthFailure::Unauthorized));
-        // The viewer's part ends after it sends the proof; the host's Error
-        // reaches the viewer's normal SessionConfig read.
-        assert_eq!(v, Ok(()));
+        assert!(matches!(v, Err(AuthFailure::Refused(m)) if m.starts_with("AUTH_FAILED")));
+    }
+
+    #[tokio::test]
+    async fn test_viewer_refuses_a_host_that_cannot_prove_the_token() {
+        // An impostor (say a relay terminating TLS itself) knows the host id
+        // and says no PIN is needed. It cannot answer with a host proof, and
+        // echoing the viewer's own proof back does not pass either.
+        let viewer = Viewer::default();
+        viewer.tokens.lock().unwrap().insert(HOST, vec![2; 32]);
+        let (i, v) = duplex(64 * 1024);
+        let (mut i_r, mut i_w) = split(i);
+        let (mut v_r, mut v_w) = split(v);
+        let impostor = async {
+            let Ok(Payload::AuthProof(AuthProof { proof })) = recv(&mut i_r).await else {
+                panic!("viewer sent no proof");
+            };
+            send(&mut i_w, Payload::AuthProof(AuthProof { proof }))
+                .await
+                .unwrap();
+        };
+        let challenge = AuthChallenge {
+            host_id: HOST.to_string(),
+            pin_required: false,
+        };
+        let viewer_side = answer_challenge(
+            &mut v_r,
+            &mut v_w,
+            &challenge,
+            VIEWER,
+            [1; EXPORTER_LEN],
+            &viewer,
+        );
+        let ((), v) = tokio::join!(impostor, viewer_side);
+        assert_eq!(v, Err(AuthFailure::HostNotVerified));
     }
 
     #[tokio::test]
