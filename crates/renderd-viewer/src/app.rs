@@ -839,9 +839,15 @@ impl App {
                         let mut receiver = DatagramReceiver::new();
 
                         // The host's audio, only when it turned audio on for
-                        // this session. Opening the device can block briefly.
-                        // Without a device the session goes on silent.
-                        let audio = match crate::audio::StreamFormat::for_session(&session_config) {
+                        // this session and this viewer asked for it. Opening
+                        // the device can block briefly. Without a device the
+                        // session goes on silent.
+                        let format = if features.audio {
+                            crate::audio::StreamFormat::for_session(&session_config)
+                        } else {
+                            Ok(None)
+                        };
+                        let audio = match format {
                             Ok(Some(format)) => {
                                 let feed = crate::audio::AudioFeed::new(format);
                                 tokio::task::block_in_place(|| {
