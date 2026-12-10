@@ -822,7 +822,11 @@ mod tests {
         for port in 0..3 {
             let token = table.allocate(now).unwrap();
             assert_eq!(
-                table.handle(&bind_packet(token), addr(&format!("192.0.2.1:{}", 2000 + port)), now),
+                table.handle(
+                    &bind_packet(token),
+                    addr(&format!("192.0.2.1:{}", 2000 + port)),
+                    now
+                ),
                 Action::Bound
             );
         }
@@ -879,9 +883,15 @@ mod tests {
         let second = table.allocate(now).unwrap();
         assert_eq!(table.handle(&bind_packet(first), host, now), Action::Bound);
         assert_eq!(table.handle(&bind_packet(second), host, now), Action::Bound);
-        assert_eq!(table.handle(&bind_packet(second), viewer, now), Action::Paired);
+        assert_eq!(
+            table.handle(&bind_packet(second), viewer, now),
+            Action::Paired
+        );
         // The stranger who later binds `first` is paired with no one.
-        assert_eq!(table.handle(&bind_packet(first), stranger, now), Action::Bound);
+        assert_eq!(
+            table.handle(&bind_packet(first), stranger, now),
+            Action::Bound
+        );
         assert_eq!(table.handle(b"hello", viewer, now), Action::Forward(host));
         assert_eq!(table.handle(b"hello", host, now), Action::Forward(viewer));
         assert_eq!(
@@ -897,7 +907,10 @@ mod tests {
         let (host, viewer) = (addr("192.0.2.1:4433"), addr("192.0.2.3:6000"));
         let first = table.allocate(now).unwrap();
         table.handle(&bind_packet(first), host, now);
-        assert_eq!(table.handle(&bind_packet(first), viewer, now), Action::Paired);
+        assert_eq!(
+            table.handle(&bind_packet(first), viewer, now),
+            Action::Paired
+        );
         let next = table.allocate(now).unwrap();
         assert_eq!(
             table.handle(&bind_packet(next), host, now),
@@ -905,7 +918,13 @@ mod tests {
         );
         let later = now + REBIND_AFTER_IDLE;
         assert_eq!(table.handle(&bind_packet(next), host, later), Action::Bound);
-        assert_eq!(table.stats(), RelayStats { pending: 1, paired: 0 });
+        assert_eq!(
+            table.stats(),
+            RelayStats {
+                pending: 1,
+                paired: 0
+            }
+        );
         assert_eq!(
             table.handle(b"late", viewer, later),
             Action::Drop(DropReason::Unbound)

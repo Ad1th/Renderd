@@ -82,8 +82,9 @@ struct Source {
     last_seen: Instant,
 }
 
-/// The source a limit is kept for: the IPv4 address, or the /64 network of
-/// an IPv6 address. One IPv6 subscriber usually holds a whole /64, so keying
+/// The source a limit is kept for: an IPv4 address or an IPv6 /64 network.
+///
+/// One IPv6 subscriber usually holds a whole /64, so keying
 /// on full addresses would let one machine dodge every per-IP limit and fill
 /// the source table.
 #[must_use]
@@ -93,7 +94,7 @@ pub fn source_key(ip: IpAddr) -> IpAddr {
             let bits = u128::from(v6) & !((1_u128 << 64) - 1);
             IpAddr::V6(std::net::Ipv6Addr::from(bits))
         }
-        v4 => v4,
+        v4 @ IpAddr::V4(_) => v4,
     }
 }
 

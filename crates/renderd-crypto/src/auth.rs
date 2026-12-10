@@ -227,10 +227,11 @@ pub fn verify_connection_proof(token: &[u8], binding: &Binding, proof: &[u8]) ->
     ct_eq(proof, &connection_proof(token, binding))
 }
 
-/// The proof a host sends back after accepting a paired viewer's proof, so
-/// the viewer knows it reached the host it paired with and not a relay or a
-/// rendezvous server posing as it. It uses its own label, so a viewer proof
-/// cannot be echoed back as a host proof.
+/// The proof a host sends back after accepting a paired viewer's proof.
+///
+/// It tells the viewer it reached the host it paired with and not a relay or
+/// a rendezvous server posing as it. It uses its own label, so a viewer
+/// proof cannot be echoed back as a host proof.
 #[must_use]
 pub fn host_connection_proof(token: &[u8], binding: &Binding) -> [u8; 32] {
     hmac(token, &[&binding.bytes(b"renderd/host-proof/v1")])
@@ -319,8 +320,16 @@ mod tests {
         assert!(!verify_connection_proof(&token, &binding(1), &proof[..31]));
         let host_proof = host_connection_proof(&token, &binding(1));
         assert_ne!(host_proof, proof);
-        assert!(verify_host_connection_proof(&token, &binding(1), &host_proof));
+        assert!(verify_host_connection_proof(
+            &token,
+            &binding(1),
+            &host_proof
+        ));
         assert!(!verify_host_connection_proof(&token, &binding(1), &proof));
-        assert!(!verify_host_connection_proof(&token, &binding(2), &host_proof));
+        assert!(!verify_host_connection_proof(
+            &token,
+            &binding(2),
+            &host_proof
+        ));
     }
 }

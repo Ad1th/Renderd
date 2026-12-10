@@ -12,8 +12,8 @@
 //! runs in the host and viewer binaries and in tests over in-memory streams.
 
 use renderd_crypto::auth::{
-    connection_proof, host_connection_proof, verify_connection_proof,
-    verify_host_connection_proof, Binding, PairingExchange, EXPORTER_LABEL, EXPORTER_LEN,
+    connection_proof, host_connection_proof, verify_connection_proof, verify_host_connection_proof,
+    Binding, PairingExchange, EXPORTER_LABEL, EXPORTER_LEN,
 };
 use renderd_proto::generated::renderd::{
     envelope::Payload, error::Code, AuthChallenge, AuthProof, Envelope, Error as ProtoErrorMsg,
@@ -221,9 +221,7 @@ where
     };
     match reply {
         Payload::AuthProof(AuthProof { proof }) => {
-            if let Some(token) =
-                token.filter(|t| verify_connection_proof(t, &binding, &proof))
-            {
+            if let Some(token) = token.filter(|t| verify_connection_proof(t, &binding, &proof)) {
                 let proof = host_connection_proof(&token, &binding).to_vec();
                 send(send_stream, Payload::AuthProof(AuthProof { proof })).await
             } else {
