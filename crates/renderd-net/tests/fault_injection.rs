@@ -384,7 +384,7 @@ async fn run_fault(impairment: Impairment) {
 
     // Clean again: video must come back.
     proxy.set(Impairment::default());
-    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     let clean_from = Instant::now();
     tokio::time::sleep(Duration::from_secs(2)).await;
     let clean_rtt = ping(&mut ping_send, &mut ping_recv, &mut seq, "recovered").await;
