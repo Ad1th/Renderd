@@ -17,7 +17,8 @@ use tokio::task::JoinHandle;
 use crate::code::HostCode;
 use crate::error::RendezvousError;
 use crate::protocol::{
-    read_frame, write_frame, ClientMessage, ErrorKind, RelayOffer, ServerMessage, PROTOCOL_VERSION,
+    read_frame, write_frame, ClientMessage, ErrorKind, RelayOffer, ServerMessage, MAX_LOCAL_ADDRS,
+    PROTOCOL_VERSION,
 };
 
 /// Time allowed to connect to the rendezvous server and get an answer.
@@ -127,9 +128,12 @@ impl IncomingViewer {
     }
 }
 
+/// The reflexive address and at most [`MAX_LOCAL_ADDRS`] local ones. The
+/// server is not trusted to have trimmed the list, and every address costs
+/// packets.
 fn candidates(reflexive: SocketAddr, local: &[SocketAddr]) -> Vec<SocketAddr> {
     let mut out = vec![reflexive];
-    for &addr in local {
+    for &addr in local.iter().take(MAX_LOCAL_ADDRS) {
         if !out.contains(&addr) {
             out.push(addr);
         }
@@ -465,6 +469,18 @@ mod tests {
                 "192.168.1.5:9000".parse().unwrap()
             ]
         );
+    }
+
+    #[test]
+    fn test_candidates_are_bounded() {
+        let viewer = IncomingViewer {
+            viewer_reflexive: "203.0.113.5:9000".parse().unwrap(),
+            viewer_local_addrs: (0..=255_u8)
+                .map(|i| SocketAddr::from(([10, 0, 0, i], 9000)))
+                .collect(),
+            relay: None,
+        };
+        assert_eq!(viewer.candidates().len(), 1 + MAX_LOCAL_ADDRS);
     }
 
     #[test]

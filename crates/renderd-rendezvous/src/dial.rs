@@ -16,6 +16,7 @@ use renderd_net::QuicClient;
 
 use crate::client::PeerInfo;
 use crate::error::RendezvousError;
+use crate::protocol::MAX_LOCAL_ADDRS;
 
 /// Time one direct address has to complete the QUIC handshake.
 pub const DIRECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -106,7 +107,7 @@ impl DialOptions {
 #[must_use]
 pub fn direct_candidates(peer: &PeerInfo) -> Vec<(SocketAddr, PathKind)> {
     let mut out: Vec<(SocketAddr, PathKind)> = Vec::new();
-    for &addr in &peer.host_local_addrs {
+    for &addr in peer.host_local_addrs.iter().take(MAX_LOCAL_ADDRS) {
         if addr != peer.host_reflexive && !out.iter().any(|(a, _)| *a == addr) {
             out.push((addr, PathKind::DirectLan));
         }

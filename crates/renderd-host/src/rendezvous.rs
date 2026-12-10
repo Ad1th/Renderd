@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use renderd_net::QuicServer;
+use renderd_rendezvous::ratelimit::{Rate, TokenBucket};
 use renderd_rendezvous::{
     HostCode, HostRegistration, RegistrationEvent, RelayOffer, RendezvousTarget,
 };
@@ -21,6 +22,14 @@ const RELAY_REBIND_EVERY: Duration = Duration::from_secs(5);
 
 /// How long the relay binding is refreshed while no session starts.
 const RELAY_REBIND_FOR: Duration = Duration::from_secs(30);
+
+/// Viewer notices the host acts on. Each one costs punch packets and maybe a
+/// relay binding, and anyone who knows the code (or the server itself) can
+/// send them, so they are capped.
+const INCOMING_RATE: Rate = Rate {
+    burst: 8,
+    per_minute: 30,
+};
 
 /// Wait before resolving the server's name again after a failure.
 const RESOLVE_RETRY: Duration = Duration::from_secs(30);
@@ -81,6 +90,7 @@ pub async fn run(
     };
 
     let mut registration = HostRegistration::start(Arc::clone(&server), target, code, Vec::new());
+    let mut incoming_budget = TokenBucket::new(INCOMING_RATE, std::time::Instant::now());
     while let Some(event) = registration.next().await {
         match event {
             RegistrationEvent::Registered { reflexive_addr } => {
@@ -99,6 +109,10 @@ pub async fn run(
                 );
                 if !session.is_idle() {
                     tracing::info!("A session is already active; the viewer will be refused");
+                    continue;
+                }
+                if !incoming_budget.try_take(std::time::Instant::now()) {
+                    tracing::warn!("Too many viewers are looking for this host; ignoring one");
                     continue;
                 }
                 let punching = Arc::clone(&server);
