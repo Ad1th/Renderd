@@ -193,6 +193,13 @@ pub const fn map_button(button: WinitButton) -> Option<MouseButton> {
     }
 }
 
+#[derive(Default)]
+struct ShortcutState {
+    macos_shortcuts: bool,
+    command_down: bool,
+    caps_events_are_state: bool,
+}
+
 /// Window input to host [`InputEvent`]s, on the UI thread.
 ///
 /// Inert until [`attach`](Self::attach) gets a sink, which the app does only
@@ -204,10 +211,7 @@ pub struct InputForwarder {
     /// drag may leave the picture, and its moves are clamped to the edge.
     buttons_down: u32,
     coalescer: PointerCoalescer,
-    /// See [`CAPS_EVENTS_ARE_STATE`].
-    caps_events_are_state: bool,
-    macos_shortcuts: bool,
-    command_down: bool,
+    shortcuts: ShortcutState,
     cursor_inside: bool,
     /// A move went into the coalescer and has not come out yet.
     move_pending: bool,
@@ -243,9 +247,11 @@ impl InputForwarder {
             held: HeldInputs::default(),
             buttons_down: 0,
             coalescer: PointerCoalescer::default(),
-            caps_events_are_state: CAPS_EVENTS_ARE_STATE,
-            macos_shortcuts: cfg!(target_os = "macos"),
-            command_down: false,
+            shortcuts: ShortcutState {
+                caps_events_are_state: CAPS_EVENTS_ARE_STATE,
+                macos_shortcuts: cfg!(target_os = "macos"),
+                command_down: false,
+            },
             cursor_inside: false,
             move_pending: false,
             cursor: None,
@@ -313,7 +319,7 @@ impl InputForwarder {
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                self.command_down = modifiers.state().super_key();
+                self.shortcuts.command_down = modifiers.state().super_key();
             }
             WindowEvent::Focused(focused) => self.on_focus(*focused),
             _ => {}
@@ -446,7 +452,14 @@ impl InputForwarder {
         let PhysicalKey::Code(code) = key else {
             return false;
         };
-        if pressed && !repeat && is_local_shortcut(code, self.command_down, self.macos_shortcuts) {
+        if pressed
+            && !repeat
+            && is_local_shortcut(
+                code,
+                self.shortcuts.command_down,
+                self.shortcuts.macos_shortcuts,
+            )
+        {
             self.send_key(0xE3, false, false);
             self.send_key(0xE7, false, false);
             return true;
@@ -460,7 +473,7 @@ impl InputForwarder {
         if code == KeyCode::CapsLock {
             // Caps Lock toggles on the press; its repeats would toggle again.
             if !repeat {
-                for &state in caps_lock_states(pressed, self.caps_events_are_state) {
+                for &state in caps_lock_states(pressed, self.shortcuts.caps_events_are_state) {
                     self.send_key(usage, state, false);
                 }
             }
@@ -514,7 +527,7 @@ impl InputForwarder {
         let was_focused = self.focused;
         self.focused = focused;
         if !focused {
-            self.command_down = false;
+            self.shortcuts.command_down = false;
         }
         if focused || !was_focused || !self.is_enabled() {
             return;
@@ -990,7 +1003,7 @@ mod tests {
         let tap = vec![key_event(0x39, true), key_event(0x39, false)];
         for state_events in [false, true] {
             let (mut fwd, mut source) = attached();
-            fwd.caps_events_are_state = state_events;
+            fwd.shortcuts.caps_events_are_state = state_events;
             // With state events this is Caps turning on, then off; with
             // tap events it is one whole tap.
             fwd.on_key(caps, true, false);
@@ -1026,10 +1039,10 @@ mod tests {
     #[test]
     fn command_q_releases_both_commands_and_stays_local() {
         let (mut fwd, mut source) = attached();
-        fwd.macos_shortcuts = true;
+        fwd.shortcuts.macos_shortcuts = true;
         fwd.on_key(PhysicalKey::Code(KeyCode::SuperLeft), true, false);
         fwd.on_key(PhysicalKey::Code(KeyCode::SuperRight), true, false);
-        fwd.command_down = true;
+        fwd.shortcuts.command_down = true;
         assert!(fwd.on_key(PhysicalKey::Code(KeyCode::KeyQ), true, false));
         assert_eq!(
             drain(&mut source),
@@ -1047,8 +1060,8 @@ mod tests {
     #[test]
     fn command_w_reaches_the_host() {
         let (mut fwd, mut source) = attached();
-        fwd.macos_shortcuts = true;
-        fwd.command_down = true;
+        fwd.shortcuts.macos_shortcuts = true;
+        fwd.shortcuts.command_down = true;
         fwd.on_key(PhysicalKey::Code(KeyCode::SuperLeft), true, false);
         assert!(!fwd.on_key(PhysicalKey::Code(KeyCode::KeyW), true, false));
         fwd.on_key(PhysicalKey::Code(KeyCode::KeyW), false, false);
