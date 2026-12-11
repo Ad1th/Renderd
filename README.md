@@ -432,6 +432,30 @@ the host.
 **Across networks.** See [Connect over the internet](#connect-over-the-internet). Never
 open UDP port 4433 to the internet.
 
+### Connect with a connection code (no server)
+
+Two computers on different networks can connect with no server of your own, no account and
+no VPN. In the app on the sharing computer, open settings and turn on **Connection code**,
+then start sharing. The window shows a code that starts with `RD`. Send it to the other
+computer in any chat, paste it into the address field there and press connect.
+
+The code lists every address the host has: LAN, a cable link between the two computers,
+IPv6, and its public IPv4 address as a free public STUN server (Google or Cloudflare) sees
+it. The viewer dials them all at once. If both computers are behind NAT and nothing answers
+in a few seconds, the viewer shows a **reply code**: send it back and paste it under the
+host's code. The host then punches through both NATs and the session opens. A code only
+carries addresses; the session still needs the PIN the host shows.
+
+On the command line: `renderd-host --invite` prints the code and reads reply codes on
+standard input; `renderd-viewer --invite <code>` dials it and prints the reply code.
+
+Two strict (symmetric) NATs cannot be crossed this way. Then use IPv6 if both networks
+have it, or a rendezvous server with a relay, below.
+
+**A cable between two computers.** Connect a Thunderbolt or USB-C cable that makes a network
+link (a Thunderbolt Bridge on a Mac, a USB4 network on Windows). The computers find each
+other on it like on any network, and the connection code includes the cable's address.
+
 ### Connect over the internet
 
 A host and a viewer on different networks can find each other through a rendezvous server,
