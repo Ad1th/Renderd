@@ -627,7 +627,12 @@ impl App {
                     (conn, crate::remote::Endpoint::Owned(client))
                 };
 
-                tracing::info!(peer = %conn.remote_address(), "QUIC connection established with host");
+                // A dual-stack socket names an IPv4 host ::ffff:a.b.c.d.
+                let peer = {
+                    let addr = conn.remote_address();
+                    std::net::SocketAddr::new(addr.ip().to_canonical(), addr.port())
+                };
+                tracing::info!(%peer, "QUIC connection established with host");
 
                 // The host sizes its virtual display from this and its encoded picture
                 // from this plus its bitrate ceiling, so report the size the viewer

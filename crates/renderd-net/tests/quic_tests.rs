@@ -40,7 +40,11 @@ async fn test_quic_server_client_loopback_handshake() {
 
     let server_conn = server_handle.await.unwrap();
 
-    assert_eq!(client_conn.remote_address(), actual_addr);
+    // The client socket is dual-stack where the computer has IPv6, so it may
+    // name an IPv4 server as ::ffff:a.b.c.d.
+    let remote = client_conn.remote_address();
+    assert_eq!(remote.ip().to_canonical(), actual_addr.ip());
+    assert_eq!(remote.port(), actual_addr.port());
     assert_eq!(server_conn.stable_id(), server_conn.stable_id());
 }
 

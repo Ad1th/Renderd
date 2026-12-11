@@ -109,9 +109,9 @@ async fn test_viewer_reaches_host_through_the_relay() {
         .unwrap()
         .unwrap();
     assert_eq!(path, PathKind::Relay);
-    assert_eq!(session.remote_address(), relay_addr);
+    assert_eq!(canonical(session.remote_address()), relay_addr);
     let host_side = tokio::time::timeout(WAIT, accept).await.unwrap().unwrap();
-    assert_eq!(host_side.remote_address(), relay_addr);
+    assert_eq!(canonical(host_side.remote_address()), relay_addr);
     assert_eq!(
         handle.stats(),
         RelayStats {
@@ -138,4 +138,10 @@ async fn test_viewer_reaches_host_through_the_relay() {
             .unwrap(),
         b"pong"
     );
+}
+
+/// The address with an IPv4-mapped IPv6 address written as IPv4: the
+/// endpoints listen dual-stack where the computer has IPv6.
+fn canonical(addr: std::net::SocketAddr) -> std::net::SocketAddr {
+    std::net::SocketAddr::new(addr.ip().to_canonical(), addr.port())
 }

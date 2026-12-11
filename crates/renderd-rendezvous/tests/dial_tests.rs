@@ -136,7 +136,7 @@ async fn test_viewer_takes_the_lan_path_after_meeting_the_host() {
         .unwrap()
         .unwrap();
     assert_eq!(path, PathKind::DirectLan);
-    assert_eq!(session.remote_address(), lan);
+    assert_eq!(canonical(session.remote_address()), lan);
     let host_side = tokio::time::timeout(WAIT, accept).await.unwrap().unwrap();
     assert_eq!(
         host_side.remote_address().port(),
@@ -191,9 +191,9 @@ async fn test_viewer_falls_back_to_the_relay() {
         .unwrap()
         .unwrap();
     assert_eq!(path, PathKind::Relay);
-    assert_eq!(session.remote_address(), relay_addr);
+    assert_eq!(canonical(session.remote_address()), relay_addr);
     let host_side = tokio::time::timeout(WAIT, accept).await.unwrap().unwrap();
-    assert_eq!(host_side.remote_address(), relay_addr);
+    assert_eq!(canonical(host_side.remote_address()), relay_addr);
 }
 
 #[tokio::test]
@@ -211,4 +211,10 @@ async fn test_no_relay_when_it_is_turned_off() {
         .unwrap()
         .unwrap_err();
     assert!(matches!(err, RendezvousError::Unreachable(_)), "{err}");
+}
+
+/// The address with an IPv4-mapped IPv6 address written as IPv4: the
+/// endpoints listen dual-stack where the computer has IPv6.
+fn canonical(addr: std::net::SocketAddr) -> std::net::SocketAddr {
+    std::net::SocketAddr::new(addr.ip().to_canonical(), addr.port())
 }
