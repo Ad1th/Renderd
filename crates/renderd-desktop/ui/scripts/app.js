@@ -19,6 +19,10 @@ const state = {
   // When the host's current PIN first arrived, to stop showing it once the
   // host has moved on to a new one.
   pinSeen: { pin: null, at: null },
+  // What GitHub said about new releases, and whether one is installing.
+  update: { state: "current" },
+  installing: false,
+  updateError: "",
 };
 
 /** Ticks once a second while a PIN shows, for its countdown. */
@@ -165,11 +169,66 @@ function renderOptions() {
   $("display-input").disabled = running();
 }
 
+/** Label, hover text and action of the update button, or null to hide it. */
+function updateView() {
+  const { update } = state;
+  if (state.updateError) return { label: "Retry update", title: state.updateError, run: "install" };
+  if (state.installing) return { label: "Updating...", title: "", run: null };
+  if (update.state === "ready") {
+    return { label: "Update", title: `Renderd ${update.version} is ready. The app restarts to finish.`, run: "install" };
+  }
+  if (update.state === "manual") {
+    return { label: "Update", title: `Renderd ${update.version} is out. Opens its download page.`, run: "open" };
+  }
+  return null;
+}
+
+function renderUpdate() {
+  // Not while sharing or viewing: an update restarts the app.
+  const view = running() ? null : updateView();
+  const button = $("update-action");
+  button.hidden = !view;
+  if (!view) return;
+  button.textContent = view.label;
+  button.title = view.title;
+  button.disabled = !view.run;
+  button.dataset.run = view.run ?? "";
+}
+
 function render() {
   if (!state.status || !state.settings) return;
   renderStage();
   renderPanel();
+  renderUpdate();
   renderOptions();
+}
+
+async function checkUpdate() {
+  if (!state.settings?.updates?.check) return;
+  try {
+    state.update = await api.checkUpdate();
+  } catch (error) {
+    console.warn(error);
+  }
+  render();
+}
+
+async function runUpdate(run) {
+  if (run === "open") {
+    api.openRelease(state.update.url).catch(console.warn);
+    return;
+  }
+  state.updateError = "";
+  state.installing = true;
+  render();
+  try {
+    // On success the app quits and the new version opens.
+    await api.installUpdate();
+  } catch (error) {
+    state.updateError = String(error);
+  }
+  state.installing = false;
+  render();
 }
 
 /** Takes a new status from the backend. */
@@ -290,6 +349,7 @@ function bind() {
 
   $("copy-address").addEventListener("click", (event) => copy($("address").textContent, event.currentTarget));
   $("copy-logs").addEventListener("click", (event) => copy($("logs").textContent, event.currentTarget));
+  $("update-action").addEventListener("click", (event) => runUpdate(event.currentTarget.dataset.run));
   $("notice-action").addEventListener("click", (event) => {
     if (event.currentTarget.dataset.run === "grant") grantAccess();
   });
@@ -385,6 +445,7 @@ async function main() {
   $("version").textContent = `Renderd ${info.version}`;
   logs.forEach(appendLog);
   onStatus(status);
+  checkUpdate();
 }
 
 main();

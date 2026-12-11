@@ -49,6 +49,7 @@ export function createMock(query) {
     role,
     host: { mode: "extend", smooth: false, port: 4433, display_id: 0, allow_control: false },
     viewer: { fullscreen: false, codec: "auto", recent_hosts: ["192.168.1.20:4433", "10.0.0.7:5000"] },
+    updates: { check: true },
   };
   let status = emptyStatus(role);
 
@@ -142,6 +143,11 @@ export function createMock(query) {
     request_screen_access: () => "denied",
     open_screen_settings: () => null,
     open_accessibility_settings: () => null,
+    // ?update=1.3.0 previews the update notice.
+    check_update: () =>
+      query.get("update") ? { state: "ready", version: query.get("update") } : { state: "current" },
+    install_update: () => new Promise((resolve) => setTimeout(resolve, 1500)),
+    open_release: () => null,
   };
 
   const initial = query.get("phase");

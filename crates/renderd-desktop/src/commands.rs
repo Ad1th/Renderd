@@ -8,12 +8,13 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use renderd_desktop::{launch, sidecar, LogLine, Role, Settings, Status};
 
 use crate::platform::{self, ScreenAccess};
 use crate::state::AppState;
+use crate::updater::{self, UpdateStatus};
 
 /// Facts about this build that the window needs once, at start.
 #[derive(Debug, Clone, Serialize)]
@@ -153,4 +154,38 @@ pub fn open_screen_settings() -> Result<(), String> {
 #[tauri::command]
 pub fn open_accessibility_settings() -> Result<(), String> {
     platform::open_accessibility_settings()
+}
+
+/// Asks GitHub whether a newer release exists.
+#[tauri::command]
+pub async fn check_update() -> UpdateStatus {
+    tauri::async_runtime::spawn_blocking(updater::check)
+        .await
+        .unwrap_or_else(|error| UpdateStatus::Unavailable {
+            reason: error.to_string(),
+        })
+}
+
+/// Downloads, checks and installs the newest release, then quits so the new
+/// version can take this one's place.
+///
+/// # Errors
+/// Returns a sentence for the window. The running app is left as it was.
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(updater::install)
+        .await
+        .map_err(|error| error.to_string())??;
+    app.state::<AppState>().supervisor.shutdown();
+    app.exit(0);
+    Ok(())
+}
+
+/// Opens a release page on GitHub in the browser.
+///
+/// # Errors
+/// Returns a sentence for the window if the page could not be opened.
+#[tauri::command]
+pub fn open_release(url: String) -> Result<(), String> {
+    updater::open_page(&url)
 }

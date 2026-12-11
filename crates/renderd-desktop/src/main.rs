@@ -5,6 +5,7 @@
 mod commands;
 mod platform;
 mod state;
+mod updater;
 
 use renderd_desktop::{Settings, Supervisor, Update};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
@@ -66,6 +67,9 @@ fn main() {
             commands::request_screen_access,
             commands::open_screen_settings,
             commands::open_accessibility_settings,
+            commands::check_update,
+            commands::install_update,
+            commands::open_release,
         ])
         .build(context())
         .expect("the Renderd window could not be created");

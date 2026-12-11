@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 tauri      = { version = "2", features = [] }
 serde      = { workspace = true }
 serde_json = { workspace = true }
+renderd-update = { workspace = true }
+ureq       = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 renderd-sc-sys = { workspace = true }

@@ -29,6 +29,8 @@
         </svg>
         <span class="wordmark">renderd</span>
       </div>
+      <div class="bar-actions">
+      <button id="update-action" class="ghost update-chip" type="button" aria-live="polite" hidden></button>
       <button id="open-settings" class="icon-button" type="button" aria-label="Settings">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <rect x="1" y="3" width="14" height="1" />
@@ -39,6 +41,7 @@
           <rect x="10" y="11" width="3" height="5" />
         </svg>
       </button>
+      </div>
     </header>
 
     <main>
@@ -191,6 +194,15 @@
           </div>
           <div id="portal-row" class="setting-action" hidden>
             <p class="hint">Your desktop asks once for the screen and the mouse and keyboard. Allow remote interaction in its dialog. This needs GNOME or KDE Plasma.</p>
+          </div>
+        </section>
+
+        <section class="setting">
+          <h3>Updates</h3>
+          <p id="update-hint" class="hint">Renderd asks GitHub for a new release when it opens. Updates are checked against Renderd's signing key before they install.</p>
+          <div class="segmented wide" role="radiogroup" aria-label="Check for updates" data-setting="updates.check">
+            <button type="button" role="radio" data-value="false">Off</button>
+            <button type="button" role="radio" data-value="true">On</button>
           </div>
         </section>
 

@@ -22,6 +22,9 @@ export const screenAccess = () => backend.invoke("screen_access");
 export const requestScreenAccess = () => backend.invoke("request_screen_access");
 export const openScreenSettings = () => backend.invoke("open_screen_settings");
 export const openAccessibilitySettings = () => backend.invoke("open_accessibility_settings");
+export const checkUpdate = () => backend.invoke("check_update");
+export const installUpdate = () => backend.invoke("install_update");
+export const openRelease = (url) => backend.invoke("open_release", { url });
 
 /** Calls `handler` with every new status. */
 export const onStatus = (handler) => backend.listen("status", (event) => handler(event.payload));

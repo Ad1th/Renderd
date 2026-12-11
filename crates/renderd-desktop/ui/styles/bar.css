@@ -40,6 +40,26 @@
   letter-spacing: 0.5px;
 }
 
+.bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A new release is ready: small, in the bar, out of the way of the task. */
+.ghost.update-chip {
+  height: 24px;
+  padding: 0 10px;
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.ghost.update-chip:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
 .icon-button {
   display: grid;
   place-items: center;

@@ -131,6 +131,20 @@ pub struct ViewerSettings {
     pub recent_hosts: Vec<String>,
 }
 
+/// How the app keeps itself up to date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Ask GitHub for a newer release each time the app opens.
+    pub check: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
 /// Everything the app saves to disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -141,6 +155,8 @@ pub struct Settings {
     pub host: HostSettings,
     /// Options used when viewing.
     pub viewer: ViewerSettings,
+    /// Update checks.
+    pub updates: UpdateSettings,
 }
 
 /// How many recently used hosts are kept.
@@ -238,6 +254,15 @@ mod tests {
         );
         assert!(!settings.host.smooth);
         assert_eq!(settings.viewer.codec, Codec::Auto);
+    }
+
+    #[test]
+    fn update_checks_are_on_by_default_and_in_old_files() {
+        assert!(Settings::default().updates.check);
+        let path = scratch_file("updates");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"host":{"port":5000}}"#).unwrap();
+        assert!(Settings::load(&path).updates.check);
     }
 
     #[test]
