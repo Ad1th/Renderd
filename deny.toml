@@ -31,6 +31,10 @@ exceptions = [
     # licence is permissive, like MIT.
     { allow = ["BSL-1.0"], crate = "clipboard-win" },
     { allow = ["BSL-1.0"], crate = "error-code" },
+    # Mozilla's list of trusted root certificates, which the desktop app's
+    # update checks (ureq) use for HTTPS to GitHub. CDLA-Permissive-2.0 is a
+    # permissive data licence with no conditions on use.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]
