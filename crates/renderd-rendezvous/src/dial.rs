@@ -130,20 +130,7 @@ pub async fn dial_host(
     options: &DialOptions,
 ) -> Result<(quinn::Connection, PathKind), RendezvousError> {
     let candidates = direct_candidates(peer);
-    let targets: Vec<SocketAddr> = candidates.iter().map(|(addr, _)| *addr).collect();
-
-    let race = race_direct(client, &candidates, options);
-    tokio::pin!(race);
-    let punch = client.punch(&targets);
-    tokio::pin!(punch);
-    let mut punching = true;
-    let direct = loop {
-        tokio::select! {
-            won = &mut race => break won,
-            () = &mut punch, if punching => punching = false,
-        }
-    };
-    if let Some(won) = direct {
+    if let Some(won) = dial_direct(client, &candidates, options).await {
         return Ok(won);
     }
 
@@ -188,6 +175,27 @@ pub async fn dial_host(
         Err(_) => Err(RendezvousError::Unreachable(
             "no direct path worked and the relay did not answer in time".to_string(),
         )),
+    }
+}
+
+/// Punches towards every candidate while a handshake to each runs, and
+/// returns the first connection that completes.
+pub async fn dial_direct(
+    client: &QuicClient,
+    candidates: &[(SocketAddr, PathKind)],
+    options: &DialOptions,
+) -> Option<(quinn::Connection, PathKind)> {
+    let targets: Vec<SocketAddr> = candidates.iter().map(|(addr, _)| *addr).collect();
+    let race = race_direct(client, candidates, options);
+    tokio::pin!(race);
+    let punch = client.punch(&targets);
+    tokio::pin!(punch);
+    let mut punching = true;
+    loop {
+        tokio::select! {
+            won = &mut race => break won,
+            () = &mut punch, if punching => punching = false,
+        }
     }
 }
 

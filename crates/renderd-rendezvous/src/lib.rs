@@ -18,6 +18,7 @@ pub mod client;
 pub mod code;
 pub mod dial;
 pub mod error;
+pub mod invite;
 pub mod protocol;
 pub mod ratelimit;
 pub mod server;
@@ -27,8 +28,9 @@ pub use client::{
     ViewerRendezvous,
 };
 pub use code::{load_or_create_code, load_or_create_code_in, CodeError, HostCode};
-pub use dial::{dial_host, direct_candidates, DialOptions, PathKind};
+pub use dial::{dial_direct, dial_host, direct_candidates, DialOptions, PathKind};
 pub use error::RendezvousError;
+pub use invite::{Invite, InviteError, InviteKind};
 pub use protocol::{
     read_frame, write_frame, ClientMessage, ErrorKind, RelayOffer, ServerMessage, MAX_FRAME_BYTES,
     PROTOCOL_VERSION,

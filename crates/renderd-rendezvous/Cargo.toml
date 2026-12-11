@@ -21,6 +21,7 @@ tracing        = { workspace = true }
 thiserror      = { workspace = true }
 getrandom      = { workspace = true }
 futures-util   = { workspace = true, features = ["alloc"] }
+if-addrs       = "0.15"
 
 [dev-dependencies]
 rcgen          = { workspace = true }
