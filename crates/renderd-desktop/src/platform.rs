@@ -34,6 +34,24 @@ pub const fn screen_access() -> ScreenAccess {
     ScreenAccess::Unneeded
 }
 
+/// Checks, without prompting, whether the host may move the mouse and type.
+/// Only macOS gates this up front.
+#[cfg(target_os = "macos")]
+pub fn accessibility_access() -> ScreenAccess {
+    if renderd_sc_sys::permission::AccessibilityPermission::check().is_granted() {
+        ScreenAccess::Granted
+    } else {
+        ScreenAccess::Denied
+    }
+}
+
+/// Checks, without prompting, whether the host may move the mouse and type.
+/// Only macOS gates this up front.
+#[cfg(not(target_os = "macos"))]
+pub const fn accessibility_access() -> ScreenAccess {
+    ScreenAccess::Unneeded
+}
+
 /// Asks macOS to show its screen recording prompt.
 ///
 /// macOS only shows the prompt once per app. After that this just reports the

@@ -59,6 +59,31 @@ impl ScreenRecordingPermission {
     }
 }
 
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    /// Returns `true` if this process may control the computer (post mouse
+    /// and keyboard events), without prompting.
+    fn AXIsProcessTrusted() -> bool;
+}
+
+/// macOS Accessibility permission, which posting mouse and keyboard events
+/// needs. A host inside the app counts as the app, so the app can check it
+/// for the host before sharing starts.
+pub struct AccessibilityPermission;
+
+impl AccessibilityPermission {
+    /// Checks the Accessibility permission without prompting.
+    #[must_use]
+    pub fn check() -> PermissionStatus {
+        // SAFETY: AXIsProcessTrusted takes no arguments and only reads state.
+        if unsafe { AXIsProcessTrusted() } {
+            PermissionStatus::Granted
+        } else {
+            PermissionStatus::Denied
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
