@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Added
+- **Signed updates in the desktop app.** The app asks GitHub for a new release when it opens,
+  checks the release's `latest.json` against an Ed25519 key built into the app and the file's
+  SHA-256, and installs it with one click (Windows installer run silently, macOS app swapped in
+  place). Off until a signing key is set up: see [SIGNING.md](docs/SIGNING.md). Windows
+  releases are code signed through SignPath Foundation once it is set up; macOS stays free
+  (ad-hoc or self-signed, no notarization).
+- **One click start.** Hosts on the network show as chips on the viewer; the app starts again
+  by itself after the first session (setting "Start when Renderd opens"); macOS warns before
+  control is tried without the Accessibility permission. `renderd-viewer --list-hosts`.
+- **Windows PCs can share their screen.** Windows.Graphics.Capture, GPU encode through FFmpeg
+  8.1 (NVENC, AMF, Quick Sync, Media Foundation), input from the viewer, mDNS. Extend needs the
+  free Virtual Display Driver; without it the PC mirrors. The Windows app gets the full host
+  UI and the installer ships the host. See [WINDOWS-HOST.md](docs/WINDOWS-HOST.md).
+- **Connection codes, no server.** `renderd-host --invite` / the app's "Connection code"
+  setting prints a code with the host's LAN, cable, IPv6 and public (STUN) addresses;
+  `renderd-viewer --invite` dials them all and prints a reply code for hole punching.
+
+### Changed
+- QUIC endpoints listen dual-stack (`[::]`) where the computer has IPv6.
+- Off macOS the app no longer assumes the other computer is a Mac.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added
@@ -594,7 +618,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Ad1th/renderd/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Ad1th/renderd/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Ad1th/renderd/compare/v1.0.0...v1.1.0
 [0.9.0-integration]: https://github.com/Ad1th/renderd/compare/v0.8.0-viewer...v0.9.0-integration
