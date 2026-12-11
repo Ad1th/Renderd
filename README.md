@@ -20,7 +20,7 @@
 Linux (x86_64 and aarch64) is supported as both a viewer and a host. See [Linux](#linux) below and [docs/LINUX.md](docs/LINUX.md).
 
 > [!NOTE]
-> `Renderd` streams a macOS desktop to a Windows viewer end to end: zero-copy `ScreenCaptureKit` capture, `VideoToolbox` hardware HEVC/H.264 encoding, QUIC datagram transport with BBR congestion control, in-order reassembly with retransmit-based loss recovery, delay- and loss-aware adaptive bitrate and resolution, and DXVA hardware decode with a zero-copy `Direct3D11` presenter on Windows. Latest release: **`v1.0.0`**, the first stable release. Current focus: pixel-sharp text and fine detail at every resolution step.
+> `Renderd` streams a macOS desktop to a Windows viewer end to end: zero-copy `ScreenCaptureKit` capture, `VideoToolbox` hardware HEVC/H.264 encoding, QUIC datagram transport with BBR congestion control, in-order reassembly with retransmit-based loss recovery, delay- and loss-aware adaptive bitrate and resolution, and DXVA hardware decode with a zero-copy `Direct3D11` presenter on Windows. Latest release: **`v1.2.0`**. Next release, `v1.3.0` (on `main`, not tagged yet): signed updates inside the app, one click start, Windows PCs that share their screen (with extend through the free Virtual Display Driver), and connection codes that cross networks with no server.
 
 ---
 
@@ -101,7 +101,7 @@ On Linux the same transport and protocol sit on a different media pipeline. The 
 - **`renderd-net`:** QUIC transport engine (`QuicServer` / `QuicClient`), 4-byte length-prefixed control stream framing, non-yielding datagram burst sender, and smooth path RTT telemetry exporter.
 - **`renderd-keychain`:** Platform-agnostic `KeychainStore` interface with macOS Keychain Services (`kSecClassGenericPassword`), Windows Credential Manager (`CredWriteW`/`CredReadW`), and headless mock stores.
 - **`renderd-discovery`:** mDNS peer discovery with macOS Bonjour (`dns_sd.h`), Windows Win32 mDNS (`DnsServiceRegister`/`DnsServiceBrowse`), and static IP resolution fallbacks.
-- **`renderd-host`:** macOS host daemon orchestrating all subsystems via `HostApp::run()`: `CapturePipeline` (zero-copy ScreenCaptureKit frames), `EncodePipeline` (VideoToolbox HEVC hardware encoder with SPSC ring buffer), `ClockController` (vsync pacing from `VsyncReport`), `AbrManager` (dual-timescale bitrate decisions), `HostSession` (`IDLE → PAIRING → CONNECTED → STREAMING` state machine), `NetworkManager`, and `UiManager` (macOS menu bar and user notifications). Runs persistently via SIGINT/SIGTERM signal handler.
+- **`renderd-host`:** host daemon for macOS, Linux and (from v1.3) Windows, orchestrating all subsystems via `HostApp::run()`: `CapturePipeline` (zero-copy ScreenCaptureKit frames), `EncodePipeline` (VideoToolbox HEVC hardware encoder with SPSC ring buffer), `ClockController` (vsync pacing from `VsyncReport`), `AbrManager` (dual-timescale bitrate decisions), `HostSession` (`IDLE → PAIRING → CONNECTED → STREAMING` state machine), `NetworkManager`, and `UiManager` (macOS menu bar and user notifications). Runs persistently via SIGINT/SIGTERM signal handler.
 - **`renderd-viewer`:** Windows viewer display application featuring native `winit` event loop management, Per-Monitor v2 DPI awareness, DXVA hardware decode through Media Foundation (HEVC offered first when the GPU decodes it) with a zero-copy `D3d11Presenter` (software renderer fallback), in-order `ReceiveWindow` that recovers lost fragments via `Nack` retransmit, one-way queuing-delay and jitter estimation, DWM vsync phase reporter (`VsyncReport` via QUIC Stream 0), dual-timescale ABR feedback exporter (`ReactiveStats` at 100 ms / `PeriodicStats` at 500 ms), SPAKE2+ prover pairing UI with PIN entry, reconnect watchdog with mDNS re-discovery, semi-transparent "Reconnecting" status overlay, Windows system tray icon via `Shell_NotifyIcon`, and CI release packaging workflow.
 
 ---
@@ -162,19 +162,23 @@ renderd/
 - [x] **Milestone 8: Viewer Application (`renderd-viewer`)** (`v0.8.0-viewer`)
 - [x] **Milestone 9: End-to-End macOS Integration & Validation** (`v0.9.0-integration`)
 - [x] **Hardening & performance releases:** `v0.9.1-viewer-stabilization`, `v0.9.2-latency-hardening`, `v0.10.0-low-bandwidth`, `v1.0.0` (first stable release)
+- [x] **Feature releases:** `v1.1.0` (Windows installer, Linux), `v1.2.0` (control from the viewer, clipboard, files, audio, rendezvous across networks)
 
 ### Project Feature Roadmap
 
 - [x] **End-to-end macOS streaming** (`ScreenCaptureKit` → `VideoToolbox` HW Encode → QUIC → `VideoToolbox` HW Decode → `SoftRenderer`)
 - [x] **Cross-platform support** (macOS host ↔ Windows MediaFoundation/D3D11 viewer, GPU decode and presentation)
 - [x] **Low-bandwidth & lossy links** (delay-based ABR, adaptive resolution, `Nack` loss recovery, still-screen refinement) (`v0.10.0-low-bandwidth`, `v1.0.0`)
-- [ ] **Sharp text at every resolution** (current focus: encoder/scaler quality for text and fine detail)
+- [x] **Sharp text on a still screen** (re-encode passes and a full-resolution keyframe once the screen stops moving, on every host)
+- [ ] **Full-colour (4:4:4) text** (needs HEVC 4:4:4 decode, which many PCs lack)
 - [x] **Mouse and keyboard control** (off by default, PIN pairing; see [Control the Mac from the PC](#control-the-mac-from-the-pc))
 - [ ] **Touch and pen input** from the viewer
 - [x] **Audio streaming** (host capture on Linux through PipeWire and macOS through ScreenCaptureKit, with playback on every viewer. See [Clipboard, files and audio](#clipboard-files-and-audio))
-- [ ] **Clipboard sync** (Bidirectional text and image pasteboard synchronization)
+- [x] **Clipboard sync** (text and images, both ways; see [Clipboard, files and audio](#clipboard-files-and-audio))
 - [x] **File transfer** (drop a file on the viewer window; host outbox folder; see [Sending files](#sending-files))
-- [ ] **WAN / NAT traversal** (STUN/TURN/ICE signaling fallback for remote network connections)
+- [x] **Across networks** (connection codes with free public STUN and hole punching, IPv6, or your own rendezvous server and relay; see [Connect with a connection code](#connect-with-a-connection-code-no-server))
+- [x] **Windows host** (Windows.Graphics.Capture, GPU encode through FFmpeg, extend with the Virtual Display Driver; see [docs/WINDOWS-HOST.md](docs/WINDOWS-HOST.md))
+- [x] **Signed updates** (the app checks GitHub, verifies an Ed25519 signature, installs; see [docs/SIGNING.md](docs/SIGNING.md))
 - [ ] **Performance optimization** (Zero-copy GPU texture sharing & sub-10ms latency tuning)
 
 ---
@@ -183,8 +187,8 @@ renderd/
 
 | Component | Operating System | Target Architecture |
 |---|---|---|
-| **Renderd Host Daemon** | macOS 13.0+ (Ventura / Sonoma / Sequoia) | `aarch64-apple-darwin` (Apple Silicon) |
-| **Renderd Viewer Client** | Windows 10 or later (primary); Windows 11 supported | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` |
+| **Renderd Host and Viewer** | macOS 13.0+ (Ventura / Sonoma / Sequoia) | `aarch64-apple-darwin` (Apple Silicon) |
+| **Renderd Viewer, and Host from v1.3** | Windows 10 or later (host needs version 2004+) | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` |
 | **Renderd Host and Viewer** | Linux with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 39+, Arch) | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` |
 
 ---
@@ -203,7 +207,7 @@ The script picks the build for your CPU (x86_64 or aarch64), checks it against t
 
 ```bash
 # A specific release
-curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
+curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.2.0
 
 # For all users, under /usr/local (asks for sudo)
 curl -fsSL https://renderd.xyz/install.sh | sh -s -- --system
