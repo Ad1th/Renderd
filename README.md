@@ -40,7 +40,7 @@ Software display extensions between macOS and Windows endpoints have historicall
 
 | Feature / Metric | Apple Sidecar | Luna Display | Sunshine / Moonlight | DeskIn / Duet | **Renderd** |
 |---|---|---|---|---|---|
-| **Host Support** | macOS | macOS / Windows | Windows / Linux | macOS / Windows | **macOS 13+ (Apple Silicon), Linux (x86_64 / ARM64)** |
+| **Host Support** | macOS | macOS / Windows | Windows / Linux | macOS / Windows | **macOS 13+ (Apple Silicon), Windows 10 2004+ (x86_64 / ARM64), Linux (x86_64 / ARM64)** |
 | **Viewer Support** | iPadOS only | iPadOS / Mac / Win | Multi-platform | Multi-platform | **Windows 10+ (x86_64 / ARM64), Linux (x86_64 / ARM64)** |
 | **Protocol Transport** | Proprietary AWDL | Proprietary Wi-Fi/USB | WebRTC / Custom UDP | Cloud Relay / TCP | **QUIC Datagrams / UDP** |
 | **Hardware Video Pipeline** | AVFoundation | Custom Dongle | NVENC / AMF / VAAPI | Software / HW hybrid | **ScreenCaptureKit → D3D12** |
@@ -337,10 +337,17 @@ it starts the host or viewer for you.
 download `renderd-setup-v<version>-x86_64-pc-windows-msvc.exe` (or the `aarch64` one for an
 ARM64 PC) and run it. It installs for your user without administrator rights, adds Renderd
 to the Start menu and opens the app. Pick "all users" on the first page to install into
-Program Files; that install also lets the viewer through Windows Firewall on private
-networks. Remove it from Settings, Apps. If you prefer not to install anything,
-`renderd-windows-v<version>-<target>.zip` holds the same two programs. The files are not
-signed yet, so Windows SmartScreen may ask: click More info, then Run anyway.
+Program Files; that install also lets the viewer and the host through Windows Firewall on
+private networks. Remove it from Settings, Apps. If you prefer not to install anything,
+`renderd-windows-v<version>-<target>.zip` holds the same programs. Releases are code
+signed once the free SignPath Foundation signing is set up (see [docs/SIGNING.md](docs/SIGNING.md));
+until then Windows SmartScreen may ask: click More info, then Run anyway.
+
+**Share a Windows PC.** Since v1.3 a Windows PC can also share its screen. Open settings,
+pick "Shares its screen" under This computer, and press **Start sharing**. Mirror works on
+any PC. Extend needs the free [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases)
+(MIT license); without it the PC mirrors its main screen and the window says so. Details
+are in [docs/WINDOWS-HOST.md](docs/WINDOWS-HOST.md).
 
 ```bash
 cargo build --release -p renderd-desktop -p renderd-host -p renderd-viewer
