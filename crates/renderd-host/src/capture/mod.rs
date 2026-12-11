@@ -8,25 +8,31 @@
 //! it. Each picture is copied out of the compositor's buffer into a raw
 //! frame for the encoder, at no more than the viewer's frame rate. A
 //! generated test pattern can stand in for the screen.
+//!
+//! On Windows, Windows Graphics Capture records a monitor (a virtual one
+//! from the Virtual Display Driver in extend mode), and its frames take the
+//! same path as the Linux ones: pacing, the refiner, then `FFmpeg`.
 
 #[cfg(target_os = "linux")]
 mod convert;
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 mod pacing;
 #[cfg(target_os = "linux")]
 mod pattern;
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 mod pool;
 #[cfg(target_os = "linux")]
 mod portal;
 #[cfg(target_os = "linux")]
 mod screen;
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 mod sink;
 #[cfg(target_os = "linux")]
 mod stream;
 #[cfg(target_os = "linux")]
 mod token;
+#[cfg(target_os = "windows")]
+mod wgc;
 
 #[cfg(target_os = "linux")]
 pub use portal::probe_remote_desktop;
@@ -59,23 +65,32 @@ pub enum CaptureTarget {
     VirtualMonitor,
 }
 
-/// A running Linux capture source.
-#[cfg(target_os = "linux")]
+/// A running Linux or Windows capture source.
+#[cfg(raw_capture)]
 #[derive(Debug)]
 enum Source {
     /// The generated test pattern.
+    #[cfg(target_os = "linux")]
     Pattern(pattern::TestPattern),
     /// The screen, shared by the desktop through its portal.
+    #[cfg(target_os = "linux")]
     Screen(screen::ScreenCapture),
+    /// A monitor, through Windows Graphics Capture.
+    #[cfg(target_os = "windows")]
+    Monitor(wgc::WgcCapture),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 impl Source {
     /// Stops producing frames; none is delivered after this returns.
     fn stop(self) {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Pattern(mut pattern) => pattern.stop(),
+            #[cfg(target_os = "linux")]
             Self::Screen(mut screen) => screen.stop(),
+            #[cfg(target_os = "windows")]
+            Self::Monitor(mut monitor) => monitor.stop(),
         }
     }
 }
@@ -91,14 +106,14 @@ pub struct CapturePipeline {
     #[cfg(target_os = "macos")]
     stream: Option<renderd_sc_sys::ScreenStream>,
     /// The running source of frames.
-    #[cfg(target_os = "linux")]
+    #[cfg(raw_capture)]
     source: Option<Source>,
     /// Shortest time between frames handed to the encoder, shared with the
     /// source's thread.
-    #[cfg(target_os = "linux")]
+    #[cfg(raw_capture)]
     interval: pacing::FrameInterval,
     /// Re-encodes the newest frame once the screen goes still.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", raw_capture))]
     refiner: Option<Arc<crate::refine::StaticRefiner>>,
     /// Whether the next capture also takes the viewer's keyboard and
     /// pointer. On Linux the same portal session grants both.
@@ -128,11 +143,11 @@ impl CapturePipeline {
             is_running: Arc::new(AtomicBool::new(false)),
             #[cfg(target_os = "macos")]
             stream: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(raw_capture)]
             source: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(raw_capture)]
             interval: pacing::FrameInterval::default(),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", raw_capture))]
             refiner: None,
             #[cfg(target_os = "linux")]
             remote_input: false,
@@ -265,10 +280,10 @@ impl CapturePipeline {
             self.refiner = Some(refiner);
         }
 
-        #[cfg(target_os = "linux")]
-        self.start_linux(target, width, height, target_fps, encode_pipeline)?;
+        #[cfg(raw_capture)]
+        self.start_raw(target, width, height, target_fps, encode_pipeline)?;
 
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", raw_capture)))]
         {
             let _ = (target, width, height, target_fps, encode_pipeline);
         }
@@ -277,11 +292,11 @@ impl CapturePipeline {
         Ok(())
     }
 
-    /// Starts the Linux source for `target`, feeding `encode` through a
-    /// refiner at `target_fps` or whatever [`Self::set_target_interval`]
-    /// sets later.
-    #[cfg(target_os = "linux")]
-    fn start_linux(
+    /// Starts the Linux or Windows source for `target`, feeding `encode`
+    /// through a refiner at `target_fps` or whatever
+    /// [`Self::set_target_interval`] sets later.
+    #[cfg(raw_capture)]
+    fn start_raw(
         &mut self,
         target: CaptureTarget,
         width: u32,
@@ -299,7 +314,51 @@ impl CapturePipeline {
         let mut sink = sink::FrameSink::new(encode, Arc::clone(&refiner), self.interval.clone());
         let deliver = move |frame: &crate::frame::RawFrame| sink.deliver(frame);
 
-        let source = match target {
+        let source = Self::open_source(self, target, width, height, target_fps, deliver);
+        match source {
+            Ok(source) => {
+                self.source = Some(source);
+                self.refiner = Some(refiner);
+                Ok(())
+            }
+            Err(e) => {
+                refiner.stop();
+                Err(e)
+            }
+        }
+    }
+
+    /// Opens the Windows source: the monitor `target` names.
+    #[cfg(target_os = "windows")]
+    #[allow(clippy::unused_self, reason = "same signature as on Linux")]
+    fn open_source(
+        &self,
+        target: CaptureTarget,
+        _width: u32,
+        _height: u32,
+        _target_fps: u32,
+        deliver: impl FnMut(&crate::frame::RawFrame) + Send + 'static,
+    ) -> Result<Source, HostError> {
+        let id = match target {
+            CaptureTarget::MainDisplay => 0,
+            CaptureTarget::Display(id) => id,
+        };
+        let monitor = crate::win_display::by_id(id)
+            .ok_or_else(|| HostError::Initialization(format!("Display {id} is not connected")))?;
+        wgc::WgcCapture::start(&monitor, deliver).map(Source::Monitor)
+    }
+
+    /// Opens the Linux source for `target`.
+    #[cfg(target_os = "linux")]
+    fn open_source(
+        &self,
+        target: CaptureTarget,
+        width: u32,
+        height: u32,
+        target_fps: u32,
+        deliver: impl FnMut(&crate::frame::RawFrame) + Send + 'static,
+    ) -> Result<Source, HostError> {
+        match target {
             CaptureTarget::TestPattern => {
                 pattern::TestPattern::start(width, height, self.interval.clone(), deliver)
                     .map(Source::Pattern)
@@ -320,17 +379,6 @@ impl CapturePipeline {
                 screen::ScreenCapture::start(true, input, width, height, target_fps, deliver)
                     .map(Source::Screen)
             }
-        };
-        match source {
-            Ok(source) => {
-                self.source = Some(source);
-                self.refiner = Some(refiner);
-                Ok(())
-            }
-            Err(e) => {
-                refiner.stop();
-                Err(e)
-            }
         }
     }
 
@@ -340,7 +388,7 @@ impl CapturePipeline {
     /// # Errors
     ///
     /// Returns [`HostError::Initialization`] if updating stream pacing fails.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", raw_capture))]
     pub fn set_target_interval(&self, target_interval: Duration) -> Result<(), HostError> {
         #[cfg(target_os = "macos")]
         {
@@ -352,7 +400,7 @@ impl CapturePipeline {
         }
 
         // The source's thread reads the interval before every frame.
-        #[cfg(target_os = "linux")]
+        #[cfg(raw_capture)]
         self.interval.set(target_interval);
 
         Ok(())
@@ -363,7 +411,7 @@ impl CapturePipeline {
     /// # Errors
     ///
     /// This platform has no capture backend, so this does not return an error.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", raw_capture)))]
     pub const fn set_target_interval(&self, _target_interval: Duration) -> Result<(), HostError> {
         Ok(())
     }
@@ -389,7 +437,7 @@ impl CapturePipeline {
             }
         }
 
-        #[cfg(target_os = "linux")]
+        #[cfg(raw_capture)]
         {
             if let Some(source) = self.source.take() {
                 source.stop();

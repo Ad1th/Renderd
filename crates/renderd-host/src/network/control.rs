@@ -30,22 +30,22 @@ pub const AUDIO_CHANNELS: u32 = 2;
 
 /// The codecs this host can encode right now.
 ///
-/// On Linux that depends on the GPU and driver (HEVC needs VA-API or
-/// NVENC), so it is the subset an encoder actually opens for, worked out
-/// once per process.
+/// On Linux and Windows that depends on the GPU and driver (HEVC needs a
+/// hardware encoder), so it is the subset an encoder actually opens for,
+/// worked out once per process.
 fn host_codecs() -> Vec<&'static str> {
-    #[cfg(target_os = "linux")]
+    #[cfg(raw_capture)]
     {
         encodable(renderd_ffmpeg::encodable_codecs())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(raw_capture))]
     {
         HOST_SUPPORTED_CODECS.to_vec()
     }
 }
 
 /// The entries of [`HOST_SUPPORTED_CODECS`] that are in `codecs`.
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 fn encodable(codecs: &[renderd_ffmpeg::Codec]) -> Vec<&'static str> {
     HOST_SUPPORTED_CODECS
         .into_iter()

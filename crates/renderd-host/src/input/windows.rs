@@ -24,6 +24,33 @@ use windows::Win32::UI::WindowsAndMessaging::{
 #[derive(Default)]
 pub struct WindowsInjector {
     wheel: Wheel,
+    /// The display the viewer sees (see `win_display`): 0 for the main one.
+    display_id: u32,
+}
+
+impl WindowsInjector {
+    /// An injector for display `display_id`.
+    pub fn new(display_id: u32) -> Self {
+        Self {
+            wheel: Wheel::default(),
+            display_id,
+        }
+    }
+}
+
+/// The whole virtual desktop, which absolute mouse positions are measured
+/// across.
+fn virtual_desktop() -> Option<DisplayBounds> {
+    // SAFETY: GetSystemMetrics takes these constant metric indexes.
+    let b = unsafe {
+        DisplayBounds::new(
+            f64::from(GetSystemMetrics(SM_XVIRTUALSCREEN)),
+            f64::from(GetSystemMetrics(SM_YVIRTUALSCREEN)),
+            f64::from(GetSystemMetrics(SM_CXVIRTUALSCREEN)),
+            f64::from(GetSystemMetrics(SM_CYVIRTUALSCREEN)),
+        )
+    };
+    b.is_usable().then_some(b)
 }
 
 fn send(input: INPUT) {
@@ -55,21 +82,23 @@ fn mouse(flags: MOUSE_EVENT_FLAGS, data: u32, x: i32, y: i32) {
 }
 
 impl InputInjector for WindowsInjector {
-    // Until capture supports Windows, bounds cover the complete virtual desktop.
+    // The captured monitor, looked up each time so a moved or resized
+    // monitor is followed. The whole desktop if it is gone.
     fn bounds(&self) -> Option<DisplayBounds> {
-        // SAFETY: GetSystemMetrics takes these constant metric indexes.
-        let b = unsafe {
-            DisplayBounds::new(
-                f64::from(GetSystemMetrics(SM_XVIRTUALSCREEN)),
-                f64::from(GetSystemMetrics(SM_YVIRTUALSCREEN)),
-                f64::from(GetSystemMetrics(SM_CXVIRTUALSCREEN)),
-                f64::from(GetSystemMetrics(SM_CYVIRTUALSCREEN)),
-            )
-        };
-        b.is_usable().then_some(b)
+        crate::win_display::by_id(self.display_id)
+            .map(|m| {
+                DisplayBounds::new(
+                    f64::from(m.x),
+                    f64::from(m.y),
+                    f64::from(m.width),
+                    f64::from(m.height),
+                )
+            })
+            .filter(|b| b.is_usable())
+            .or_else(virtual_desktop)
     }
     fn move_to(&mut self, p: Point, _dragging: Option<Button>, _flags: u64) {
-        if let Some((x, y)) = self.bounds().and_then(|b| absolute_point(p, b)) {
+        if let Some((x, y)) = virtual_desktop().and_then(|b| absolute_point(p, b)) {
             mouse(
                 MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
                 0,

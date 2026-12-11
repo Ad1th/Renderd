@@ -238,7 +238,7 @@ pub struct EncodePipeline {
     /// The `FFmpeg` encoder. Encoding runs on the submitting thread, and the
     /// lock is held until the frame's packets are in the ring, so frame ids
     /// follow submission order however many threads submit.
-    #[cfg(target_os = "linux")]
+    #[cfg(raw_capture)]
     session: std::sync::Mutex<Option<renderd_ffmpeg::Encoder>>,
 }
 
@@ -279,7 +279,7 @@ impl EncodePipeline {
             params: std::sync::Mutex::new(None),
             base_size: std::sync::Mutex::new(None),
             resizing: std::sync::Mutex::new(()),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", raw_capture))]
             session: std::sync::Mutex::new(None),
         }
     }
@@ -482,7 +482,7 @@ impl EncodePipeline {
 
     /// Creates a hardware session for `params` and swaps it in. Dropping the
     /// old session waits for its in-flight frames to come out first.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", raw_capture))]
     fn start_session(&self, params: &EncoderParams, bitrate_kbps: u32) -> Result<(), HostError> {
         #[cfg(target_os = "macos")]
         {
@@ -532,7 +532,7 @@ impl EncodePipeline {
             drop(guard);
         }
 
-        #[cfg(target_os = "linux")]
+        #[cfg(raw_capture)]
         {
             let codec = renderd_ffmpeg::Codec::from_name(&params.codec).ok_or_else(|| {
                 HostError::Initialization(format!("Unsupported codec '{}'", params.codec))
@@ -566,7 +566,7 @@ impl EncodePipeline {
         Ok(())
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", raw_capture)))]
     #[expect(clippy::unnecessary_wraps, reason = "same signature on every platform")]
     const fn start_session(
         &self,
@@ -581,7 +581,7 @@ impl EncodePipeline {
     /// `VideoToolbox` output handler does on macOS: frame ids are handed out
     /// here, keyframes are recorded with the gate, and a full ring drops the
     /// frame and asks for a keyframe.
-    #[cfg(target_os = "linux")]
+    #[cfg(raw_capture)]
     fn deliver(&self, packet: renderd_ffmpeg::EncodedPacket) {
         if packet.data.is_empty() {
             return;
@@ -712,7 +712,7 @@ impl EncodePipeline {
         if let Ok(mut params) = self.params.lock() {
             *params = None;
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", raw_capture))]
         if let Ok(mut guard) = self.session.lock() {
             *guard = None;
         }
@@ -805,7 +805,7 @@ impl EncodePipeline {
     ///
     /// Returns [`HostError::Initialization`] if the frame is malformed, no
     /// session is running, or the encoder fails.
-    #[cfg(target_os = "linux")]
+    #[cfg(raw_capture)]
     pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
         use crate::frame::RawFormat;
         use renderd_ffmpeg::InputFormat;
@@ -877,7 +877,7 @@ impl EncodePipeline {
     /// # Errors
     ///
     /// Returns [`HostError::Initialization`] if the frame is malformed.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", raw_capture)))]
     pub fn submit_frame(&self, frame: &crate::frame::RawFrame) -> Result<Submitted, HostError> {
         frame.validate()?;
         if self.link.should_skip_frame(self.current_bitrate()) {
@@ -982,7 +982,7 @@ impl EncodePipeline {
             }
         }
 
-        #[cfg(target_os = "linux")]
+        #[cfg(raw_capture)]
         {
             let mut guard = self
                 .session
@@ -1053,7 +1053,7 @@ impl EncodePipeline {
 /// would overrun it; a rise that large is quality left unused. Smaller
 /// steps, which the rate control loop makes often, wait for the next
 /// keyframe, and the gate paces any requests this makes.
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 fn bitrate_change_needs_keyframe(applied_kbps: u32, new_kbps: u32) -> bool {
     u64::from(applied_kbps.abs_diff(new_kbps)) * 4 >= u64::from(applied_kbps)
 }

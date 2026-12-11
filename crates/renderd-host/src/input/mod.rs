@@ -106,11 +106,11 @@ pub const fn check_permission() -> Result<(), String> {
     Ok(())
 }
 
-/// Replays input over the virtual desktop. The display ID is unused.
+/// Replays input on display `display_id` (0 for the main display).
 #[cfg(target_os = "windows")]
 #[expect(clippy::unnecessary_wraps, reason = "same signature on every platform")]
-pub fn platform_injector(_display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
-    Ok(Box::new(windows::WindowsInjector::default()))
+pub fn platform_injector(display_id: u32) -> Result<Box<dyn InputInjector + Send>, String> {
+    Ok(Box::new(windows::WindowsInjector::new(display_id)))
 }
 
 /// Checks that this host may post input events, without making an injector.

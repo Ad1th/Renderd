@@ -269,7 +269,7 @@ impl RefineSchedule {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", raw_capture))]
 pub use refiner::StaticRefiner;
 
 /// What the refiner keeps of the newest capture, and how a pass hands it to
@@ -313,7 +313,7 @@ mod still {
 
 /// What the refiner keeps of the newest capture, and how a pass hands it to
 /// the encoder again.
-#[cfg(target_os = "linux")]
+#[cfg(raw_capture)]
 mod still {
     use crate::encode::{EncodePipeline, Submitted};
     use crate::error::HostError;
@@ -354,7 +354,7 @@ mod still {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", raw_capture))]
 mod refiner {
     use std::sync::{Arc, Condvar, Mutex, PoisonError};
     use std::thread::JoinHandle;

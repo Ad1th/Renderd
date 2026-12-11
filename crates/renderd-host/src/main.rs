@@ -1,4 +1,4 @@
-//! Entry point of the display mirroring host agent for macOS and Linux.
+//! Entry point of the display mirroring host agent for macOS, Linux and Windows.
 
 mod abr;
 mod app;
@@ -16,12 +16,15 @@ mod input;
 mod latency;
 mod network;
 mod panic;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
+#[cfg(any(target_os = "macos", raw_capture, test))]
 mod refine;
 mod rendezvous;
 mod scale;
 mod session;
 mod ui;
+mod vdd;
+#[cfg(target_os = "windows")]
+mod win_display;
 
 pub use abr::AbrManager;
 pub use app::HostApp;

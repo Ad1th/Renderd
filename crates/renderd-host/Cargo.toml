@@ -4,12 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Display mirroring host agent for macOS and Linux."
+description = "Display mirroring host agent for macOS, Linux and Windows."
 
 [features]
 # Link FFmpeg statically from the prefix in FFMPEG_DIR, as built by
 # tools/ffmpeg-linux/build.sh, for release builds that run without the
-# distribution's FFmpeg. Linux only.
+# distribution's FFmpeg. Linux only; Windows links the FFmpeg DLLs in
+# FFMPEG_DIR and ships them beside renderd-host.exe.
 static-ffmpeg = ["renderd-ffmpeg/static"]
 
 [dependencies]
@@ -45,7 +46,25 @@ renderd-vt-sys   = { workspace = true }
 renderd-sc-sys   = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+renderd-ffmpeg = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_UI_Input_KeyboardAndMouse",
+    # Monitors, their modes and the virtual display.
+    "Win32_Graphics_Gdi",
+    # Windows Graphics Capture of a monitor into Direct3D 11 textures.
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd    = { workspace = true }

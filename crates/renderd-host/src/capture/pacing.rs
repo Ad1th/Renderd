@@ -3,8 +3,9 @@
 //!
 //! On macOS `ScreenCaptureKit` stamps each frame and paces itself to the
 //! `minimumFrameInterval` it is given. On Linux neither the portal's `PipeWire`
-//! stream nor the test pattern does that for us, so both sources stamp their
-//! frames here and drop the ones that come too soon after the last.
+//! stream nor the test pattern does that for us, and on Windows Graphics
+//! Capture sends a frame whenever the screen changes, so those sources stamp
+//! their frames here and drop the ones that come too soon after the last.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -15,11 +16,24 @@ use std::time::{Duration, Instant};
 /// This is the clock `PipeWire` and the compositors time their buffers with,
 /// and like the host time `ScreenCaptureKit` stamps frames with on macOS, it
 /// never jumps when the wall clock is set.
+#[cfg(target_os = "linux")]
 #[must_use]
 pub fn monotonic_ns() -> i64 {
     nix::time::clock_gettime(nix::time::ClockId::CLOCK_MONOTONIC).map_or(0, |now| {
         i64::try_from(Duration::from(now).as_nanos()).unwrap_or(i64::MAX)
     })
+}
+
+/// Nanoseconds since the host started capturing, on a clock that never
+/// jumps. Windows has no `CLOCK_MONOTONIC`; `Instant` is the
+/// `QueryPerformanceCounter` clock, which the capture timestamps are only
+/// compared with.
+#[cfg(not(target_os = "linux"))]
+#[must_use]
+pub fn monotonic_ns() -> i64 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let epoch = *EPOCH.get_or_init(Instant::now);
+    i64::try_from(epoch.elapsed().as_nanos()).unwrap_or(i64::MAX)
 }
 
 /// The shortest time between two frames handed to the encoder, shared between

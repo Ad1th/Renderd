@@ -893,7 +893,32 @@ impl HostApp {
         }
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    /// Chooses what to capture: in extend mode a virtual monitor from the
+    /// Virtual Display Driver, held for the session; otherwise, or when the
+    /// driver is missing, the display to mirror.
+    #[cfg(target_os = "windows")]
+    fn select_capture_target(
+        host_cfg: &renderd_config::HostConfig,
+        _source: CaptureSource,
+        width: u32,
+        height: u32,
+        _fps: u32,
+    ) -> (CaptureTarget, Option<crate::vdd::VirtualDisplay>) {
+        if !host_cfg.extend_display {
+            return (Self::mirror_target(host_cfg), None);
+        }
+        match crate::vdd::VirtualDisplay::create(width, height) {
+            Ok(display) => (CaptureTarget::Display(display.display_id()), Some(display)),
+            Err(e) => {
+                tracing::warn!(
+                    "Extend needs a virtual monitor, and {e}. Mirroring the main display instead."
+                );
+                (Self::mirror_target(host_cfg), None)
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     const fn select_capture_target(
         host_cfg: &renderd_config::HostConfig,
         _source: CaptureSource,
@@ -1020,7 +1045,12 @@ impl HostApp {
 
     /// The mDNS advertiser for this operating system. None is built in here
     /// yet, so viewers must connect with `--host`.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    fn platform_advertiser() -> Box<dyn Advertiser> {
+        Box::new(renderd_discovery::WinDnsAdvertiser::new())
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     fn platform_advertiser() -> Box<dyn Advertiser> {
         tracing::warn!("No mDNS advertiser on this platform; viewers must use --host");
         Box::new(NoAdvertiser)
@@ -1126,14 +1156,18 @@ const fn enforce_pairing_for_rendezvous(config: &mut RenderdConfig) -> bool {
 const LAN_ADDRESS_HINT: &str = "hostname -I";
 
 /// Shell command that prints this machine's LAN address, for the `--host` hint.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 const LAN_ADDRESS_HINT: &str = "ipconfig getifaddr en0";
 
+/// Shell command that prints this machine's LAN address, for the `--host` hint.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+const LAN_ADDRESS_HINT: &str = "ipconfig";
+
 /// Stands in for an mDNS advertiser where the platform has none.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 struct NoAdvertiser;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 impl Advertiser for NoAdvertiser {
     fn register(
         &mut self,
