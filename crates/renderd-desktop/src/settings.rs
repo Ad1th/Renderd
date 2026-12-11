@@ -145,6 +145,36 @@ impl Default for UpdateSettings {
     }
 }
 
+/// What the app does when it opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LaunchSettings {
+    /// Start sharing (or connect to the last host) as soon as the app opens,
+    /// once this computer has had one working session.
+    pub on_open: bool,
+    /// A session has reached streaming at least once. Until then the app
+    /// waits for the first press of the button, so a fresh install never
+    /// shares a screen by itself.
+    pub used_before: bool,
+}
+
+impl Default for LaunchSettings {
+    fn default() -> Self {
+        Self {
+            on_open: true,
+            used_before: false,
+        }
+    }
+}
+
+impl LaunchSettings {
+    /// Whether the app should start a session by itself now.
+    #[must_use]
+    pub const fn starts_on_open(&self) -> bool {
+        self.on_open && self.used_before
+    }
+}
+
 /// Everything the app saves to disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -157,6 +187,8 @@ pub struct Settings {
     pub viewer: ViewerSettings,
     /// Update checks.
     pub updates: UpdateSettings,
+    /// Starting by itself.
+    pub launch: LaunchSettings,
 }
 
 /// How many recently used hosts are kept.
@@ -263,6 +295,18 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, r#"{"host":{"port":5000}}"#).unwrap();
         assert!(Settings::load(&path).updates.check);
+    }
+
+    #[test]
+    fn a_fresh_install_never_starts_by_itself() {
+        let launch = Settings::default().launch;
+        assert!(launch.on_open);
+        assert!(!launch.starts_on_open());
+        let used = LaunchSettings {
+            used_before: true,
+            ..LaunchSettings::default()
+        };
+        assert!(used.starts_on_open());
     }
 
     #[test]

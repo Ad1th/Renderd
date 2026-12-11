@@ -50,6 +50,7 @@ export function createMock(query) {
     host: { mode: "extend", smooth: false, port: 4433, display_id: 0, allow_control: false },
     viewer: { fullscreen: false, codec: "auto", recent_hosts: ["192.168.1.20:4433", "10.0.0.7:5000"] },
     updates: { check: true },
+    launch: { on_open: true, used_before: false },
   };
   let status = emptyStatus(role);
 
@@ -148,6 +149,9 @@ export function createMock(query) {
       query.get("update") ? { state: "ready", version: query.get("update") } : { state: "current" },
     install_update: () => new Promise((resolve) => setTimeout(resolve, 1500)),
     open_release: () => null,
+    find_hosts: () =>
+      query.get("found") === "0" ? [] : [{ id: "a", name: "Studio Mac", address: "192.168.1.20:4433" }],
+    accessibility_access: () => query.get("ax") ?? (platform === "macos" ? "granted" : "unneeded"),
   };
 
   const initial = query.get("phase");

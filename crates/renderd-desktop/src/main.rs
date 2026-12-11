@@ -7,7 +7,7 @@ mod platform;
 mod state;
 mod updater;
 
-use renderd_desktop::{Settings, Supervisor, Update};
+use renderd_desktop::{Phase, Role, Settings, Supervisor, Update};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 use crate::state::AppState;
@@ -26,8 +26,28 @@ fn context() -> tauri::Context {
     tauri::generate_context!()
 }
 
+/// Remembers that this computer has had a working session, so later opens
+/// of the app can start by themselves.
+fn note_streaming(app: &AppHandle, update: &Update) {
+    let Update::Status(status) = update else {
+        return;
+    };
+    if status.phase != Phase::Streaming {
+        return;
+    }
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let mut settings = state.settings();
+    if !settings.launch.used_before {
+        settings.launch.used_before = true;
+        state.replace_settings(settings);
+    }
+}
+
 /// Passes a supervisor update on to the window.
 fn forward(app: &AppHandle, update: Update) {
+    note_streaming(app, &update);
     // Emitting only fails while the app is shutting down, when nobody listens.
     let _ = match update {
         Update::Status(status) => app.emit("status", status),
@@ -46,8 +66,19 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // `renderd --start` goes straight to sharing (or viewing), for login
     // items and shortcuts. A failure shows in the window like any other.
+    let state = app.state::<AppState>();
     if std::env::args().any(|arg| arg == START_FLAG) {
-        let _ = commands::start_session(&app.state::<AppState>(), None, None);
+        let _ = commands::start_session(&state, None, None);
+    } else if state.settings().launch.starts_on_open() {
+        // After the first working session, opening the app is enough: the
+        // host shares again, and the viewer goes back to the last host (or
+        // finds one on the network).
+        let settings = state.settings();
+        let host = match settings.role {
+            Role::Viewer => settings.viewer.recent_hosts.first().cloned(),
+            Role::Host => None,
+        };
+        let _ = commands::start_session(&state, host.as_deref(), None);
     }
     Ok(())
 }
@@ -70,6 +101,8 @@ fn main() {
             commands::check_update,
             commands::install_update,
             commands::open_release,
+            commands::find_hosts,
+            commands::accessibility_access,
         ])
         .build(context())
         .expect("the Renderd window could not be created");

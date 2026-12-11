@@ -19,6 +19,7 @@
 pub mod address;
 pub mod command;
 pub mod event;
+pub mod found;
 pub mod launch;
 pub mod logline;
 pub mod pin;
@@ -35,13 +36,15 @@ pub use renderd_update as update;
 pub use address::normalize_host;
 pub use command::{host_args, viewer_args};
 pub use event::{host_event, viewer_event, Event, Metrics, StreamInfo};
+pub use found::FoundHost;
 pub use launch::{plan, Launch};
 pub use logline::{Level, LogLine};
 pub use pin::{parse_pin, PIN_ENV, PIN_LENGTH};
 pub use problem::{diagnose, diagnose_capture, is_pairing_failure, Problem, ProblemKind};
 pub use role::Role;
 pub use settings::{
-    Codec, DisplayMode, HostSettings, Settings, UpdateSettings, ViewerSettings, DEFAULT_PORT,
+    Codec, DisplayMode, HostSettings, LaunchSettings, Settings, UpdateSettings, ViewerSettings,
+    DEFAULT_PORT,
 };
 pub use sidecar::{locate, locate_installed};
 pub use status::{Phase, Status};

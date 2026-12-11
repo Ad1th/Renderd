@@ -13,6 +13,9 @@ const state = {
   settings: null,
   status: null,
   access: "unneeded",
+  accessibility: "unneeded",
+  // Computers sharing their screen on this network, newest list.
+  found: [],
   bitrates: [],
   typedHostError: "",
   typedPinError: "",
@@ -67,7 +70,10 @@ function renderStats(stats) {
 }
 
 function renderPanel() {
-  const view = describe(state.status, state.access, state.info.platform);
+  const view = describe(state.status, state.access, state.info.platform, {
+    control: state.settings.host.allow_control,
+    accessibility: state.accessibility,
+  });
   document.body.dataset.phase = state.status.phase;
 
   $("eyebrow").textContent = view.eyebrow;
@@ -120,24 +126,46 @@ function renderPin(pin) {
   }
 }
 
-function renderRecent() {
-  const recent = $("recent");
-  recent.replaceChildren(
-    ...state.settings.viewer.recent_hosts.slice(0, 3).map((address) => {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "chip";
-      chip.textContent = address;
-      chip.addEventListener("click", () => {
-        $("host-input").value = address;
-        connect(address);
-      });
-      return chip;
-    }),
-  );
+/** A chip that fills in `address` and connects to it. */
+function hostChip(label, address, found) {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = found ? "chip found" : "chip";
+  chip.textContent = label;
+  chip.title = found ? `On this network at ${address}` : address;
+  chip.addEventListener("click", () => {
+    $("host-input").value = address;
+    connect(address);
+  });
+  return chip;
 }
 
-/** Reads `host.mode` style paths out of the settings. */
+function renderRecent() {
+  // Computers found on the network first, then addresses typed before.
+  const found = state.found.slice(0, 3);
+  const seen = new Set(found.map((host) => host.address));
+  const recent = state.settings.viewer.recent_hosts.filter((address) => !seen.has(address));
+  const chips = [
+    ...found.map((host) => hostChip(host.name, host.address, true)),
+    ...recent.slice(0, Math.max(0, 3 - found.length)).map((address) => hostChip(address, address, false)),
+  ];
+  $("recent").replaceChildren(...chips);
+}
+
+/** Looks for hosts again while this computer waits to view. */
+async function refreshFound() {
+  const waiting = state.settings?.role === "viewer" && state.status && !running();
+  if (waiting && document.visibilityState === "visible") {
+    try {
+      state.found = await api.findHosts();
+    } catch (error) {
+      console.warn(error);
+    }
+    render();
+  }
+  setTimeout(refreshFound, 6000);
+}
+
 function readSetting(path) {
   return path.split(".").reduce((value, key) => value?.[key], state.settings);
 }
@@ -306,7 +334,7 @@ async function connect(host) {
 }
 
 async function refreshAccess() {
-  state.access = await api.screenAccess();
+  [state.access, state.accessibility] = await Promise.all([api.screenAccess(), api.accessibilityAccess()]);
   render();
 }
 
@@ -352,6 +380,7 @@ function bind() {
   $("update-action").addEventListener("click", (event) => runUpdate(event.currentTarget.dataset.run));
   $("notice-action").addEventListener("click", (event) => {
     if (event.currentTarget.dataset.run === "grant") grantAccess();
+    if (event.currentTarget.dataset.run === "accessibility") api.openAccessibilitySettings();
   });
 
   document.querySelectorAll(".segmented[data-setting]").forEach((group) => {
@@ -432,20 +461,22 @@ async function main() {
   await api.onStatus(onStatus);
   await api.onLog(appendLog);
 
-  const [info, settings, status, logs, access] = await Promise.all([
+  const [info, settings, status, logs, access, accessibility] = await Promise.all([
     api.appInfo(),
     api.getSettings(),
     api.getStatus(),
     api.getLogs(),
     api.screenAccess(),
+    api.accessibilityAccess(),
   ]);
-  Object.assign(state, { info, settings, access });
+  Object.assign(state, { info, settings, access, accessibility });
   document.documentElement.dataset.platform = info.platform;
   applyLabels(info.platform);
   $("version").textContent = `Renderd ${info.version}`;
   logs.forEach(appendLog);
   onStatus(status);
   checkUpdate();
+  refreshFound();
 }
 
 main();

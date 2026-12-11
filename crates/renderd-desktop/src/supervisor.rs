@@ -237,14 +237,15 @@ fn piped_command(program: &Path, args: &[String], env: &[(String, String)]) -> C
 
 /// Stops Windows from opening a console window for the child.
 #[cfg(windows)]
-fn hide_console(command: &mut Command) {
+pub fn hide_console(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
+/// Stops Windows from opening a console window for the child.
 #[cfg(not(windows))]
-const fn hide_console(_command: &mut Command) {}
+pub const fn hide_console(_command: &mut Command) {}
 
 impl Supervisor {
     /// Starts `program` with `args` and begins following its output.

@@ -198,6 +198,15 @@
         </section>
 
         <section class="setting">
+          <h3>Start when Renderd opens</h3>
+          <p id="launch-hint" class="hint">After the first time it works, opening Renderd is enough: it starts again by itself.</p>
+          <div class="segmented wide" role="radiogroup" aria-label="Start when Renderd opens" data-setting="launch.on_open">
+            <button type="button" role="radio" data-value="false">Off</button>
+            <button type="button" role="radio" data-value="true">On</button>
+          </div>
+        </section>
+
+        <section class="setting">
           <h3>Updates</h3>
           <p id="update-hint" class="hint">Renderd asks GitHub for a new release when it opens. Updates are checked against Renderd's signing key before they install.</p>
           <div class="segmented wide" role="radiogroup" aria-label="Check for updates" data-setting="updates.check">

@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use serde::Serialize;
 use tauri::{Manager, State};
 
-use renderd_desktop::{launch, sidecar, LogLine, Role, Settings, Status};
+use renderd_desktop::{
+    found, launch, sidecar, supervisor, FoundHost, LogLine, Role, Settings, Status,
+};
 
 use crate::platform::{self, ScreenAccess};
 use crate::state::AppState;
@@ -130,6 +132,12 @@ pub fn screen_access() -> ScreenAccess {
     platform::screen_access()
 }
 
+/// Reports whether the host may move the mouse and type, without prompting.
+#[tauri::command]
+pub fn accessibility_access() -> ScreenAccess {
+    platform::accessibility_access()
+}
+
 /// Shows the macOS screen recording prompt if it has not been shown yet.
 #[tauri::command]
 pub fn request_screen_access() -> ScreenAccess {
@@ -188,4 +196,50 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn open_release(url: String) -> Result<(), String> {
     updater::open_page(&url)
+}
+
+/// Runs `renderd-viewer --list-hosts` and reads what it found.
+fn list_hosts() -> Vec<FoundHost> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let program = sidecar::locate_installed(Role::Viewer)
+        .unwrap_or_else(|| PathBuf::from(sidecar::file_name(Role::Viewer)));
+    let mut command = Command::new(program);
+    command
+        .args(found::list_args())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    supervisor::hide_console(&mut command);
+    let Ok(mut child) = command.spawn() else {
+        return Vec::new();
+    };
+    // The viewer stops by itself; this only guards against one that hangs.
+    let deadline = Instant::now() + Duration::from_secs(found::LIST_SECONDS + 8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Vec::new();
+            }
+        }
+    }
+    let mut stdout = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        use std::io::Read;
+        let _ = pipe.read_to_string(&mut stdout);
+    }
+    found::parse(&stdout)
+}
+
+/// Lists the computers sharing their screen on this network.
+#[tauri::command]
+pub async fn find_hosts() -> Vec<FoundHost> {
+    tauri::async_runtime::spawn_blocking(list_hosts)
+        .await
+        .unwrap_or_default()
 }

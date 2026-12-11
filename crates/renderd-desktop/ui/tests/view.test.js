@@ -228,3 +228,16 @@ test("the PIN fields name the host by platform", () => {
     assert.doesNotMatch(text, /Mac|PC/);
   }
 });
+
+test("control without Accessibility asks for it before sharing", () => {
+  const checks = { control: true, accessibility: "denied" };
+  const view = describe(status("host", "stopped"), "granted", "macos", checks);
+  assert.equal(view.notice.run, "accessibility");
+  assert.equal(describe(status("host", "stopped"), "granted", "macos", { ...checks, control: false }).notice, undefined);
+  assert.equal(describe(status("host", "stopped"), "granted", "macos", { ...checks, accessibility: "granted" }).notice, undefined);
+});
+
+test("missing screen recording outranks missing Accessibility", () => {
+  const view = describe(status("host", "stopped"), "denied", "macos", { control: true, accessibility: "denied" });
+  assert.equal(view.notice.run, "grant");
+});

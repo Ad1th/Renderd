@@ -265,9 +265,11 @@ function ongoing(kind, platform) {
  * `access` is the screen recording state on macOS: sharing cannot work
  * without it, so a notice is added while it is missing. On Linux the desktop
  * asks when sharing starts, so a refusal arrives as a problem instead.
- * `platform` mostly changes what the computers are called.
+ * `platform` mostly changes what the computers are called. `checks` holds
+ * `control` (control from the PC is on) and `accessibility` (the macOS
+ * permission that control needs).
  */
-export function describe(status, access = "unneeded", platform = "windows") {
+export function describe(status, access = "unneeded", platform = "windows", checks = {}) {
   const view = status.role === "host" ? hostView(status, platform) : viewerView(status, platform);
 
   const grant =
@@ -285,6 +287,21 @@ export function describe(status, access = "unneeded", platform = "windows") {
     // A problem that did not end the session, like a dial that will be retried.
     view.notice = ongoing(status.problem.kind, platform) ?? { text: status.problem.title, action: null, run: null };
     if (status.problem.kind === "screen_recording") view.notice = grant;
+  }
+  // Control from the PC needs Accessibility on macOS. Say so before the PC
+  // tries, rather than after nothing happens.
+  if (
+    !view.notice &&
+    status.role === "host" &&
+    checks.control &&
+    checks.accessibility === "denied" &&
+    status.phase !== "streaming"
+  ) {
+    view.notice = {
+      text: "Allow Renderd under Accessibility, so the PC can use this Mac's mouse and keyboard.",
+      action: "Allow",
+      run: "accessibility",
+    };
   }
   return view;
 }
