@@ -268,6 +268,9 @@ impl HostApp {
         txt.insert("height".to_string(), "1080".to_string());
         txt.insert("fps".to_string(), self.config.host.target_fps.to_string());
         txt.insert("id".to_string(), host_id.to_string());
+        if let Some(label) = crate::computer_name::computer_name() {
+            txt.insert("label".to_string(), label);
+        }
 
         let service_record = ServiceRecord {
             host_id,

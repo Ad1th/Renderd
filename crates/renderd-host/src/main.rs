@@ -7,6 +7,7 @@ mod autostart;
 mod capture;
 mod cli;
 mod clock;
+mod computer_name;
 mod encode;
 mod error;
 #[cfg(not(target_os = "macos"))]
