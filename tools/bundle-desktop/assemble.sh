@@ -46,11 +46,23 @@ for binary in renderd renderd-host renderd-viewer; do
 done
 
 cp "${CRATE_DIR}/Info.plist" "${BUNDLE_DIR}/Contents/Info.plist"
+
+# Finder, macOS and the in-app updater read the version from Info.plist, so
+# it follows the workspace version (or VERSION when set by a release).
+if [ -z "${VERSION:-}" ]; then
+  VERSION="$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' "${WORKSPACE_ROOT}/Cargo.toml" | head -n 1)"
+fi
+if [ -n "${VERSION}" ] && [ -x /usr/libexec/PlistBuddy ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "${BUNDLE_DIR}/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" "${BUNDLE_DIR}/Contents/Info.plist"
+fi
 cp "${CRATE_DIR}/icons/icon.icns" "${RESOURCES_DIR}/icon.icns"
 
-# An ad-hoc signature is enough to run locally and gives macOS a stable
-# identity to attach the Screen Recording permission to. Set SIGN_IDENTITY to
-# sign with a real certificate.
+# An ad-hoc signature is enough to run locally. It changes with every build,
+# though, and macOS ties Screen Recording and Accessibility to it, so each new
+# build has to be allowed again. Releases set SIGN_IDENTITY to Renderd's
+# free self-signed certificate (tools/bundle-desktop/make-signing-cert.sh),
+# which keeps the same identity across updates.
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 if command -v codesign >/dev/null 2>&1; then
   codesign --force --deep --sign "${SIGN_IDENTITY}" "${BUNDLE_DIR}"

@@ -15,6 +15,8 @@ on:
 permissions:
   contents: write
   discussions: write
+  # SignPath reads the signing job's details and artifacts.
+  actions: read
 
 jobs:
   prepare-release-notes:
@@ -60,7 +62,8 @@ jobs:
           echo "$EOF" >> $GITHUB_OUTPUT
 
   build-host-mac:
-    name: Build Host (macOS Apple Silicon)
+    name: Build macOS (app and host)
+    needs: prepare-release-notes
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -84,13 +87,61 @@ jobs:
           tar -czvf "${ARCHIVE_DIR}.tar.gz" "${ARCHIVE_DIR}"
           shasum -a 256 "${ARCHIVE_DIR}.tar.gz" > "${ARCHIVE_DIR}.tar.gz.sha256"
 
-      - name: Upload Host Binary Artifact
+      - name: Build the desktop app and the viewer
+        run: cargo build --release --target aarch64-apple-darwin -p renderd-desktop -p renderd-viewer
+
+      - name: Load the signing certificate
+        # A free self-signed certificate keeps one identity across releases,
+        # so macOS keeps Screen Recording allowed after an update. Without the
+        # secret the app is signed ad hoc.
+        env:
+          CERT: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
+        run: |
+          if [ -z "$CERT" ]; then
+            echo "No MACOS_SELF_SIGNED_P12 secret; signing ad hoc."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/renderd.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "SIGN_IDENTITY=Renderd Self-Signed" >> "$GITHUB_ENV"
+
+      - name: Package the app
+        env:
+          VERSION: ${{ needs.prepare-release-notes.outputs.version }}
+          TARGET: aarch64-apple-darwin
+        run: |
+          tools/bundle-desktop/assemble.sh
+          codesign --verify --deep --strict target/bundle/Renderd.app
+          NAME="renderd-macos-v${VERSION}-aarch64"
+          # ditto keeps the bundle's signature and symlinks intact.
+          ditto -c -k --sequesterRsrc --keepParent target/bundle/Renderd.app "${NAME}.zip"
+          mkdir -p dmg-root
+          cp -R target/bundle/Renderd.app dmg-root/
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname "Renderd" -srcfolder dmg-root -ov -format UDZO "${NAME}.dmg"
+          for file in "${NAME}.zip" "${NAME}.dmg"; do
+            shasum -a 256 "$file" > "$file.sha256"
+          done
+
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
         with:
           name: host-macos-aarch64
           path: |
             renderd-host-*.tar.gz
             renderd-host-*.sha256
+            renderd-macos-*.zip
+            renderd-macos-*.dmg
+            renderd-macos-*.sha256
 
   build-viewer-windows:
     name: Build Windows (installer, app and viewer)
@@ -102,6 +153,8 @@ jobs:
       version: ${{ needs.prepare-release-notes.outputs.version }}
       # A manual run builds the tag it names, not the branch it was started from.
       ref: ${{ github.event.inputs.tag_name || github.ref }}
+    # SignPath signing needs its token.
+    secrets: inherit
 
   build-linux:
     name: Build Linux (x86_64 and aarch64)
@@ -133,6 +186,24 @@ jobs:
           echo "Aggregated checksums:"
           cat SHA256SUMS.txt
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Write and sign the update manifest
+        # latest.json names each platform's installer and its SHA-256. The
+        # app installs an update only when update-key.pub verifies
+        # latest.json.sig. Without RENDERD_UPDATE_KEY the release has no
+        # manifest and apps keep running the version they have.
+        env:
+          RENDERD_UPDATE_KEY: ${{ secrets.RENDERD_UPDATE_KEY }}
+          TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
+        run: |
+          if [ -z "$RENDERD_UPDATE_KEY" ]; then
+            echo "::warning::RENDERD_UPDATE_KEY is not set, so this release has no signed update manifest."
+            exit 0
+          fi
+          cargo run --quiet --release -p update-key -- manifest "$TAG" release-assets release-assets/latest.json
+          cargo run --quiet --release -p update-key -- sign release-assets/latest.json
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -147,6 +218,9 @@ jobs:
             release-assets/*.zip
             release-assets/*.deb
             release-assets/*.rpm
+            release-assets/*.dmg
+            release-assets/latest.json
+            release-assets/latest.json.sig
             release-assets/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
