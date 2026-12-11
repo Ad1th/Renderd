@@ -1,5 +1,5 @@
 #!/bin/sh
-# Renderd installer for Linux.
+# Renderd installer for Linux and macOS.
 #
 #   curl -fsSL https://renderd.xyz/install.sh | sh
 #   curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
@@ -10,6 +10,10 @@
 # published SHA256SUMS.txt, and copies the files into place. Nothing outside
 # the install prefix is touched, and every file it writes is listed in a
 # manifest so --uninstall removes exactly those and nothing else.
+#
+# On a Mac it installs Renderd.app into /Applications (or ~/Applications when
+# /Applications is not writable). An app fetched this way is not marked as
+# downloaded, so macOS opens it without the "unidentified developer" block.
 #
 # Options:
 #   --version TAG   install a specific release (v1.1.0 or 1.1.0), default latest
@@ -25,6 +29,7 @@
 #   RENDERD_UNAME_M        machine name to use instead of `uname -m`
 #   RENDERD_LDCONFIG_CMD   command that lists libraries, default `ldconfig -p`
 #   RENDERD_OS_RELEASE     file to read the distribution from
+#   RENDERD_APP_DIR        macOS: folder to put Renderd.app in
 
 set -eu
 
@@ -40,7 +45,7 @@ die() {
 
 usage() {
   cat << 'EOF2'
-Renderd installer for Linux.
+Renderd installer for Linux and macOS.
 
   curl -fsSL https://renderd.xyz/install.sh | sh
   curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
@@ -454,14 +459,93 @@ install_release() {
   check_libraries
 }
 
+# --- macOS -------------------------------------------------------------------
+
+mac_app_dir() {
+  if [ -n "${RENDERD_APP_DIR:-}" ]; then
+    echo "$RENDERD_APP_DIR"
+  elif [ -w /Applications ]; then
+    echo /Applications
+  else
+    echo "$HOME/Applications"
+  fi
+}
+
+install_mac() {
+  machine="${RENDERD_UNAME_M:-$(uname -m)}"
+  [ "$machine" = "arm64" ] || [ "$machine" = "aarch64" ] || die "Renderd for Mac needs Apple silicon (M1 or newer). This Mac is $machine."
+
+  if [ -n "$WANT_VERSION" ]; then
+    tag="v${WANT_VERSION#v}"
+  else
+    say "Looking up the latest release..."
+    tag="$(latest_tag)"
+  fi
+  version="${tag#v}"
+  asset="renderd-macos-v${version}-aarch64.zip"
+  app_dir="$(mac_app_dir)"
+
+  say "Installing Renderd $version into $app_dir"
+  fetch "$DOWNLOAD_BASE/$tag/$asset" "$TMP/$asset" || die "could not download $DOWNLOAD_BASE/$tag/$asset. Releases before v1.3.0 have no Mac app."
+  fetch "$DOWNLOAD_BASE/$tag/SHA256SUMS.txt" "$TMP/SHA256SUMS.txt" || die "could not download SHA256SUMS.txt for $tag"
+  expected="$(grep "  $asset\$" "$TMP/SHA256SUMS.txt" | head -n 1 | cut -d ' ' -f 1)"
+  [ -n "$expected" ] || die "SHA256SUMS.txt has no entry for $asset"
+  actual="$(sha256_of "$TMP/$asset")"
+  [ "$expected" = "$actual" ] || die "checksum mismatch for $asset (expected $expected, got $actual). Nothing was installed."
+  say "Checksum OK."
+
+  mkdir "$TMP/extract"
+  ditto -x -k "$TMP/$asset" "$TMP/extract" || die "could not unpack $asset"
+  [ -x "$TMP/extract/Renderd.app/Contents/MacOS/renderd" ] || die "the archive has no Renderd.app, so it is not a Renderd release"
+  codesign --verify --deep --strict "$TMP/extract/Renderd.app" 2> /dev/null || die "the app's signature is broken. Nothing was installed."
+  # A file fetched by curl is not quarantined, but a proxy or tool may add the
+  # flag; without it macOS opens the app without the Gatekeeper block.
+  xattr -dr com.apple.quarantine "$TMP/extract/Renderd.app" 2> /dev/null || true
+
+  mkdir -p "$app_dir"
+  if [ -e "$app_dir/Renderd.app" ]; then
+    say "Replacing the existing Renderd.app."
+    rm -rf "$app_dir/Renderd.app"
+  fi
+  ditto "$TMP/extract/Renderd.app" "$app_dir/Renderd.app"
+
+  say ""
+  say "Renderd $version is installed in $app_dir/Renderd.app"
+  say "Open it with:  open \"$app_dir/Renderd.app\""
+  say "The app updates itself from now on."
+}
+
+uninstall_mac() {
+  app_dir="$(mac_app_dir)"
+  if [ -e "$app_dir/Renderd.app" ]; then
+    rm -rf "$app_dir/Renderd.app"
+    say "Removed $app_dir/Renderd.app"
+  else
+    say "Renderd.app is not in $app_dir. Nothing to remove."
+  fi
+}
+
 main() {
   setup "$@"
-  if [ "$UNINSTALL" -eq 1 ]; then
-    uninstall
-  else
-    [ "$(uname -s)" = "Linux" ] || die "this installer is for Linux. See https://github.com/$REPO/releases for other systems."
-    install_release
-  fi
+  case "$(uname -s)" in
+    Linux)
+      if [ "$UNINSTALL" -eq 1 ]; then
+        uninstall
+      else
+        install_release
+      fi
+      ;;
+    Darwin)
+      if [ "$UNINSTALL" -eq 1 ]; then
+        uninstall_mac
+      else
+        install_mac
+      fi
+      ;;
+    *)
+      die "this installer is for Linux and macOS. See https://github.com/$REPO/releases for Windows."
+      ;;
+  esac
 }
 
 # Everything is defined above and only runs here, so a download that is cut
