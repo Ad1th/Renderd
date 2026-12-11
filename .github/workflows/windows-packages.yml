@@ -1,6 +1,6 @@
 name: Windows packages
 
-# Builds the Windows desktop app and viewer for x86_64 and aarch64 and packs
+# Builds the Windows desktop app, viewer and host for x86_64 and aarch64 and packs
 # them three ways: an installer (renderd-setup-*.exe), a zip of the app with
 # the viewer, and the viewer-only zip older releases shipped. The x86_64
 # installer is then installed, checked and removed again on the runner.
@@ -98,8 +98,22 @@ jobs:
           $Version = $Version.TrimStart("v")
           "version=$Version" >> $env:GITHUB_OUTPUT
 
-      - name: Build the desktop app and the viewer
-        run: cargo build --release --target ${{ matrix.target }} -p renderd-desktop -p renderd-viewer
+      - name: Get FFmpeg for the host encoder
+        shell: pwsh
+        run: .\tools\package-windows\get-ffmpeg.ps1 -Target ${{ matrix.target }}
+
+      - name: Build the desktop app, the viewer and the host
+        run: >
+          cargo build --release --target ${{ matrix.target }}
+          -p renderd-desktop -p renderd-viewer -p renderd-host
+
+      - name: Put the FFmpeg libraries beside the programs
+        shell: pwsh
+        run: |
+          $BinDir = "target\${{ matrix.target }}\release"
+          foreach ($Name in @("avcodec-*.dll", "avutil-*.dll", "swscale-*.dll", "swresample-*.dll")) {
+            Copy-Item "$env:FFMPEG_DIR\bin\$Name" $BinDir
+          }
 
       - name: Decide on code signing
         id: signing
@@ -193,7 +207,8 @@ jobs:
           # to install anything.
           $AppName = "renderd-windows-v$Version-$Target"
           New-Item -ItemType Directory -Force -Path "stage\$AppName" | Out-Null
-          Copy-Item "$BinDir\renderd.exe", "$BinDir\renderd-viewer.exe" "stage\$AppName\"
+          Copy-Item "$BinDir\renderd.exe", "$BinDir\renderd-viewer.exe", "$BinDir\renderd-host.exe" "stage\$AppName\"
+          Copy-Item "$BinDir\avcodec-*.dll", "$BinDir\avutil-*.dll", "$BinDir\swscale-*.dll", "$BinDir\swresample-*.dll" "stage\$AppName\"
           Compress-Archive -Path "stage\$AppName" -DestinationPath "dist\$AppName.zip"
 
           # The viewer on its own, as in earlier releases.

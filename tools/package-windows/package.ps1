@@ -1,8 +1,8 @@
 # package.ps1 - Builds the Renderd installer for Windows with Inno Setup.
 #
 # Build the binaries first:
-#   cargo build --release --target x86_64-pc-windows-msvc -p renderd-desktop -p renderd-viewer
-# Then:
+#   cargo build --release --target x86_64-pc-windows-msvc -p renderd-desktop -p renderd-viewer -p renderd-host
+# and put the FFmpeg DLLs beside them (get-ffmpeg.ps1 fetches them). Then:
 #   .\tools\package-windows\package.ps1 -Version 1.1.0 -Target x86_64-pc-windows-msvc
 #
 # The installer is written to target\dist. Inno Setup 6.3 or newer must be
@@ -32,9 +32,9 @@ switch ($Target) {
 # Cargo writes the dev profile to a folder named debug.
 $ProfileDir = if ($CargoProfile -eq "dev") { "debug" } else { $CargoProfile }
 $BinDir = "$WorkspaceRoot\target\$Target\$ProfileDir"
-foreach ($Binary in @("renderd.exe", "renderd-viewer.exe")) {
+foreach ($Binary in @("renderd.exe", "renderd-viewer.exe", "renderd-host.exe")) {
     if (-not (Test-Path "$BinDir\$Binary")) {
-        Write-Error "$BinDir\$Binary not found. Build it first: cargo build --profile $CargoProfile --target $Target -p renderd-desktop -p renderd-viewer"
+        Write-Error "$BinDir\$Binary not found. Build it first: cargo build --profile $CargoProfile --target $Target -p renderd-desktop -p renderd-viewer -p renderd-host"
         exit 1
     }
 }

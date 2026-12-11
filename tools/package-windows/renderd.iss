@@ -1,15 +1,17 @@
 ; renderd.iss - Inno Setup script for the Renderd installer on Windows.
 ;
-; The installer puts the desktop app (renderd.exe) and the viewer
-; (renderd-viewer.exe) in one folder, because the app looks for the viewer
-; beside its own executable. It adds a Start menu entry, an optional desktop
+; The installer puts the desktop app (renderd.exe), the viewer
+; (renderd-viewer.exe), the host (renderd-host.exe) and the FFmpeg libraries
+; the host encodes with in one folder, because the app looks for the viewer
+; and the host beside its own executable. It adds a Start menu entry, an optional desktop
 ; icon and an uninstaller.
 ;
 ; Build it with tools\package-windows\package.ps1, which passes these defines:
 ;   AppVersion  version without the leading v, like 1.1.0
 ;   NumericVersion  AppVersion without a suffix like -pr.12
 ;   Arch        x64 or arm64
-;   BinDir      folder that holds renderd.exe and renderd-viewer.exe
+;   BinDir      folder that holds renderd.exe, renderd-viewer.exe,
+;               renderd-host.exe and the FFmpeg DLLs
 ;   OutputDir   folder to write the installer to
 ;   OutputName  installer file name without .exe
 ;   WebView2    path of MicrosoftEdgeWebview2Setup.exe (optional)
@@ -87,6 +89,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#BinDir}\renderd.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinDir}\renderd-viewer.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\renderd-host.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\avcodec-*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\avutil-*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\swscale-*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinDir}\swresample-*.dll"; DestDir: "{app}"; Flags: ignoreversion
 #ifdef WebView2
 Source: "{#WebView2}"; DestDir: "{tmp}"; DestName: "MicrosoftEdgeWebview2Setup.exe"; Flags: deleteafterinstall; Check: NeedsWebView2
 #endif
@@ -106,6 +113,9 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
 ; Remove the rule an earlier install added first, so an upgrade keeps one rule.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd viewer"" program=""{app}\renderd-viewer.exe"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Renderd viewer"" dir=in action=allow program=""{app}\renderd-viewer.exe"" enable=yes profile=private"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+; The host takes connections from viewers, so it gets the same rule.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd host"" program=""{app}\renderd-host.exe"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Renderd host"" dir=in action=allow program=""{app}\renderd-host.exe"" enable=yes profile=private"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\renderd.exe"; Description: "{cm:LaunchProgram,Renderd}"; Flags: nowait postinstall skipifsilent
 ; The app's own updater runs this installer silently with /relaunch=1 and
 ; quits; start the new version when the files are in place.
@@ -113,6 +123,7 @@ Filename: "{app}\renderd.exe"; Flags: nowait skipifnotsilent; Check: RelaunchAft
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd viewer"" program=""{app}\renderd-viewer.exe"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveFirewallRule"; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd host"" program=""{app}\renderd-host.exe"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveHostFirewallRule"; Check: IsAdminInstallMode
 
 [Code]
 const

@@ -79,7 +79,7 @@ function Test-Install([string]$Mode, [string]$App, [string]$UninstallKey, [strin
     Write-Host "==> Install $Mode"
     Invoke-Setup $Mode "$env:TEMP\renderd-install-1.log"
 
-    foreach ($File in @("renderd.exe", "renderd-viewer.exe", "unins000.exe")) {
+    foreach ($File in @("renderd.exe", "renderd-viewer.exe", "renderd-host.exe", "unins000.exe")) {
         Assert-That (Test-Path "$App\$File") "$App\$File is installed"
     }
     Assert-That (Test-Path "$StartMenu\Renderd.lnk") "Start menu entry exists"
@@ -87,6 +87,11 @@ function Test-Install([string]$Mode, [string]$App, [string]$UninstallKey, [strin
 
     Test-NoVcRuntime "$App\renderd.exe"
     Test-NoVcRuntime "$App\renderd-viewer.exe"
+    Test-NoVcRuntime "$App\renderd-host.exe"
+    Assert-That (@(Get-ChildItem "$App\avcodec-*.dll").Count -eq 1) "the FFmpeg libraries are installed"
+
+    $Output = & "$App\renderd-host.exe" --version
+    Assert-That ($LASTEXITCODE -eq 0) "renderd-host --version exits with 0, so it finds the FFmpeg DLLs"
 
     $Output = & "$App\renderd-viewer.exe" --version
     Assert-That ($LASTEXITCODE -eq 0) "renderd-viewer --version exits with 0"
@@ -108,6 +113,7 @@ function Test-Install([string]$Mode, [string]$App, [string]$UninstallKey, [strin
     Invoke-Uninstall $App
     Assert-That (-not (Test-Path "$App\renderd.exe")) "renderd.exe is removed"
     Assert-That (-not (Test-Path "$App\renderd-viewer.exe")) "renderd-viewer.exe is removed"
+    Assert-That (-not (Test-Path "$App\renderd-host.exe")) "renderd-host.exe is removed"
     Assert-That (-not (Test-Path "$StartMenu\Renderd.lnk")) "Start menu entry is removed"
     Assert-That (-not (Test-Path $UninstallKey)) "Settings, Apps entry is removed"
     Assert-That (@(Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue).Count -eq 0) "firewall rule is removed"

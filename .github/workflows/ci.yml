@@ -53,10 +53,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format check
         run: cargo fmt --check
+      - name: Get FFmpeg for the host encoder
+        shell: pwsh
+        run: .\tools\package-windows\get-ffmpeg.ps1 -Target x86_64-pc-windows-msvc
       - name: Clippy
         run: >
           cargo clippy --package renderd-viewer --package renderd-desktop
-          --package renderd-clipboard --package renderd-host -- -D warnings
+          --package renderd-clipboard --package renderd-host --package renderd-ffmpeg
+          -- -D warnings
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
       - name: Test (viewer crates)
