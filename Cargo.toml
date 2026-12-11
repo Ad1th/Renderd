@@ -16,11 +16,13 @@ members = [
     "crates/renderd-clock",
     "crates/renderd-ffmpeg",
     "crates/renderd-clipboard",
+    "crates/renderd-update",
     "crates/renderd-host",
     "crates/renderd-viewer",
     "crates/renderd-desktop",
     "tools/latency-bench",
     "tools/proto-gen",
+    "tools/update-key",
 ]
 
 [workspace.package]
@@ -48,6 +50,7 @@ renderd-clock     = { path = "crates/renderd-clock" }
 renderd-ffmpeg    = { path = "crates/renderd-ffmpeg" }
 renderd-rendezvous = { path = "crates/renderd-rendezvous" }
 renderd-clipboard = { path = "crates/renderd-clipboard" }
+renderd-update    = { path = "crates/renderd-update" }
 
 # External dependencies
 tokio              = { version = "1", features = ["full"] }
@@ -70,6 +73,10 @@ uuid               = { version = "1", features = ["v4", "serde"] }
 p256               = { version = "0.13", features = ["ecdh", "ecdsa"] }
 hmac               = { version = "0.12" }
 sha2               = { version = "0.10" }
+# Ed25519 checks of signed update manifests.
+ring               = { version = "0.17" }
+# HTTPS downloads of app updates from GitHub releases.
+ureq               = { version = "3", default-features = false, features = ["rustls"] }
 hkdf               = { version = "0.12" }
 spake2             = { version = "0.4" }
 getrandom          = { version = "0.3" }
