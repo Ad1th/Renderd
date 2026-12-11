@@ -5,33 +5,66 @@ use rustls::ClientConfig;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use std::time::Duration;
+
 use crate::error::NetError;
 use crate::raw::RawSender;
-use crate::transport::{bind_udp, transport_config};
+use crate::tap::StunWatch;
+use crate::transport::{bind_udp, bind_udp_dual, tapped, transport_config};
 
 /// Wrapper around a [`quinn::Endpoint`] operating as a client.
 pub struct QuicClient {
     endpoint: Endpoint,
     raw: RawSender,
+    stun: StunWatch,
 }
 
 impl QuicClient {
-    /// Binds an unbound client endpoint to a local ephemeral UDP port (`0.0.0.0:0`).
+    /// Binds a client endpoint to an ephemeral UDP port on every address:
+    /// dual-stack IPv6 where the computer has IPv6, IPv4 (`0.0.0.0:0`)
+    /// otherwise.
     ///
     /// # Errors
     /// Returns [`NetError`] if socket binding fails.
     pub fn bind_ephemeral() -> Result<Self, NetError> {
-        let bind_addr = SocketAddr::from(([0, 0, 0, 0], 0));
-        let socket = bind_udp(bind_addr)
+        let socket = bind_udp_dual(SocketAddr::from(([0, 0, 0, 0], 0)))
             .map_err(|e| NetError::Connection(format!("Failed to bind client socket: {e}")))?;
+        Self::from_socket(socket)
+    }
+
+    /// Binds a client endpoint to an ephemeral port on 127.0.0.1, for tests.
+    ///
+    /// # Errors
+    /// Returns [`NetError`] if socket binding fails.
+    pub fn bind_local_v4() -> Result<Self, NetError> {
+        let socket = bind_udp(SocketAddr::from(([127, 0, 0, 1], 0)))
+            .map_err(|e| NetError::Connection(format!("Failed to bind client socket: {e}")))?;
+        Self::from_socket(socket)
+    }
+
+    fn from_socket(socket: std::net::UdpSocket) -> Result<Self, NetError> {
         let raw = RawSender::new(&socket)
             .map_err(|e| NetError::Connection(format!("Failed to clone client socket: {e}")))?;
-        let runtime = quinn::default_runtime()
-            .ok_or_else(|| NetError::Connection("no async runtime available".to_string()))?;
-        let endpoint = Endpoint::new(EndpointConfig::default(), None, socket, runtime)
-            .map_err(|e| NetError::Connection(format!("Failed to bind client endpoint: {e}")))?;
+        let stun = StunWatch::default();
+        let (socket, runtime) = tapped(socket, &stun)
+            .map_err(|e| NetError::Connection(format!("Failed to set up client socket: {e}")))?;
+        let endpoint =
+            Endpoint::new_with_abstract_socket(EndpointConfig::default(), None, socket, runtime)
+                .map_err(|e| {
+                    NetError::Connection(format!("Failed to bind client endpoint: {e}"))
+                })?;
 
-        Ok(Self { endpoint, raw })
+        Ok(Self {
+            endpoint,
+            raw,
+            stun,
+        })
+    }
+
+    /// Asks the STUN `servers` which public address this endpoint's packets
+    /// come from. See [`StunWatch::ask`].
+    pub async fn public_addrs(&self, servers: &[SocketAddr], wait: Duration) -> Vec<SocketAddr> {
+        self.stun.ask(&self.raw, servers, wait).await
     }
 
     /// Initiates a QUIC connection to a remote server address using the specified TLS

@@ -4,15 +4,18 @@ use quinn::{Endpoint, EndpointConfig};
 use rustls::{ClientConfig, ServerConfig};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::error::NetError;
 use crate::raw::RawSender;
-use crate::transport::{bind_udp, transport_config};
+use crate::tap::StunWatch;
+use crate::transport::{bind_udp_dual, tapped, transport_config};
 
 /// Wrapper around a [`quinn::Endpoint`] operating as a server.
 pub struct QuicServer {
     endpoint: Endpoint,
     raw: RawSender,
+    stun: StunWatch,
 }
 
 impl QuicServer {
@@ -43,16 +46,20 @@ impl QuicServer {
         let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
         server_config.transport_config(Arc::new(transport_config(initial_mtu)));
 
-        let socket = bind_udp(addr).map_err(|e| {
+        // 0.0.0.0 becomes a dual-stack [::] socket, so viewers can also
+        // come in over IPv6.
+        let socket = bind_udp_dual(addr).map_err(|e| {
             NetError::Connection(format!("Failed to bind UDP socket on {addr}: {e}"))
         })?;
         let raw = RawSender::new(&socket).map_err(|e| {
             NetError::Connection(format!("Failed to clone UDP socket on {addr}: {e}"))
         })?;
-        let runtime = quinn::default_runtime()
-            .ok_or_else(|| NetError::Connection("no async runtime available".to_string()))?;
+        let stun = StunWatch::default();
+        let (socket, runtime) = tapped(socket, &stun).map_err(|e| {
+            NetError::Connection(format!("Failed to set up UDP socket on {addr}: {e}"))
+        })?;
 
-        let endpoint = Endpoint::new(
+        let endpoint = Endpoint::new_with_abstract_socket(
             EndpointConfig::default(),
             Some(server_config),
             socket,
@@ -64,7 +71,17 @@ impl QuicServer {
             ))
         })?;
 
-        Ok(Self { endpoint, raw })
+        Ok(Self {
+            endpoint,
+            raw,
+            stun,
+        })
+    }
+
+    /// Asks the STUN `servers` which public address this endpoint's packets
+    /// come from. See [`StunWatch::ask`].
+    pub async fn public_addrs(&self, servers: &[SocketAddr], wait: Duration) -> Vec<SocketAddr> {
+        self.stun.ask(&self.raw, servers, wait).await
     }
 
     /// Returns the local socket address this server endpoint is bound to.

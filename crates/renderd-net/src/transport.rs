@@ -122,6 +122,46 @@ pub fn bind_udp(addr: SocketAddr) -> std::io::Result<UdpSocket> {
     Ok(std_socket)
 }
 
+/// Binds like [`bind_udp`], but makes the IPv4 "any" address dual-stack.
+///
+/// The IPv4 "any" address becomes a dual-stack IPv6 "any" socket, so peers
+/// can reach it over IPv6 too (a direct path with no NAT in the way, or a
+/// cable between two computers). Falls back to IPv4 only when this computer
+/// has no IPv6.
+///
+/// # Errors
+/// Returns the I/O error of the IPv4 bind when both fail.
+pub fn bind_udp_dual(addr: SocketAddr) -> std::io::Result<UdpSocket> {
+    if addr.ip() == std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED) {
+        let any6 = SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, addr.port()));
+        match bind_udp(any6) {
+            Ok(socket) => return Ok(socket),
+            Err(e) => tracing::debug!(error = %e, "no IPv6 socket; using IPv4 only"),
+        }
+    }
+    bind_udp(addr)
+}
+
+/// Wraps `socket` for `quinn` with a STUN tap, on the default runtime.
+///
+/// # Errors
+/// Returns an error when there is no async runtime or the socket cannot be
+/// registered with it.
+pub(crate) fn tapped(
+    socket: UdpSocket,
+    watch: &crate::tap::StunWatch,
+) -> std::io::Result<(
+    std::sync::Arc<dyn quinn::AsyncUdpSocket>,
+    std::sync::Arc<dyn quinn::Runtime>,
+)> {
+    let runtime = quinn::default_runtime()
+        .ok_or_else(|| std::io::Error::other("no async runtime available"))?;
+    let inner = runtime.wrap_udp_socket(socket)?;
+    let socket: std::sync::Arc<dyn quinn::AsyncUdpSocket> =
+        std::sync::Arc::new(crate::tap::TappedSocket::new(inner, watch.clone()));
+    Ok((socket, runtime))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

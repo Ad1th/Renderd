@@ -13,6 +13,8 @@ pub mod framing;
 pub mod mock;
 pub mod raw;
 pub mod server;
+pub mod stun;
+pub mod tap;
 pub mod tls;
 pub mod transport;
 
@@ -26,4 +28,5 @@ pub use framing::{recv_control, run_control_writer, send_control};
 pub use mock::MockConnection;
 pub use raw::RawSender;
 pub use server::QuicServer;
+pub use tap::{public_servers, StunWatch};
 pub use tls::{cert_sha256_hex, ClientTlsConfig, ServerTlsConfig, RENDEZVOUS_ALPN, SESSION_ALPN};
