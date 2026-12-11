@@ -5,6 +5,11 @@ name: Windows packages
 # the viewer, and the viewer-only zip older releases shipped. The x86_64
 # installer is then installed, checked and removed again on the runner.
 #
+# Releases are code signed through SignPath Foundation's free signing for
+# open source, once the repository variable SIGNPATH_ORGANIZATION_ID and the
+# secret SIGNPATH_API_TOKEN are set (see docs/SIGNING.md). Without them, and
+# on pull requests, the files stay unsigned.
+#
 # release.yml calls this for tags. Pull requests that touch the Windows
 # packaging run it too, so a release is built the way a pull request was
 # checked.
@@ -96,6 +101,61 @@ jobs:
       - name: Build the desktop app and the viewer
         run: cargo build --release --target ${{ matrix.target }} -p renderd-desktop -p renderd-viewer
 
+      - name: Decide on code signing
+        id: signing
+        shell: pwsh
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          IS_RELEASE: ${{ inputs.version != '' }}
+        run: |
+          $Sign = ($env:ORG -ne "") -and ($env:TOKEN_SET -eq "true") -and ($env:IS_RELEASE -eq "true")
+          "enabled=$($Sign.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if (-not $Sign) { Write-Host "Code signing is off for this run; the files stay unsigned." }
+
+      - name: Collect the programs for signing
+        if: steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path unsigned-bin | Out-Null
+          $BinDir = "target\${{ matrix.target }}\release"
+          Get-ChildItem "$BinDir\renderd*.exe" | Copy-Item -Destination unsigned-bin\
+
+      - name: Upload the programs for signing
+        id: unsigned-bin
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-bin-${{ matrix.target }}
+          path: unsigned-bin/*
+          if-no-files-found: error
+
+      - name: Sign the programs (SignPath)
+        if: steps.signing.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          connector-url: https://githubactions.connectors.signpath.io
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'renderd' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.unsigned-bin.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-bin
+
+      - name: Put the signed programs in place
+        if: steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $BinDir = "target\${{ matrix.target }}\release"
+          Get-ChildItem signed-bin -Recurse -Filter *.exe | ForEach-Object {
+            $Signature = Get-AuthenticodeSignature $_.FullName
+            if ($Signature.Status -ne "Valid") { Write-Error "$($_.Name) is not signed: $($Signature.Status)"; exit 1 }
+            Copy-Item $_.FullName "$BinDir\$($_.Name)" -Force
+          }
+
       - name: Install Inno Setup
         shell: pwsh
         run: |
@@ -142,6 +202,45 @@ jobs:
           Copy-Item "$BinDir\renderd-viewer.exe" "stage\$ViewerName\"
           Compress-Archive -Path "stage\$ViewerName\*" -DestinationPath "dist\$ViewerName.zip"
 
+          Get-ChildItem dist
+
+      - name: Upload the installer for signing
+        id: unsigned-setup
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup-${{ matrix.target }}
+          path: dist/renderd-setup-*.exe
+          if-no-files-found: error
+
+      - name: Sign the installer (SignPath)
+        if: steps.signing.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          connector-url: https://githubactions.connectors.signpath.io
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'renderd' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+
+      - name: Put the signed installer in place
+        if: steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          Get-ChildItem signed-setup -Recurse -Filter renderd-setup-*.exe | ForEach-Object {
+            $Signature = Get-AuthenticodeSignature $_.FullName
+            if ($Signature.Status -ne "Valid") { Write-Error "$($_.Name) is not signed: $($Signature.Status)"; exit 1 }
+            Copy-Item $_.FullName "dist\$($_.Name)" -Force
+          }
+
+      - name: Checksums
+        shell: pwsh
+        run: |
           # Read the folder list first, so the new .sha256 files are not hashed too.
           $Files = @(Get-ChildItem dist -File)
           $Files | ForEach-Object {

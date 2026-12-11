@@ -107,6 +107,9 @@ Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd viewer"" program=""{app}\renderd-viewer.exe"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Renderd viewer"" dir=in action=allow program=""{app}\renderd-viewer.exe"" enable=yes profile=private"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\renderd.exe"; Description: "{cm:LaunchProgram,Renderd}"; Flags: nowait postinstall skipifsilent
+; The app's own updater runs this installer silently with /relaunch=1 and
+; quits; start the new version when the files are in place.
+Filename: "{app}\renderd.exe"; Flags: nowait skipifnotsilent; Check: RelaunchAfterUpdate
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Renderd viewer"" program=""{app}\renderd-viewer.exe"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveFirewallRule"; Check: IsAdminInstallMode
@@ -123,6 +126,12 @@ var
 begin
   Result := RegQueryStringValue(RootKey, SubKey, 'pv', Version)
     and (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+{ True when the app's updater asked for the app to start again. }
+function RelaunchAfterUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
 { Microsoft documents these keys as the way to find the WebView2 runtime. }
