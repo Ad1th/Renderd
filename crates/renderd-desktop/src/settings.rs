@@ -109,6 +109,10 @@ pub struct HostSettings {
     /// reach this host by its code. The host then also asks every new viewer
     /// for a pairing PIN.
     pub rendezvous: Option<String>,
+    /// Show a connection code that lets a viewer on another network connect
+    /// with no server. The host then also asks every new viewer for a
+    /// pairing PIN.
+    pub invite: bool,
 }
 
 impl Default for HostSettings {
@@ -120,6 +124,7 @@ impl Default for HostSettings {
             display_id: 0,
             allow_control: false,
             rendezvous: None,
+            invite: false,
         }
     }
 }

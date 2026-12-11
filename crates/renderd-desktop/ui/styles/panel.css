@@ -118,6 +118,32 @@ h1 {
   letter-spacing: 3px;
 }
 
+/* A connection code is long: let it wrap instead of cutting it off. */
+.code-block .address {
+  height: auto;
+  min-height: 44px;
+}
+
+.code-block code {
+  padding: 8px 0;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.code-block .hint {
+  margin-top: 8px;
+}
+
+.reply {
+  margin-top: 8px;
+}
+
+.reply .ghost {
+  border-width: 0 0 0 1px;
+}
+
 .pin-left {
   padding-right: 14px;
   color: var(--muted);

@@ -89,6 +89,7 @@ function renderPanel() {
 
   renderStats(view.stats);
   renderPin(view.pin);
+  renderCode(view.code);
 
   $("notice").hidden = !view.notice;
   if (view.notice) {
@@ -127,6 +128,37 @@ function renderPin(pin) {
     clearInterval(pinTimer);
     pinTimer = null;
   }
+}
+
+/** The connection or reply code, with the field for a reply on the host. */
+function renderCode(code) {
+  $("code-row").hidden = !code;
+  if (!code) {
+    state.replyError = "";
+    return;
+  }
+  $("code-label").textContent = code.label;
+  $("code").textContent = code.text;
+  $("code-hint").textContent = code.hint;
+  $("reply-row").hidden = !code.reply;
+  $("reply-error").hidden = !state.replyError;
+  $("reply-error").textContent = state.replyError ?? "";
+}
+
+/** Hands the pasted reply code to the host. */
+async function sendReply() {
+  const code = $("reply-input").value.trim();
+  if (!code) return;
+  try {
+    await api.sendReply(code);
+    state.replyError = "";
+    $("reply-input").value = "";
+    $("send-reply").textContent = "Sent";
+    setTimeout(() => ($("send-reply").textContent = "Use"), 1500);
+  } catch (error) {
+    state.replyError = String(error);
+  }
+  render();
 }
 
 /** A chip that fills in `address` and connects to it. */
@@ -379,6 +411,11 @@ function bind() {
   });
 
   $("copy-address").addEventListener("click", (event) => copy($("address").textContent, event.currentTarget));
+  $("copy-code").addEventListener("click", (event) => copy($("code").textContent, event.currentTarget));
+  $("send-reply").addEventListener("click", sendReply);
+  $("reply-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) sendReply();
+  });
   $("copy-logs").addEventListener("click", (event) => copy($("logs").textContent, event.currentTarget));
   $("update-action").addEventListener("click", (event) => runUpdate(event.currentTarget.dataset.run));
   $("notice-action").addEventListener("click", (event) => {

@@ -27,6 +27,20 @@ pub fn normalize_host(input: &str) -> Result<String, String> {
     ))
 }
 
+/// Whether `text` is a connection code (it starts with `RD` and is long)
+/// rather than an address. The viewer checks the code itself.
+#[must_use]
+pub fn is_connection_code(text: &str) -> bool {
+    let text = text.trim();
+    text.len() > 20
+        && text
+            .get(..2)
+            .is_some_and(|start| start.eq_ignore_ascii_case("RD"))
+}
+
+/// Environment variable that hands the viewer a connection code.
+pub const INVITE_ENV: &str = "RENDERD_INVITE";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,6 +59,14 @@ mod tests {
     fn ipv6_addresses_are_accepted() {
         assert_eq!(normalize_host("::1").unwrap(), "[::1]:4433");
         assert_eq!(normalize_host("[::1]:9000").unwrap(), "[::1]:9000");
+    }
+
+    #[test]
+    fn connection_codes_are_told_from_addresses() {
+        assert!(is_connection_code(" RD-04002-16000-1044E-BDMT0 "));
+        assert!(is_connection_code("rd04002160001044ebdmt0"));
+        assert!(!is_connection_code("192.168.1.20"));
+        assert!(!is_connection_code("RD"));
     }
 
     #[test]

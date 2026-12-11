@@ -1,6 +1,6 @@
 //! Deciding what to run when the user presses start.
 
-use crate::address::normalize_host;
+use crate::address::{is_connection_code, normalize_host, INVITE_ENV};
 use crate::command::{host_args, viewer_args};
 use crate::pin::{parse_pin, PIN_ENV};
 use crate::role::Role;
@@ -45,20 +45,25 @@ pub fn plan(
             env: Vec::new(),
         }),
         Role::Viewer => {
-            let host = typed_host
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
+            let typed = typed_host.map(str::trim).filter(|text| !text.is_empty());
+            // A connection code goes to the viewer whole; it is not a host
+            // to remember.
+            let code = typed.filter(|text| is_connection_code(text));
+            let host = typed
+                .filter(|_| code.is_none())
                 .map(normalize_host)
                 .transpose()?;
             let pin = typed_pin.map(parse_pin).transpose()?.flatten();
+            let env = pin
+                .map(|pin| (PIN_ENV.to_string(), pin))
+                .into_iter()
+                .chain(code.map(|code| (INVITE_ENV.to_string(), code.to_string())))
+                .collect();
             Ok(Launch {
                 role: Role::Viewer,
                 args: viewer_args(&settings.viewer, host.as_deref()),
                 host,
-                env: pin
-                    .map(|pin| (PIN_ENV.to_string(), pin))
-                    .into_iter()
-                    .collect(),
+                env,
             })
         }
     }
@@ -100,6 +105,18 @@ mod tests {
             assert_eq!(launch.host, None);
             assert!(!launch.args.contains(&"--host".to_string()));
         }
+    }
+
+    #[test]
+    fn a_connection_code_goes_to_the_viewer_and_is_not_remembered() {
+        let code = "RD-04002-16000-1044E-BDMT0";
+        let launch = plan(&settings(Role::Viewer), Some(code), None).unwrap();
+        assert_eq!(launch.host, None);
+        assert!(!launch.args.contains(&"--host".to_string()));
+        assert_eq!(
+            launch.env,
+            [("RENDERD_INVITE".to_string(), code.to_string())]
+        );
     }
 
     #[test]

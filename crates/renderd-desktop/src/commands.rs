@@ -120,6 +120,25 @@ pub fn start(
     start_session(&state, host.as_deref(), pin.as_deref())
 }
 
+/// Passes a viewer's reply code to the running host, which then opens the
+/// way to that viewer through both NATs.
+///
+/// # Errors
+/// Returns a sentence for the window when the text is not a reply code or
+/// no host is running.
+#[tauri::command]
+pub fn send_reply(state: State<'_, AppState>, code: String) -> Result<(), String> {
+    let code = code.trim();
+    if !renderd_desktop::address::is_connection_code(code) {
+        return Err(
+            "Paste the reply code the other computer shows. It starts with RD.".to_string(),
+        );
+    }
+    // One line only: the host reads a line per code.
+    let code: String = code.chars().filter(|c| !c.is_control()).collect();
+    state.supervisor.send_line(&format!("reply {code}"))
+}
+
 /// Stops the running session.
 #[tauri::command]
 pub fn stop(state: State<'_, AppState>) {

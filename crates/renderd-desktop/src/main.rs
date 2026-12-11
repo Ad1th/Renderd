@@ -94,6 +94,7 @@ fn main() {
             commands::get_logs,
             commands::start,
             commands::stop,
+            commands::send_reply,
             commands::screen_access,
             commands::request_screen_access,
             commands::open_screen_settings,

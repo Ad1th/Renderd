@@ -129,11 +129,15 @@ export function createMock(query) {
     get_status: () => status,
     get_logs: () => [],
     start: ({ host }) => {
-      if (host && !/^[\d.:[\]a-f]+$/i.test(host.trim())) {
+      if (host && !/^rd/i.test(host.trim()) && !/^[\d.:[\]a-f]+$/i.test(host.trim())) {
         throw `"${host.trim()}" is not an address. It should look like 192.168.1.20 or 192.168.1.20:4433.`;
       }
       run();
       return status;
+    },
+    send_reply: ({ code }) => {
+      if (!/^rd/i.test(code.trim())) throw "Paste the reply code the other computer shows. It starts with RD.";
+      return null;
     },
     stop: () => {
       clear();

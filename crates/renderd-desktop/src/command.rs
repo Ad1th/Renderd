@@ -40,6 +40,9 @@ pub fn host_args(settings: &HostSettings) -> Vec<String> {
         args.push("--remote-input".to_string());
     }
     // Pairing is forced by the host here too.
+    if settings.invite {
+        args.push("--invite".to_string());
+    }
     if let Some(server) = settings
         .rendezvous
         .as_deref()

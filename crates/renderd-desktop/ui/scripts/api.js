@@ -18,6 +18,7 @@ export const getStatus = () => backend.invoke("get_status");
 export const getLogs = () => backend.invoke("get_logs");
 export const start = (host, pin) => backend.invoke("start", { host: host ?? null, pin: pin ?? null });
 export const stop = () => backend.invoke("stop");
+export const sendReply = (code) => backend.invoke("send_reply", { code });
 export const screenAccess = () => backend.invoke("screen_access");
 export const requestScreenAccess = () => backend.invoke("request_screen_access");
 export const openScreenSettings = () => backend.invoke("open_screen_settings");

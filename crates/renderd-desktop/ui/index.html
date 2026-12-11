@@ -70,6 +70,27 @@
           <button id="copy-address" class="ghost" type="button">Copy</button>
         </div>
 
+        <div id="code-row" class="pin code-block" hidden>
+          <p id="code-label" class="pin-label">Connection code</p>
+          <div class="address">
+            <code id="code"></code>
+            <button id="copy-code" class="ghost" type="button">Copy</button>
+          </div>
+          <p id="code-hint" class="hint"></p>
+          <div id="reply-row" class="field reply" hidden>
+            <input
+              id="reply-input"
+              type="text"
+              placeholder="Paste the reply code here"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+            />
+            <button id="send-reply" class="ghost" type="button">Use</button>
+          </div>
+          <p id="reply-error" class="field-error" role="alert" hidden></p>
+        </div>
+
         <div id="pin-row" class="pin" hidden>
           <p id="pin-for" class="pin-label">PIN for the PC</p>
           <div class="address">
@@ -107,7 +128,7 @@
             <input
               id="host-input"
               type="text"
-              placeholder="Leave empty to find it for you"
+              placeholder="Empty to find it, or paste a code"
               spellcheck="false"
               autocomplete="off"
               autocapitalize="off"
@@ -194,6 +215,15 @@
           </div>
           <div id="portal-row" class="setting-action" hidden>
             <p class="hint">Your desktop asks once for the screen and the mouse and keyboard. Allow remote interaction in its dialog. This needs GNOME or KDE Plasma.</p>
+          </div>
+        </section>
+
+        <section class="setting" data-role="host">
+          <h3>Connection code</h3>
+          <p class="hint">For a computer on another network, with no server and no account. Renderd asks a free public STUN server for this network's address and shows a code to send. Viewers then also need a PIN.</p>
+          <div class="segmented wide" role="radiogroup" aria-label="Connection code" data-setting="host.invite">
+            <button type="button" role="radio" data-value="false">Off</button>
+            <button type="button" role="radio" data-value="true">On</button>
           </div>
         </section>
 

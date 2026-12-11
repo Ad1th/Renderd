@@ -253,6 +253,29 @@ function viewerView(status, platform) {
   }
 }
 
+/**
+ * The connection code (host) or reply code (viewer) and what to do with it,
+ * while the session waits for the other side.
+ */
+function codeView(status, platform) {
+  if (!status.code) return null;
+  const other = peer(platform);
+  if (status.role === "host") {
+    return {
+      text: status.code,
+      label: "Connection code",
+      hint: `On another network, send this code to the ${other} and paste it there. If it does not connect, the ${other} shows a reply code: paste it below.`,
+      reply: true,
+    };
+  }
+  return {
+    text: status.code,
+    label: "Reply code",
+    hint: `Not connected after a few seconds? Send this code back and paste it on the ${other}.`,
+    reply: false,
+  };
+}
+
 /** One line describing the stream, like "2560x1440 at 60 fps, HEVC". */
 function streamLine(status) {
   const stream = status.stream;
@@ -323,6 +346,7 @@ export function describe(status, access = "unneeded", platform = "macos", checks
 
   // The host asks a new viewer for this PIN when control from the PC is on.
   view.pin = status.role === "host" && live ? (status.pin ?? null) : null;
+  view.code = live && status.phase !== "streaming" ? codeView(status, platform) : null;
 
   if (status.role === "host" && access === "denied" && status.phase !== "streaming") {
     view.notice = grant;

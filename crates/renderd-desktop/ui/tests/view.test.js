@@ -259,3 +259,19 @@ test("missing screen recording outranks missing Accessibility", () => {
   const view = describe(status("host", "stopped"), "denied", "macos", { control: true, accessibility: "denied" });
   assert.equal(view.notice.run, "grant");
 });
+
+test("a waiting host shows its connection code and a field for the reply", () => {
+  const view = describe(status("host", "waiting", { code: "RD-ABCDE-FGHJK" }), "unneeded", "windows");
+  assert.equal(view.code.text, "RD-ABCDE-FGHJK");
+  assert.equal(view.code.reply, true);
+  assert.match(view.code.hint, /other computer/);
+});
+
+test("a dialling viewer shows its reply code, and no code once live", () => {
+  const dialling = describe(status("viewer", "connecting", { code: "RD-REPLY" }), "unneeded", "macos");
+  assert.equal(dialling.code.label, "Reply code");
+  assert.equal(dialling.code.reply, false);
+  const live = describe(status("viewer", "streaming", { code: "RD-REPLY", metrics: METRICS }));
+  assert.equal(live.code, null);
+  assert.equal(describe(status("host", "waiting")).code, null);
+});

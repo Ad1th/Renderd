@@ -28,6 +28,9 @@ pub const LOG_CAPACITY: usize = 400;
 
 /// Something the window should hear about.
 #[derive(Debug, Clone, PartialEq)]
+// A status is larger than a log line, but both are short-lived and rare
+// next to the work of the child; boxing would only add an allocation.
+#[allow(clippy::large_enum_variant)]
 pub enum Update {
     /// The session status changed.
     Status(Status),
@@ -330,6 +333,33 @@ fn interrupt(child: &mut Child) {
 }
 
 impl Supervisor {
+    /// Writes one line to the running child's standard input.
+    ///
+    /// # Errors
+    /// Returns a sentence for the window when nothing is running or the
+    /// write fails.
+    pub fn send_line(&self, line: &str) -> Result<(), String> {
+        use std::io::Write;
+        let mut shared = self.lock();
+        if !shared.status.phase.is_running() {
+            return Err("Start sharing first.".to_string());
+        }
+        let result = shared
+            .child
+            .as_mut()
+            .and_then(|child| child.stdin.as_mut())
+            .map_or_else(
+                || Err("Renderd is not running.".to_string()),
+                |stdin| {
+                    writeln!(stdin, "{line}")
+                        .and_then(|()| stdin.flush())
+                        .map_err(|error| format!("Could not pass the code on: {error}"))
+                },
+            );
+        drop(shared);
+        result
+    }
+
     /// Asks the running session to stop.
     ///
     /// The child is interrupted first. If it is still alive after

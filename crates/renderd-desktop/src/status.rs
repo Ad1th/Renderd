@@ -60,6 +60,9 @@ pub struct Status {
     /// session ends. The host makes a new PIN after 60 s, so the window also
     /// stops showing it after that long.
     pub pin: Option<String>,
+    /// Host: the connection code for a viewer on another network. Viewer:
+    /// the reply code for the host. Kept while the child runs.
+    pub code: Option<String>,
 }
 
 impl Status {
@@ -75,6 +78,7 @@ impl Status {
             metrics: Metrics::default(),
             problem: None,
             pin: None,
+            code: None,
         }
     }
 }
@@ -151,6 +155,7 @@ impl Status {
                 self.problem = Some(Problem::new(ProblemKind::ExtendFailed, detail.clone()));
             }
             Event::PairingPin(pin) => self.pin = Some(pin.clone()),
+            Event::Code(code) => self.code = Some(code.clone()),
             Event::Authenticated => self.pin = None,
             Event::PairingFailed(detail) => {
                 self.problem = Some(Problem::new(ProblemKind::PairingFailed, detail.clone()));
@@ -180,6 +185,7 @@ impl Status {
         self.clear_session();
         self.address = None;
         self.pin = None;
+        self.code = None;
         if wanted || success {
             self.phase = Phase::Stopped;
             self.problem = None;
@@ -202,6 +208,7 @@ impl Status {
         self.clear_session();
         self.address = None;
         self.pin = None;
+        self.code = None;
         self.phase = Phase::Failed;
         self.problem = Some(problem);
     }

@@ -96,6 +96,9 @@ pub enum Event {
     ConnectFailed(String),
     /// Screen capture could not start.
     CaptureFailed(String),
+    /// Host: the connection code to give a viewer on another network.
+    /// Viewer: the reply code to give the host.
+    Code(String),
     /// Extend mode could not add a display, so the host mirrors instead.
     ExtendFellBack(String),
     /// The host made a pairing PIN for a new viewer to type.
@@ -188,6 +191,9 @@ pub fn host_event(line: &LogLine) -> Option<Event> {
     if message.starts_with("SessionConfig sent") {
         return StreamInfo::from_line(line).map(Event::Configured);
     }
+    if message.starts_with("Connection code:") {
+        return line.text("code").map(|code| Event::Code(code.to_string()));
+    }
     // The macOS and the Windows host word this differently.
     if message.starts_with("Could not create a virtual display")
         || message.starts_with("Extend needs a virtual monitor")
@@ -211,6 +217,9 @@ pub fn host_event(line: &LogLine) -> Option<Event> {
 #[must_use]
 pub fn viewer_event(line: &LogLine) -> Option<Event> {
     let message = line.message.as_str();
+    if message.starts_with("Reply code for the host:") {
+        return line.text("reply").map(|code| Event::Code(code.to_string()));
+    }
     match message {
         "Connecting to discovered host..." => {
             return Some(Event::Connecting {
@@ -285,6 +294,18 @@ mod tests {
                 addr: "0.0.0.0:44999".to_string()
             })
         );
+    }
+
+    #[test]
+    fn codes_are_read_from_both_sides() {
+        let host = LogLine::parse(
+            r#"{"level":"INFO","fields":{"message":"Connection code: RD-1. On the other computer...","code":"RD-1"}}"#,
+        );
+        assert_eq!(host_event(&host), Some(Event::Code("RD-1".to_string())));
+        let viewer = LogLine::parse(
+            r#"{"level":"INFO","fields":{"message":"Reply code for the host: RD-2. If...","reply":"RD-2"}}"#,
+        );
+        assert_eq!(viewer_event(&viewer), Some(Event::Code("RD-2".to_string())));
     }
 
     #[test]
