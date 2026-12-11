@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
 ### Added
 - **Acceptance test suite** for Milestone 9 ([TESTING-0001](docs/TESTING-0001-acceptance.md)):
   network fault injection over real QUIC (loss, jitter, a 10 Mbps cap), an hour-long soak of
@@ -592,7 +594,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Ad1th/renderd/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Ad1th/renderd/compare/v1.0.0...v1.1.0
 [0.9.0-integration]: https://github.com/Ad1th/renderd/compare/v0.8.0-viewer...v0.9.0-integration
 [0.8.0-viewer]: https://github.com/Ad1th/renderd/compare/v0.7.0-host...v0.8.0-viewer
