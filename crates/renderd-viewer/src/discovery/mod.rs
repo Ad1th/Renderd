@@ -35,6 +35,54 @@ impl DiscoveredHosts {
     }
 }
 
+/// A host found on the network, as `renderd-viewer --list-hosts` prints it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FoundHost {
+    /// Stable id of the host.
+    pub id: String,
+    /// Name the host advertises, usually the computer's name.
+    pub name: String,
+    /// `ip:port` to connect to.
+    pub address: String,
+}
+
+impl DiscoveredHosts {
+    /// Hosts with a usable address, by name.
+    #[must_use]
+    pub fn found(&self) -> Vec<FoundHost> {
+        let mut found: Vec<FoundHost> = self
+            .hosts
+            .values()
+            .filter(|r| renderd_discovery::address_score(&r.addr) > 1)
+            .map(|r| FoundHost {
+                id: r.host_id.to_string(),
+                // The computer's own name when the host sends one.
+                name: r.txt.get("label").unwrap_or(&r.name).clone(),
+                address: SocketAddr::new(r.addr, r.port).to_string(),
+            })
+            .collect();
+        found.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.address.cmp(&b.address)));
+        found
+    }
+}
+
+/// Browses the network for `wait` and returns the hosts seen.
+///
+/// # Errors
+/// Returns a description if the runtime or the platform browser cannot start.
+pub fn list_hosts(wait: std::time::Duration) -> Result<Vec<FoundHost>, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("cannot start the runtime: {e}"))?;
+    runtime.block_on(async {
+        let manager = DiscoveryManager::new();
+        manager.start_platform_browse()?;
+        tokio::time::sleep(wait).await;
+        Ok(manager.snapshot().found())
+    })
+}
+
 /// Thread-safe viewer host discovery manager.
 ///
 /// Wraps a platform mDNS browser, a `ManualBrowser` fallback, and a

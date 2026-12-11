@@ -7,6 +7,18 @@ use tracing_subscriber::EnvFilter;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = ViewerCli::parse();
 
+    // Listing hosts prints JSON on stdout, so nothing else may write there.
+    if let Some(seconds) = cli.list_hosts {
+        let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(std::io::stderr)
+            .init();
+        let hosts = renderd_viewer::discovery::list_hosts(std::time::Duration::from_secs(seconds))?;
+        println!("{}", serde_json::to_string(&hosts)?);
+        return Ok(());
+    }
+
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&cli.log_level));
     match cli.log_format {

@@ -117,6 +117,13 @@ pub struct ViewerCli {
     #[arg(long)]
     pub audio: bool,
 
+    /// Look for hosts on the network for this many seconds, print them as
+    /// one JSON array on stdout, and exit without connecting.
+    ///
+    /// The desktop app uses this to list the computers it can connect to.
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=30))]
+    pub list_hosts: Option<u64>,
+
     /// Write per-frame stage times to a CSV file at this path.
     ///
     /// One row per frame presented:

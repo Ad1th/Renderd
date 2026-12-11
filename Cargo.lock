@@ -5368,6 +5368,8 @@ dependencies = [
  "renderd-rendezvous",
  "renderd-vt-sys",
  "rustls",
+ "serde",
+ "serde_json",
  "softbuffer",
  "tempfile",
  "thiserror 2.0.21",
