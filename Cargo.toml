@@ -159,3 +159,12 @@ debug    = true
 [profile.dev]
 opt-level = 1
 debug     = true
+
+# Build scripts run with Windows' 1 MiB main-thread stack, and bindgen
+# (ffmpeg-sys-next's build script) overflows it when built without
+# optimisation. Optimised, its frames are small enough.
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release.build-override]
+opt-level = 3
