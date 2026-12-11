@@ -14,6 +14,10 @@ use crate::error::check;
 use crate::raw::Frame;
 use crate::Error;
 
+/// Bilinear scaling. FFmpeg 7 names this flag as a constant and FFmpeg 8 as
+/// a member of `SwsFlags`; the value, 2, is the same in both.
+const SWS_BILINEAR: i32 = 2;
+
 /// A picture to convert from: up to four planes with their strides.
 #[derive(Debug, Clone, Copy)]
 pub struct Image {
@@ -132,7 +136,7 @@ impl Scaler {
                 dw,
                 dh,
                 df,
-                ff::SWS_BILINEAR,
+                SWS_BILINEAR,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null(),

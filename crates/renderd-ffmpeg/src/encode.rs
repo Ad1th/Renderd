@@ -10,10 +10,44 @@ use ffmpeg_sys_next as ff;
 
 use crate::annexb;
 use crate::error::check;
+#[cfg(target_os = "linux")]
 use crate::hw::VaapiFrames;
 use crate::raw::{CodecContext, Frame, Packet};
 use crate::scale::{alloc_frame, Scaler};
-use crate::{Codec, Error, Input, InputFormat, VaapiDevice};
+#[cfg(target_os = "linux")]
+use crate::VaapiDevice;
+use crate::{Codec, Error, Input, InputFormat};
+
+/// VA-API is Linux's; elsewhere no value of this type is ever made (see
+/// `vaapi_upload`), so an encoder never has an upload step.
+#[cfg(not(target_os = "linux"))]
+struct VaapiFrames;
+
+#[cfg(not(target_os = "linux"))]
+impl VaapiFrames {
+    #[allow(clippy::unused_self)]
+    fn new_ref(&self) -> Result<*mut ff::AVBufferRef, Error> {
+        Err(Error::Missing("VA-API".to_string()))
+    }
+
+    #[allow(clippy::unused_self)]
+    fn upload(&self, _src: &Frame, _dst: &mut Frame) -> Result<(), Error> {
+        Err(Error::Missing("VA-API".to_string()))
+    }
+}
+
+/// Opens the VA-API surface pool a `_vaapi` encoder uploads to.
+#[cfg(target_os = "linux")]
+fn vaapi_upload(width: i32, height: i32) -> Result<(VaapiFrames, Frame), Error> {
+    let frames = VaapiFrames::new(&VaapiDevice::open()?, width, height)?;
+    Ok((frames, Frame::alloc()?))
+}
+
+/// There is no VA-API off Linux.
+#[cfg(not(target_os = "linux"))]
+fn vaapi_upload(_width: i32, _height: i32) -> Result<(VaapiFrames, Frame), Error> {
+    Err(Error::Missing("VA-API".to_string()))
+}
 
 /// How an encoder is set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,8 +174,7 @@ impl Encoder {
         }
         let format = input_format(name);
         let upload = if name.ends_with("_vaapi") {
-            let frames = VaapiFrames::new(&VaapiDevice::open()?, width, height)?;
-            Some((frames, Frame::alloc()?))
+            Some(vaapi_upload(width, height)?)
         } else {
             None
         };
@@ -504,6 +537,7 @@ fn ensure_parameter_sets(packet: &mut EncodedPacket, codec: Codec, last: &mut Ve
 /// static LGPL build; libx264 is GPL and only found in a distribution's
 /// FFmpeg. No software HEVC encoder is fast enough for live use, so HEVC
 /// is only offered with a hardware encoder.
+#[cfg(target_os = "linux")]
 const fn candidates(codec: Codec) -> &'static [&'static str] {
     match codec {
         Codec::H264 => &["h264_vaapi", "h264_nvenc", "libopenh264", "libx264"],
@@ -511,12 +545,26 @@ const fn candidates(codec: Codec) -> &'static [&'static str] {
     }
 }
 
+/// Encoders to try on Windows, best first: NVIDIA, AMD, Intel, then Media
+/// Foundation, which every Windows PC has (in hardware or software).
+#[cfg(not(target_os = "linux"))]
+const fn candidates(codec: Codec) -> &'static [&'static str] {
+    match codec {
+        Codec::H264 => &["h264_nvenc", "h264_amf", "h264_qsv", "h264_mf"],
+        Codec::Hevc => &["hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_mf"],
+    }
+}
+
 /// The pixel format the encoder called `name` is fed.
 fn input_format(name: &str) -> AVPixelFormat {
-    if name.ends_with("_nvenc") || name.ends_with("_vaapi") {
+    if ["_nvenc", "_vaapi", "_amf", "_qsv", "_mf"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+    {
         // NVENC takes NV12 natively; it would convert anything else on the
         // GPU with its own idea of the colour matrix. VA-API surfaces are
-        // uploaded from NV12.
+        // uploaded from NV12. AMF, Quick Sync and Media Foundation all take
+        // NV12 as their native input too.
         AVPixelFormat::AV_PIX_FMT_NV12
     } else {
         // OpenH264 accepts nothing else.
@@ -556,6 +604,26 @@ fn options(name: &str) -> &'static [(&'static CStr, &'static str)] {
             // An unrequested I-frame on a scene cut is a burst the link
             // did not ask for.
             (c"no-scenecut", "1"),
+        ],
+        "h264_amf" | "hevc_amf" => &[
+            // AMD's lowest-latency mode: no lookahead, no B-frames, frames
+            // handed back as soon as they are encoded.
+            (c"usage", "ultralowlatency"),
+            (c"quality", "speed"),
+            (c"rc", "cbr"),
+            (c"enforce_hrd", "1"),
+        ],
+        "h264_qsv" | "hevc_qsv" => &[
+            (c"preset", "veryfast"),
+            (c"async_depth", "1"),
+            (c"look_ahead", "0"),
+            (c"forced_idr", "1"),
+        ],
+        "h264_mf" | "hevc_mf" => &[
+            // Media Foundation's mode for screen sharing: low latency, and
+            // tuned for text and flat colours.
+            (c"scenario", "display_remoting"),
+            (c"rate_control", "cbr"),
         ],
         _ => &[],
     }
@@ -604,7 +672,7 @@ impl Drop for Options {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::{Decoder, InputFormat};
@@ -622,7 +690,7 @@ mod tests {
         data
     }
 
-    fn input(data: &[u8]) -> Input<'_> {
+    const fn input(data: &[u8]) -> Input<'_> {
         Input {
             data,
             width: WIDTH,
@@ -632,7 +700,7 @@ mod tests {
         }
     }
 
-    fn config() -> EncoderConfig {
+    const fn config() -> EncoderConfig {
         EncoderConfig {
             codec: Codec::H264,
             width: WIDTH,
@@ -654,7 +722,7 @@ mod tests {
     }
 
     /// The luma value at (`x`, `y`) of a packed NV12 picture.
-    fn luma(data: &[u8], x: usize, y: usize) -> u8 {
+    const fn luma(data: &[u8], x: usize, y: usize) -> u8 {
         data[y * WIDTH as usize + x]
     }
 

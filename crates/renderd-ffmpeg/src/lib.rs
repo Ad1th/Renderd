@@ -7,8 +7,10 @@
 //! those behind one API, so this crate wraps the few parts of it Renderd
 //! needs in safe types.
 //!
-//! Everything here is Linux-only. On other platforms the crate compiles to
-//! an empty library so the workspace still builds everywhere.
+//! Decoding is Linux-only. Encoding also runs on Windows, for the Windows
+//! host, where FFmpeg reaches the GPU's encoder (NVENC, AMF, Quick Sync) or
+//! Media Foundation. On macOS the crate compiles to an empty library so the
+//! workspace still builds everywhere.
 //!
 //! # Linking
 //!
@@ -19,6 +21,9 @@
 //! `FFMPEG_DIR` to a prefix made by `tools/ffmpeg-linux/build.sh`: a
 //! minimal LGPL build linked into the binary, which then needs only glibc,
 //! libva, libva-drm and libdrm at run time.
+//!
+//! On Windows `FFMPEG_DIR` points at an LGPL shared build (headers, import
+//! libraries and DLLs), and the DLLs ship beside `renderd-host.exe`.
 //!
 //! # Hardware
 //!
@@ -31,41 +36,43 @@
 // FFmpeg, VA-API and NVENC are product names, not identifiers; wrapping every
 // mention in backticks would make the prose harder to read.
 #![allow(clippy::doc_markdown)]
+// The Windows build only encodes; helpers that serve decoding go unused there.
+#![cfg_attr(target_os = "windows", allow(dead_code))]
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod annexb;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod codec;
 #[cfg(target_os = "linux")]
 mod decode;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod encode;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod error;
 #[cfg(target_os = "linux")]
 mod hw;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod input;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod log;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod nv12;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod raw;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod scale;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use codec::Codec;
 #[cfg(target_os = "linux")]
 pub use decode::{hevc_decodes_in_hardware, Decoder, Picture};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use encode::{encodable_codecs, BitrateChange, EncodedPacket, Encoder, EncoderConfig};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use error::Error;
 #[cfg(target_os = "linux")]
 pub use hw::{VaapiDevice, VAAPI_DEVICE_ENV};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use input::{Input, InputFormat};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub use log::route_logs_to_tracing;

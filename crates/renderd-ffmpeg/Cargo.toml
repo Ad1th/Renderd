@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "FFmpeg video decode and encode for the Linux viewer and host."
+description = "FFmpeg video decode and encode for the Linux viewer and host, and encode for the Windows host."
 
 [features]
 # Link FFmpeg statically from the prefix in FFMPEG_DIR, as built by
@@ -12,8 +12,9 @@ description = "FFmpeg video decode and encode for the Linux viewer and host."
 # dynamically through pkg-config.
 static = ["ffmpeg-sys-next/static"]
 
-# Everything is Linux-only; elsewhere the crate is empty and needs nothing.
-[target.'cfg(target_os = "linux")'.dependencies]
+# Linux (decode and encode) and Windows (encode); on macOS the crate is empty
+# and needs nothing.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 ffmpeg-sys-next = { workspace = true }
 thiserror       = { workspace = true }
 tracing         = { workspace = true }

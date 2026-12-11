@@ -4,16 +4,16 @@
 //! format the rest of Renderd uses. Its messages are still worth having: when
 //! VA-API refuses to start, the reason is only in FFmpeg's log.
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::Once;
 
 use ffmpeg_sys_next as ff;
 
 /// The `va_list` argument of FFmpeg's log callback as bindgen spells it on
-/// x86_64, where the array type is passed as a pointer. Other architectures
+/// x86_64 Linux, where the array type is passed as a pointer. Other targets
 /// spell it differently and keep FFmpeg's own stderr logging, at WARNING.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 type VaList = *mut ff::__va_list_tag;
 
 /// Sends FFmpeg's log through `tracing`, once per process.
@@ -28,14 +28,14 @@ pub fn route_logs_to_tracing() {
         // below is safe to call from any thread, as FFmpeg requires.
         unsafe {
             ff::av_log_set_level(ff::AV_LOG_WARNING);
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
             ff::av_log_set_callback(Some(forward));
         }
     });
 }
 
 /// FFmpeg log callback: formats the message and re-emits it as an event.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 unsafe extern "C" fn forward(avcl: *mut c_void, level: c_int, fmt: *const c_char, vl: VaList) {
     // A custom callback receives every message; the level filter is ours.
     // SAFETY: reading the process-wide level has no preconditions.
