@@ -1,12 +1,24 @@
 //! Reaching a host on another network by its code.
 //!
-//! The viewer asks the rendezvous server where the host is, from the same
-//! UDP port it then uses for the session, and opens the session by the first
-//! path that works: the host's LAN address, its public address, or the relay.
+//! With a rendezvous server, the viewer asks the server where the host is,
+//! from the same UDP port it then uses for the session, and opens the
+//! session by the first path that works: the host's LAN address, its public
+//! address, or the relay.
+//!
+//! With a connection code there is no server: the code already lists the
+//! host's addresses. The viewer learns its own public address from a free
+//! public STUN server, prints a reply code for the host, and dials every
+//! address in the code again and again until one path opens.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
 
 use renderd_net::{ClientTlsConfig, QuicClient};
+use renderd_rendezvous::invite::{candidates, is_nearby};
 use renderd_rendezvous::{
-    dial_host, lan_addrs, DialOptions, HostCode, PathKind, RendezvousTarget, ViewerRendezvous,
+    dial_direct, dial_host, lan_addrs, DialOptions, HostCode, Invite, InviteKind, PathKind,
+    RendezvousTarget, ViewerRendezvous,
 };
 
 use crate::error::ViewerError;
@@ -82,4 +94,87 @@ pub async fn connect(route: &RemoteRoute, initial_mtu: u16) -> Result<RemoteSess
         connection,
         path,
     })
+}
+
+/// Time the STUN servers get to answer.
+const STUN_WAIT: Duration = Duration::from_secs(2);
+
+/// The endpoint a session connection runs on, kept as long as the
+/// connection.
+pub enum Endpoint {
+    /// Made for this one connection.
+    Owned(QuicClient),
+    /// The connection code's endpoint, used again for every try.
+    Shared(Arc<QuicClient>),
+}
+
+/// Dials a host from its connection code, with no server.
+pub struct InviteDialer {
+    client: Arc<QuicClient>,
+    targets: Vec<(SocketAddr, PathKind)>,
+    options: DialOptions,
+}
+
+impl InviteDialer {
+    /// Binds the endpoint every try uses, asks public STUN servers for its
+    /// public address and logs the reply code for the host.
+    ///
+    /// # Errors
+    /// [`ViewerError::Network`] if no endpoint can be bound or TLS cannot be
+    /// set up.
+    pub async fn start(invite: &Invite, initial_mtu: u16) -> Result<Self, ViewerError> {
+        let net = |e: &dyn std::fmt::Display| ViewerError::Network(e.to_string());
+        let client = QuicClient::bind_ephemeral().map_err(|e| net(&e))?;
+        let local = client.local_addr().map_err(|e| net(&e))?;
+        let servers = renderd_net::public_servers(local.is_ipv6()).await;
+        let public = client.public_addrs(&servers, STUN_WAIT).await;
+        if public.is_empty() {
+            tracing::warn!(
+                "No public STUN server answered; the reply code has only this computer's own addresses"
+            );
+        }
+        let reply = Invite::new(InviteKind::Viewer, candidates(local.port(), &public));
+        tracing::info!(
+            reply = %reply,
+            "Reply code for the host: {reply}. If the viewer does not connect in a few seconds, paste it on the host."
+        );
+
+        let targets = invite
+            .addrs
+            .iter()
+            .map(|addr| {
+                let kind = if is_nearby(addr) {
+                    PathKind::DirectLan
+                } else {
+                    PathKind::DirectPublic
+                };
+                (*addr, kind)
+            })
+            .collect();
+        let tls = ClientTlsConfig::with_insecure_skip_verify().map_err(|e| net(&e))?;
+        Ok(Self {
+            client: Arc::new(client),
+            targets,
+            options: DialOptions::new(tls, HOST_SERVER_NAME, initial_mtu),
+        })
+    }
+
+    /// The endpoint every try runs on.
+    #[must_use]
+    pub fn client(&self) -> Arc<QuicClient> {
+        Arc::clone(&self.client)
+    }
+
+    /// One round: punches towards every address in the code and tries a
+    /// handshake to each.
+    ///
+    /// # Errors
+    /// [`ViewerError::Network`] when no address answered this round.
+    pub async fn dial(&self) -> Result<(quinn::Connection, PathKind), ViewerError> {
+        dial_direct(&self.client, &self.targets, &self.options)
+            .await
+            .ok_or_else(|| {
+                ViewerError::Network("no address in the connection code answered".to_string())
+            })
+    }
 }

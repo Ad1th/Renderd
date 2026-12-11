@@ -194,7 +194,12 @@ impl ControlDispatcher {
             .map_err(|e| HostError::Initialization(format!("Failed to send SessionConfig: {e}")))?;
 
         session
-            .complete_pairing(viewer_id, connection.remote_address())
+            .complete_pairing(viewer_id, {
+                // The socket is dual-stack, so an IPv4 viewer shows up as
+                // ::ffff:a.b.c.d; name it the plain way.
+                let addr = connection.remote_address();
+                std::net::SocketAddr::new(addr.ip().to_canonical(), addr.port())
+            })
             .map_err(|e| {
                 HostError::Initialization(format!("Session transition to CONNECTED failed: {e}"))
             })?;

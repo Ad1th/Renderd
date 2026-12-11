@@ -57,6 +57,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.host_code = Some(code);
     }
 
+    if let Some(ref text) = cli.invite {
+        let invite = renderd_rendezvous::Invite::parse(text)
+            .map_err(|e| format!("--invite is not a connection code: {e}"))?;
+        if invite.kind != renderd_rendezvous::InviteKind::Host {
+            return Err("--invite needs the host's connection code, not a reply code".into());
+        }
+        tracing::info!(
+            addrs = ?invite.addrs,
+            "Connection code supplied; dialling the host with no server"
+        );
+        config.invite = Some(invite);
+    }
+
     config.decoder_backend = cli.decoder;
     config.codec_choice = cli.codec;
     config.renderer_choice = cli.renderer;

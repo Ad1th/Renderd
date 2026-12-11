@@ -13,6 +13,7 @@ mod error;
 #[cfg(not(target_os = "macos"))]
 mod frame;
 mod input;
+mod invite;
 mod latency;
 mod network;
 mod panic;
@@ -142,6 +143,7 @@ fn main() -> Result<(), HostError> {
 
     let mut app = HostApp::new(config);
     app.set_exit_with_parent(cli.exit_with_parent);
+    app.set_invite(cli.invite);
     app.set_capture_source(cli.source);
     let result = app.run();
     latency::finish();

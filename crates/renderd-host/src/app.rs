@@ -59,6 +59,8 @@ pub struct HostApp {
     exit_with_parent: bool,
     /// What each session captures.
     capture_source: CaptureSource,
+    /// Print a connection code for viewers on other networks.
+    invite: bool,
 }
 
 impl HostApp {
@@ -78,6 +80,7 @@ impl HostApp {
             ui: UiManager::new(),
             exit_with_parent: false,
             capture_source: CaptureSource::Screen,
+            invite: false,
         }
     }
 
@@ -87,6 +90,12 @@ impl HostApp {
     /// daemon's life to theirs.
     pub const fn set_exit_with_parent(&mut self, enabled: bool) {
         self.exit_with_parent = enabled;
+    }
+
+    /// Makes the host print a connection code for viewers on other networks
+    /// and read their reply codes from standard input.
+    pub const fn set_invite(&mut self, enabled: bool) {
+        self.invite = enabled;
     }
 
     /// Sets what each session captures: the screen, or a generated test
@@ -253,6 +262,12 @@ impl HostApp {
                 "remote input, clipboard, file transfer or audio is on: PIN pairing is enforced"
             );
         }
+        if self.invite && !self.config.crypto.require_pairing {
+            self.config.crypto.require_pairing = true;
+            tracing::warn!(
+                "a connection code is on: PIN pairing is enforced, so the code alone cannot connect"
+            );
+        }
         if enforce_pairing_for_rendezvous(&mut self.config) {
             tracing::warn!(
                 "a rendezvous server is set: PIN pairing is enforced, so the host code alone cannot connect"
@@ -331,6 +346,20 @@ impl HostApp {
                 }
             }
         }
+
+        // Reachable from other networks by a connection code, with no
+        // server: replies arrive on standard input.
+        let replies = if self.invite {
+            let (reply_tx, reply_rx) = tokio::sync::mpsc::channel(8);
+            rt.spawn(crate::invite::run(
+                Arc::clone(&quic_server),
+                actual_addr.port(),
+                reply_rx,
+            ));
+            Some(reply_tx)
+        } else {
+            None
+        };
 
         rt.spawn(async move {
             let dispatcher = ControlDispatcher::new();
@@ -709,7 +738,7 @@ impl HostApp {
         );
 
         // Block the current thread until SIGINT or SIGTERM is received.
-        Self::wait_for_shutdown(self.exit_with_parent)?;
+        Self::wait_for_shutdown(self.exit_with_parent, replies)?;
 
         // ----------------------------------------------------------------
         // Graceful shutdown: unregister mDNS, stop capture, close QUIC socket.
@@ -1089,22 +1118,39 @@ impl HostApp {
 
     /// Blocks until SIGINT (Ctrl+C) or SIGTERM is received, or, with
     /// `exit_with_parent`, until standard input closes.
-    fn wait_for_shutdown(exit_with_parent: bool) -> Result<(), HostError> {
+    ///
+    /// With `replies`, each line of standard input is read as a viewer's
+    /// reply code and sent there.
+    fn wait_for_shutdown(
+        exit_with_parent: bool,
+        replies: Option<tokio::sync::mpsc::Sender<renderd_rendezvous::Invite>>,
+    ) -> Result<(), HostError> {
         use std::sync::atomic::{AtomicBool, Ordering};
 
         let stop = Arc::new(AtomicBool::new(false));
 
-        if exit_with_parent {
+        if exit_with_parent || replies.is_some() {
             let stop_clone = Arc::clone(&stop);
             std::thread::spawn(move || {
-                use std::io::Read;
-                // Nothing is ever written to this pipe. The read only returns
-                // when the other end is gone.
-                let mut sink = [0_u8; 64];
+                use std::io::BufRead;
+                // The app writes nothing here but reply codes. The read only
+                // ends when the other end is gone.
                 let mut stdin = std::io::stdin().lock();
-                while matches!(stdin.read(&mut sink), Ok(read) if read > 0) {}
-                tracing::info!("Standard input closed; the parent is gone, stopping renderd-host");
-                stop_clone.store(true, Ordering::SeqCst);
+                let mut line = String::new();
+                while matches!(stdin.read_line(&mut line), Ok(read) if read > 0) {
+                    if let Some(tx) = &replies {
+                        if let Some(reply) = crate::invite::parse_reply(&line) {
+                            let _ = tx.try_send(reply);
+                        }
+                    }
+                    line.clear();
+                }
+                if exit_with_parent {
+                    tracing::info!(
+                        "Standard input closed; the parent is gone, stopping renderd-host"
+                    );
+                    stop_clone.store(true, Ordering::SeqCst);
+                }
             });
         }
 

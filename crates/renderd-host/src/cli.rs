@@ -97,6 +97,15 @@ pub struct HostCli {
     #[arg(long, value_name = "HOST:PORT", env = "RENDERD_RENDEZVOUS")]
     pub rendezvous: Option<String>,
 
+    /// Print a connection code that lets a viewer on another network reach
+    /// this host with no server of your own, through free public STUN
+    /// servers. Paste the viewer's reply code here (on standard input) when
+    /// both computers are behind NAT.
+    ///
+    /// Turns on PIN pairing as well: the code is not a secret, the PIN is.
+    #[arg(long)]
+    pub invite: bool,
+
     /// Where the picture comes from.
     ///
     /// `screen` (default) captures the desktop. On Linux, `test-pattern`

@@ -47,6 +47,11 @@ use crate::window::WindowSystem;
 /// Delay before the first reconnect attempt after a host stream ends.
 const INITIAL_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// Pause between two rounds of dialling a connection code. Each round takes a
+/// few seconds itself; the host's punches arrive whenever the person pastes
+/// the reply code there.
+const INVITE_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// How soon the event loop wakes again while a coalesced pointer move waits
 /// to go to the host.
 const POINTER_TICK: std::time::Duration = std::time::Duration::from_millis(4);
@@ -424,7 +429,7 @@ impl App {
         // machines cannot see each other's multicast traffic. Otherwise browse mDNS,
         // and fall back to loopback only so a single-machine smoke test still works.
         let manual_host = self.config.manual_host;
-        let by_code = self.config.host_code.is_some();
+        let by_code = self.config.host_code.is_some() || self.config.invite.is_some();
         rt.block_on(async {
             if by_code {
                 tracing::info!("Connecting by host code; mDNS discovery is off");
@@ -515,16 +520,47 @@ impl App {
         let refresh_conn = self.refresh_millihertz.clone();
         let session_link = self.session_link.clone();
         let remote_route = self.config.remote_route();
+        let invite = self.config.invite.clone();
 
         rt.spawn(async move {
             let control_client = ViewerControlClient::new(viewer_id)
                 .with_auth(credentials)
                 .with_features(wanted_features);
             let mut backoff = INITIAL_RECONNECT_BACKOFF;
+            // One endpoint for every try: the reply code names its port.
+            let invite_dialer = match invite {
+                Some(invite) => match crate::remote::InviteDialer::start(&invite, initial_mtu).await {
+                    Ok(dialer) => Some(dialer),
+                    Err(e) => {
+                        tracing::error!("Could not get ready to dial the connection code: {e}");
+                        return;
+                    }
+                },
+                None => None,
+            };
             loop {
                 tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
                 // The endpoint must outlive the connection it carries.
-                let (conn, _client) = if let Some(route) = &remote_route {
+                let (conn, _client) = if let Some(dialer) = &invite_dialer {
+                    state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
+                    let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
+                    match dialer.dial().await {
+                        Ok((connection, path)) => {
+                            tracing::info!(
+                                %path,
+                                peer = %connection.remote_address(),
+                                "Reached the host by the {path} path"
+                            );
+                            backoff = INITIAL_RECONNECT_BACKOFF;
+                            (connection, crate::remote::Endpoint::Shared(dialer.client()))
+                        }
+                        Err(e) => {
+                            tracing::warn!("Could not reach the host from the connection code yet: {e}");
+                            tokio::time::sleep(INVITE_RETRY).await;
+                            continue;
+                        }
+                    }
+                } else if let Some(route) = &remote_route {
                     state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
                     let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
                     tracing::info!(
@@ -540,7 +576,7 @@ impl App {
                                 "Reached the host by the {} path",
                                 remote.path
                             );
-                            (remote.connection, remote.client)
+                            (remote.connection, crate::remote::Endpoint::Owned(remote.client))
                         }
                         Err(e) => {
                             tracing::warn!("Could not reach the host through the rendezvous server: {e}");
@@ -588,7 +624,7 @@ impl App {
                             continue;
                         }
                     };
-                    (conn, client)
+                    (conn, crate::remote::Endpoint::Owned(client))
                 };
 
                 tracing::info!(peer = %conn.remote_address(), "QUIC connection established with host");

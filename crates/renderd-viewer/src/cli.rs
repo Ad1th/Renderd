@@ -90,6 +90,18 @@ pub struct ViewerCli {
     )]
     pub code: Option<String>,
 
+    /// A connection code from a host on another network (it starts with
+    /// `RD`). No server is needed: the viewer dials every address in the
+    /// code and prints a reply code to send back to the host if both are
+    /// behind NAT. Skips discovery.
+    #[arg(
+        long,
+        value_name = "CODE",
+        env = "RENDERD_INVITE",
+        conflicts_with_all = ["host", "code"]
+    )]
+    pub invite: Option<String>,
+
     /// The 6-digit PIN a host shows when it requires pairing.
     ///
     /// Needed only the first time this viewer connects to such a host.

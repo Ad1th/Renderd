@@ -35,6 +35,8 @@ pub struct ViewerAppConfig {
     /// Code of a host to reach through the rendezvous server (`--code`).
     /// When set, discovery is skipped.
     pub host_code: Option<renderd_rendezvous::HostCode>,
+    /// A host's connection code (`--invite`). When set, discovery is skipped.
+    pub invite: Option<renderd_rendezvous::Invite>,
 }
 
 impl Default for ViewerAppConfig {
@@ -52,6 +54,7 @@ impl Default for ViewerAppConfig {
             exit_with_parent: false,
             pairing_pin: None,
             host_code: None,
+            invite: None,
         }
     }
 }
@@ -87,6 +90,7 @@ impl ViewerAppConfig {
             exit_with_parent: false,
             pairing_pin: None,
             host_code: None,
+            invite: None,
             config,
         })
     }
