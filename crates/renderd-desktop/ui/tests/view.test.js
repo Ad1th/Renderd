@@ -70,6 +70,22 @@ test("an extend failure during a session tells the user to mirror", () => {
   assert.match(view.notice.text, /Mirror/);
 });
 
+test("on Windows a missing extra display points to the free driver", () => {
+  const problem = { kind: "extend_failed", title: "The extra display could not be added", detail: "" };
+  const view = describe(status("host", "streaming", { problem, metrics: METRICS }), "unneeded", "windows");
+  assert.match(view.notice.text, /Virtual Display Driver/);
+  assert.equal(view.notice.run, "driver");
+});
+
+test("a Windows PC can share and names no kind of computer for the other side", () => {
+  const stopped = describe(status("host", "stopped"), "unneeded", "windows");
+  assert.equal(stopped.title, "Share this PC");
+  const waiting = describe(status("host", "waiting", { address: "192.168.1.20:4433" }), "unneeded", "windows");
+  assert.equal(waiting.title, "Open Renderd on the other computer");
+  assert.match(labels("windows").extendHint, /Virtual Display Driver/);
+  assert.match(labels("windows").controlHint, /this PC's mouse and keyboard/);
+});
+
 test("the viewer names this computer by platform", () => {
   assert.equal(describe(status("viewer", "stopped"), "unneeded", "windows").title, "Use this PC as a display");
   assert.equal(describe(status("viewer", "stopped"), "unneeded", "macos").title, "Use this Mac as a display");
@@ -84,7 +100,8 @@ test("the viewer says whether it is searching or dialling", () => {
 
 test("the stage labels follow role and platform", () => {
   assert.deepEqual(stageLabels("host", "macos"), { near: "This Mac", far: "Your PC" });
-  assert.deepEqual(stageLabels("viewer", "windows"), { near: "This PC", far: "Your Mac" });
+  assert.deepEqual(stageLabels("viewer", "windows"), { near: "This PC", far: "Other computer" });
+  assert.deepEqual(stageLabels("host", "windows"), { near: "This PC", far: "Other computer" });
 });
 
 test("on Linux neither side is called a Mac or a PC", () => {
@@ -221,8 +238,9 @@ test("a refused PIN on Linux does not name a Mac", () => {
 });
 
 test("the PIN fields name the host by platform", () => {
-  assert.equal(labels("windows").pinFrom, "PIN from the Mac");
-  assert.equal(labels("windows").pinPlaceholder, "Only if the Mac shows one");
+  assert.equal(labels("macos").pinFrom, "PIN from the Mac");
+  assert.equal(labels("macos").pinPlaceholder, "Only if the Mac shows one");
+  assert.equal(labels("windows").pinFrom, "PIN from the other computer");
   assert.equal(labels("macos").pinFor, "PIN for the PC");
   for (const text of [labels("linux").pinFrom, labels("linux").pinPlaceholder, labels("linux").pinFor]) {
     assert.doesNotMatch(text, /Mac|PC/);

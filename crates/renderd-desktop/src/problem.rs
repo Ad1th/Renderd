@@ -8,7 +8,7 @@ use serde::Serialize;
 pub enum ProblemKind {
     /// macOS has not allowed screen recording yet.
     ScreenRecording,
-    /// macOS did not bring up the virtual display that extend mode needs.
+    /// The virtual display that extend mode needs could not be added.
     ExtendFailed,
     /// The screen could not be captured for another reason.
     CaptureFailed,
@@ -54,21 +54,23 @@ impl ProblemKind {
     /// The sentence shown for this kind of problem on this computer.
     #[must_use]
     pub const fn title(self) -> &'static str {
-        self.title_on(cfg!(target_os = "linux"))
+        self.title_on(!cfg!(target_os = "macos"))
     }
 
-    /// The sentence shown for this kind of problem. On Linux the host may be
-    /// any computer, not a Mac, so the wording stays general there.
+    /// The sentence shown for this kind of problem. Off macOS the other side
+    /// may be any computer, not a Mac, so with `general` the wording stays
+    /// general.
     #[must_use]
-    pub const fn title_on(self, linux: bool) -> &'static str {
+    pub const fn title_on(self, general: bool) -> &'static str {
         match self {
             Self::ScreenRecording => "Renderd needs permission to record the screen",
+            Self::ExtendFailed if general => "The extra display could not be added",
             Self::ExtendFailed => "macOS did not bring up the extra display",
             Self::CaptureFailed => "The screen could not be captured",
             Self::PortInUse => "Another app is already using this port",
             Self::MissingBinary => "Part of Renderd is missing",
             Self::HostUnreachable => "Could not reach that computer",
-            Self::PairingFailed if linux => "The other computer did not accept the PIN",
+            Self::PairingFailed if general => "The other computer did not accept the PIN",
             Self::PairingFailed => "The Mac did not accept the PIN",
             Self::Crashed => "Renderd stopped unexpectedly",
             Self::Other => "Something went wrong",
@@ -143,15 +145,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_refused_pin_names_the_mac_only_off_linux() {
+    fn a_refused_pin_names_the_mac_only_on_a_mac() {
         assert_eq!(
             ProblemKind::PairingFailed.title_on(false),
             "The Mac did not accept the PIN"
         );
-        let linux = ProblemKind::PairingFailed.title_on(true);
-        assert_eq!(linux, "The other computer did not accept the PIN");
+        let general = ProblemKind::PairingFailed.title_on(true);
+        assert_eq!(general, "The other computer did not accept the PIN");
         for kind in [
             ProblemKind::ScreenRecording,
+            ProblemKind::ExtendFailed,
             ProblemKind::PortInUse,
             ProblemKind::HostUnreachable,
             ProblemKind::PairingFailed,

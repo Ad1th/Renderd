@@ -135,7 +135,7 @@
     </main>
 
     <footer id="options" class="options">
-      <div class="segmented" role="radiogroup" aria-label="Display mode" data-setting="host.mode" data-role="host" data-only="macos linux">
+      <div class="segmented" role="radiogroup" aria-label="Display mode" data-setting="host.mode" data-role="host">
         <button id="extend-option" type="button" role="radio" data-value="extend" title="The PC becomes an extra display">Extend</button>
         <button id="mirror-option" type="button" role="radio" data-value="mirror" title="The PC shows the same picture as the Mac">Mirror</button>
       </div>
@@ -175,13 +175,13 @@
           <input id="port-input" class="number" type="number" min="1" max="65535" step="1" />
         </section>
 
-        <section class="setting" data-role="host" data-only="macos">
+        <section class="setting" data-role="host" data-only="macos windows">
           <h3><label for="display-input">Display to mirror</label></h3>
           <p class="hint">0 is the main display. Only used in Mirror.</p>
           <input id="display-input" class="number" type="number" min="0" max="16" step="1" />
         </section>
 
-        <section id="control-setting" class="setting" data-role="host" data-only="macos linux">
+        <section id="control-setting" class="setting" data-role="host">
           <h3 id="control-title">Allow control from the PC</h3>
           <p id="control-hint" class="hint">The PC can use this Mac's mouse and keyboard. It has to type a PIN shown here first.</p>
           <div id="control-choice" class="segmented wide" role="radiogroup" aria-label="Allow control from the PC" data-setting="host.allow_control">

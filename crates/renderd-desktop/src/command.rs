@@ -26,9 +26,9 @@ pub fn host_args(settings: &HostSettings) -> Vec<String> {
         "--mode".to_string(),
         mode.as_arg().to_string(),
     ]);
-    // Only macOS picks a display by number. Elsewhere the desktop's own
-    // screen picker chooses what to share when the host starts.
-    if mode == DisplayMode::Mirror && cfg!(target_os = "macos") {
+    // macOS and Windows pick a display by number. On Linux the desktop's
+    // own screen picker chooses what to share when the host starts.
+    if mode == DisplayMode::Mirror && cfg!(any(target_os = "macos", target_os = "windows")) {
         args.push("--display-id".to_string());
         args.push(settings.display_id.to_string());
     }
@@ -76,7 +76,7 @@ mod tests {
     use crate::settings::Codec;
 
     #[test]
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     fn default_host_args_extend_on_the_standard_port() {
         assert_eq!(
             host_args(&HostSettings::default()),
@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     fn default_host_args_mirror_on_the_standard_port() {
         assert_eq!(
             host_args(&HostSettings::default()),
@@ -110,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn mirror_mode_names_the_display() {
         let settings = HostSettings {
             mode: DisplayMode::Mirror,
@@ -123,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     fn mirror_mode_leaves_the_choice_of_screen_to_the_desktop() {
         let settings = HostSettings {
             mode: DisplayMode::Mirror,
@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     fn a_saved_extend_mode_is_not_passed_where_it_cannot_work() {
         let settings = HostSettings {
             mode: DisplayMode::Extend,
@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     fn extend_mode_does_not_pass_a_display() {
         let settings = HostSettings {
             display_id: 2,

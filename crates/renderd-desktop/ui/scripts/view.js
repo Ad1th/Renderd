@@ -4,9 +4,10 @@
 import * as format from "./format.js";
 
 /**
- * What this computer is called on each platform. Macs and Windows PCs keep
- * their familiar names; on Linux the other side could be any kind of
- * computer, so the wording stays general there.
+ * What this computer is called on each platform. A Mac keeps the familiar
+ * picture of a Mac that shares to a PC. On Windows and Linux the other side
+ * could be any kind of computer (a PC can share to a Mac, or to another PC),
+ * so the wording stays general there.
  */
 function names(platform) {
   switch (platform) {
@@ -15,13 +16,23 @@ function names(platform) {
     case "linux":
       return { here: "computer", viewerPeer: "other computer", hostPeer: "other computer" };
     default:
-      return { here: "PC", viewerPeer: "Mac", hostPeer: "PC" };
+      return { here: "PC", viewerPeer: "other computer", hostPeer: "other computer" };
   }
 }
 
-/** A host was only ever a Mac, so anything but Linux keeps saying so. */
+/** Whether the wording on `platform` names no kind of computer for the other side. */
+function general(platform) {
+  return platform !== "macos";
+}
+
+/** The other side, as the sentences here call it. */
+function peer(platform) {
+  return general(platform) ? "other computer" : "Mac";
+}
+
+/** What this computer is called when it shares its screen. */
 function hostHere(platform) {
-  return platform === "linux" ? "computer" : "Mac";
+  return names(platform).here;
 }
 
 /** Labels under the two screens in the picture. */
@@ -29,25 +40,38 @@ export function stageLabels(role, platform) {
   const words = names(platform);
   const near = `This ${words.here}`;
   const far = role === "host" ? words.hostPeer : words.viewerPeer;
-  return { near, far: platform === "linux" ? "Other computer" : `Your ${far}` };
+  return { near, far: general(platform) ? "Other computer" : `Your ${far}` };
+}
+
+/** How extend mode works on `platform`. */
+function extendHint(platform) {
+  switch (platform) {
+    case "linux":
+      return "The other computer gets its own virtual screen, if your desktop offers one (recent GNOME and KDE Plasma do). Otherwise it mirrors a screen.";
+    case "windows":
+      return "The other computer becomes an extra display. This needs the free Virtual Display Driver; without it the PC mirrors a screen.";
+    default:
+      return "The PC becomes an extra display";
+  }
 }
 
 /** Text the page sets once, because it depends on the platform. */
 export function labels(platform) {
-  const linux = platform === "linux";
+  const wide = general(platform);
+  const here = names(platform).here;
   return {
-    hostAddress: linux ? "Address of the other computer" : "Address of the Mac",
-    extendHint: linux
-      ? "The other computer gets its own virtual screen, if your desktop offers one (recent GNOME and KDE Plasma do). Otherwise it mirrors a screen."
-      : "The PC becomes an extra display",
-    mirrorHint: linux ? "The other computer shows the same picture as one of this computer's screens" : "The PC shows the same picture as the Mac",
-    codecHint: `Pick what this ${names(platform).here} decodes best`,
-    pinFrom: linux ? "PIN from the other computer" : "PIN from the Mac",
-    pinPlaceholder: linux ? "Only if the other computer shows one" : "Only if the Mac shows one",
-    pinFor: linux ? "PIN for the other computer" : "PIN for the PC",
-    controlTitle: linux ? "Allow control from the other computer" : "Allow control from the PC",
-    controlHint: linux
-      ? "The other computer can use this computer's mouse and keyboard. It has to type a PIN shown here first."
+    hostAddress: wide ? "Address of the other computer" : "Address of the Mac",
+    extendHint: extendHint(platform),
+    mirrorHint: wide
+      ? `The other computer shows the same picture as one of this ${here}'s screens`
+      : "The PC shows the same picture as the Mac",
+    codecHint: `Pick what this ${here} decodes best`,
+    pinFrom: wide ? "PIN from the other computer" : "PIN from the Mac",
+    pinPlaceholder: wide ? "Only if the other computer shows one" : "Only if the Mac shows one",
+    pinFor: wide ? "PIN for the other computer" : "PIN for the PC",
+    controlTitle: wide ? "Allow control from the other computer" : "Allow control from the PC",
+    controlHint: wide
+      ? `The other computer can use this ${here}'s mouse and keyboard. It has to type a PIN shown here first.`
       : "The PC can use this Mac's mouse and keyboard. It has to type a PIN shown here first.",
   };
 }
@@ -68,19 +92,21 @@ export function connectsOnEnter(event) {
   return event.key === "Enter" && !event.isComposing && ENTER_FIELDS.includes(event.target?.id);
 }
 
-/**
- * The computer that shows the pairing PIN, as the viewer calls it. Only a Mac
- * shares to a PC, but on Linux the host could be any computer.
- */
+/** The computer that shows the pairing PIN, as the viewer calls it. */
 function pinShownBy(platform) {
-  return platform === "linux" ? "other computer" : "Mac";
+  return peer(platform);
 }
 
 /** What to do about a refused screen share, which differs by platform. */
 function screenHint(platform) {
-  return platform === "linux"
-    ? "Start sharing again and pick a screen in the prompt your desktop shows."
-    : "Allow Renderd under Screen Recording in System Settings, then try again.";
+  switch (platform) {
+    case "linux":
+      return "Start sharing again and pick a screen in the prompt your desktop shows.";
+    case "windows":
+      return "Try again. The activity log in settings has the details.";
+    default:
+      return "Allow Renderd under Screen Recording in System Settings, then try again.";
+  }
 }
 
 /** Words for a failure, by kind. */
@@ -92,9 +118,9 @@ function failure(status, platform) {
     capture_failed: "Try again. The activity log in settings has the details.",
     port_in_use: "Pick another port in settings, or close the app that is using this one.",
     missing_binary: "Reinstall Renderd. The part that does the streaming could not be started.",
-    host_unreachable: `Check that both computers are on the same network and that Renderd is sharing on the ${
-      platform === "linux" ? "other computer" : "Mac"
-    }.`,
+    host_unreachable: `Check that both computers are on the same network and that Renderd is sharing on the ${peer(
+      platform,
+    )}.`,
     pairing_failed: `Type the 6-digit PIN the ${pinShownBy(platform)} shows now, then connect again. A PIN works for 60 seconds.`,
     crashed: "Try again. If it keeps happening, the activity log in settings says why.",
     other: problem.detail,
@@ -110,13 +136,13 @@ function failure(status, platform) {
 function hostView(status, platform) {
   const peer = format.hostOnly(status.peer);
   const here = hostHere(platform);
-  const linux = platform === "linux";
+  const wide = general(platform);
   switch (status.phase) {
     case "stopped":
       return {
         eyebrow: "Ready",
         title: `Share this ${here}`,
-        lede: linux
+        lede: wide
           ? "Another computer shows this screen. No cables, no accounts, nothing leaves your network."
           : "Your PC becomes a second display. No cables, no accounts, nothing leaves your network.",
         primary: { label: "Start sharing", action: "start", quiet: false },
@@ -130,8 +156,8 @@ function hostView(status, platform) {
       };
     case "waiting":
       return {
-        eyebrow: linux ? "Waiting for the other computer" : "Waiting for your PC",
-        title: linux ? "Open Renderd on the other computer" : "Open Renderd on the PC",
+        eyebrow: wide ? "Waiting for the other computer" : "Waiting for your PC",
+        title: wide ? "Open Renderd on the other computer" : "Open Renderd on the PC",
         lede: `It finds this ${here} by itself. If it does not, type this address there.`,
         address: format.shortAddress(status.address),
         primary: { label: "Stop sharing", action: "stop", quiet: true },
@@ -169,7 +195,7 @@ function hostView(status, platform) {
 
 function viewerView(status, platform) {
   const { here, viewerPeer } = names(platform);
-  const linux = platform === "linux";
+  const wide = general(platform);
   const host = format.shortAddress(status.address);
   const stop = { label: "Cancel", action: "stop", quiet: true };
   switch (status.phase) {
@@ -177,26 +203,26 @@ function viewerView(status, platform) {
       return {
         eyebrow: "Ready",
         title: `Use this ${here} as a display`,
-        lede: linux
-          ? "Start sharing on the other computer first. This computer finds it on the network."
+        lede: wide
+          ? `Start sharing on the other computer first. This ${here} finds it on the network.`
           : `Start sharing on your Mac first. This ${here} finds it on the network.`,
-        primary: { label: linux ? "Find a computer" : "Find my Mac", action: "start", quiet: false },
+        primary: { label: wide ? "Find a computer" : "Find my Mac", action: "start", quiet: false },
         connectForm: true,
       };
     case "starting":
       return { eyebrow: "Starting", title: "Getting ready", lede: "This takes a moment.", primary: stop };
     case "connecting":
       return {
-        eyebrow: host ? "Connecting" : linux ? "Looking for a computer" : "Looking for your Mac",
+        eyebrow: host ? "Connecting" : wide ? "Looking for a computer" : "Looking for your Mac",
         title: host ? `Connecting to ${host}` : "Looking around the network",
-        lede: `Not found after a few seconds? Cancel and type the address shown on the ${linux ? "other computer" : "Mac"}.`,
+        lede: `Not found after a few seconds? Cancel and type the address shown on the ${wide ? "other computer" : "Mac"}.`,
         primary: stop,
       };
     case "reconnecting":
       return {
         eyebrow: "Reconnecting",
-        title: linux ? "Lost the connection, trying again" : "Lost the Mac, trying again",
-        lede: `The picture comes back by itself once the ${linux ? "other computer" : "Mac"} is reachable.`,
+        title: wide ? "Lost the connection, trying again" : "Lost the Mac, trying again",
+        lede: `The picture comes back by itself once the ${wide ? "other computer" : "Mac"} is reachable.`,
         primary: { label: "Disconnect", action: "stop", quiet: true },
       };
     case "streaming":
@@ -204,7 +230,7 @@ function viewerView(status, platform) {
         eyebrow: "Live",
         title: host
           ? `Showing ${format.hostOnly(status.address)}`
-          : linux
+          : wide
             ? "Showing the other computer"
             : `Showing your ${viewerPeer}`,
         lede: streamLine(status),
@@ -236,11 +262,6 @@ function streamLine(status) {
 
 /** Notices for problems the session carries on through. */
 const ONGOING = {
-  extend_failed: {
-    text: "macOS did not bring up the extra display. Stop, switch to Mirror, and start again.",
-    action: null,
-    run: null,
-  },
   capture_failed: {
     text: "The screen could not be captured. The activity log in settings says why.",
     action: null,
@@ -251,6 +272,27 @@ const ONGOING = {
 
 /** Notices for problems the session carries on through, worded for `platform`. */
 function ongoing(kind, platform) {
+  if (kind === "extend_failed") {
+    if (platform === "windows") {
+      return {
+        text: "No extra display, so the other computer mirrors this PC. Install the free Virtual Display Driver, then share again to extend.",
+        action: "Get it",
+        run: "driver",
+      };
+    }
+    if (platform === "linux") {
+      return {
+        text: "Your desktop gave no virtual screen, so a screen is mirrored instead.",
+        action: null,
+        run: null,
+      };
+    }
+    return {
+      text: "macOS did not bring up the extra display. Stop, switch to Mirror, and start again.",
+      action: null,
+      run: null,
+    };
+  }
   if (kind === "pairing_failed") {
     const host = pinShownBy(platform);
     const text = `The ${host} did not accept the PIN. Cancel, type the PIN the ${host} shows now, and connect again.`;
@@ -265,11 +307,12 @@ function ongoing(kind, platform) {
  * `access` is the screen recording state on macOS: sharing cannot work
  * without it, so a notice is added while it is missing. On Linux the desktop
  * asks when sharing starts, so a refusal arrives as a problem instead.
+ * Windows asks nothing.
  * `platform` mostly changes what the computers are called. `checks` holds
  * `control` (control from the PC is on) and `accessibility` (the macOS
  * permission that control needs).
  */
-export function describe(status, access = "unneeded", platform = "windows", checks = {}) {
+export function describe(status, access = "unneeded", platform = "macos", checks = {}) {
   const view = status.role === "host" ? hostView(status, platform) : viewerView(status, platform);
 
   const grant =

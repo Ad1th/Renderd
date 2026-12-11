@@ -6,6 +6,9 @@ import { parsePin, pinFresh, secondsLeft, spaced } from "./pin.js";
 import { size } from "./format.js";
 import { availableOn, connectsOnEnter, describe, labels, stageLabels } from "./view.js";
 
+/** Where the free Virtual Display Driver that extend mode needs on Windows is published. */
+const DRIVER_PAGE = "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases";
+
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -381,6 +384,7 @@ function bind() {
   $("notice-action").addEventListener("click", (event) => {
     if (event.currentTarget.dataset.run === "grant") grantAccess();
     if (event.currentTarget.dataset.run === "accessibility") api.openAccessibilitySettings();
+    if (event.currentTarget.dataset.run === "driver") api.openRelease(DRIVER_PAGE);
   });
 
   document.querySelectorAll(".segmented[data-setting]").forEach((group) => {

@@ -127,7 +127,12 @@ impl Status {
             Event::Configured(info) => self.stream = Some(info.clone()),
             Event::Streaming => {
                 self.phase = Phase::Streaming;
-                self.problem = None;
+                // A missing extra display stays on show while the host
+                // mirrors instead; other problems are over once video flows.
+                let kind = self.problem.as_ref().map(|problem| problem.kind);
+                if kind != Some(ProblemKind::ExtendFailed) {
+                    self.problem = None;
+                }
                 self.pin = None;
             }
             Event::Metrics(sample) => self.metrics = self.metrics.merged(*sample),
@@ -142,6 +147,9 @@ impl Status {
                 self.problem = Some(Problem::new(ProblemKind::HostUnreachable, detail.clone()));
             }
             Event::CaptureFailed(detail) => self.problem = Some(diagnose_capture(detail)),
+            Event::ExtendFellBack(detail) => {
+                self.problem = Some(Problem::new(ProblemKind::ExtendFailed, detail.clone()));
+            }
             Event::PairingPin(pin) => self.pin = Some(pin.clone()),
             Event::Authenticated => self.pin = None,
             Event::PairingFailed(detail) => {
@@ -245,6 +253,18 @@ mod tests {
         assert_eq!(
             phases,
             [Phase::Starting, Phase::Connecting, Phase::Streaming]
+        );
+    }
+
+    #[test]
+    fn a_missing_extra_display_stays_on_show_while_streaming() {
+        let mut status = Status::new(Role::Host);
+        status.begin();
+        status.apply(&Event::ExtendFellBack("no driver".to_string()));
+        status.apply(&Event::Streaming);
+        assert_eq!(
+            status.problem.as_ref().map(|problem| problem.kind),
+            Some(ProblemKind::ExtendFailed)
         );
     }
 

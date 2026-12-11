@@ -7,15 +7,16 @@ export const PIN_LIFETIME_MS = 60_000;
 /**
  * Reads a PIN the user typed. Spaces and dashes are ignored, and a blank
  * field is fine: this computer may already be paired with the host.
- * `platform` names the host in the error: on Linux it may not be a Mac.
+ * `platform` names the host in the error: off macOS it may not be a Mac.
  *
  * Returns `{ pin }` (null when blank) or `{ error }` with a sentence to show.
  */
-export function parsePin(typed, platform = "windows") {
+export function parsePin(typed, platform = "macos") {
   const digits = String(typed ?? "").replace(/[\s-]/g, "");
   if (digits === "") return { pin: null };
   if (/^[0-9]{6}$/.test(digits)) return { pin: digits };
-  const host = platform === "linux" ? "other computer" : "Mac";
+  // Only from a Mac is the host most likely a Mac; elsewhere it could be anything.
+  const host = platform === "macos" ? "Mac" : "other computer";
   return { error: `The PIN is the 6 digits shown on the ${host}.` };
 }
 

@@ -22,12 +22,17 @@ pub enum DisplayMode {
 impl DisplayMode {
     /// Whether this computer can add a virtual display for the viewer.
     ///
-    /// The macOS and Linux hosts can. On Linux it takes a desktop whose
-    /// screen sharing portal offers a virtual monitor, and the host mirrors a
-    /// monitor instead (with a warning) when the portal does not.
+    /// The macOS, Linux and Windows hosts can. On Linux it takes a desktop
+    /// whose screen sharing portal offers a virtual monitor; on Windows it
+    /// takes the free Virtual Display Driver. Without them the host mirrors a
+    /// monitor instead, with a warning.
     #[must_use]
     pub const fn extend_supported() -> bool {
-        cfg!(any(target_os = "macos", target_os = "linux"))
+        cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows"
+        ))
     }
 
     /// This mode, or mirror when this computer cannot extend.
@@ -278,7 +283,7 @@ mod tests {
         assert_eq!(settings.host.port, DEFAULT_PORT);
         assert_eq!(
             settings.host.mode,
-            if cfg!(any(target_os = "macos", target_os = "linux")) {
+            if DisplayMode::extend_supported() {
                 DisplayMode::Extend
             } else {
                 DisplayMode::Mirror
@@ -402,7 +407,7 @@ mod tests {
     fn extend_is_kept_where_the_host_supports_it_and_becomes_mirror_elsewhere() {
         let mut settings = Settings::default();
         settings.host.mode = DisplayMode::Extend;
-        let expected = if cfg!(any(target_os = "macos", target_os = "linux")) {
+        let expected = if DisplayMode::extend_supported() {
             DisplayMode::Extend
         } else {
             DisplayMode::Mirror

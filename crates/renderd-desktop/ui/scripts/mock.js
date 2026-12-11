@@ -119,7 +119,7 @@ export function createMock(query) {
   }
 
   const commands = {
-    app_info: () => ({ version: "1.0.0", platform, roles: platform === "windows" ? ["viewer"] : ["host", "viewer"] }),
+    app_info: () => ({ version: "1.0.0", platform, roles: ["host", "viewer"] }),
     get_settings: () => settings,
     save_settings: ({ settings: next }) => {
       settings = next;

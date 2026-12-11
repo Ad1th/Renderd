@@ -96,6 +96,8 @@ pub enum Event {
     ConnectFailed(String),
     /// Screen capture could not start.
     CaptureFailed(String),
+    /// Extend mode could not add a display, so the host mirrors instead.
+    ExtendFellBack(String),
     /// The host made a pairing PIN for a new viewer to type.
     PairingPin(String),
     /// The host let a viewer in, by its PIN or an earlier pairing.
@@ -185,6 +187,13 @@ pub fn host_event(line: &LogLine) -> Option<Event> {
     }
     if message.starts_with("SessionConfig sent") {
         return StreamInfo::from_line(line).map(Event::Configured);
+    }
+    // The macOS and the Windows host word this differently.
+    if message.starts_with("Could not create a virtual display")
+        || message.starts_with("Extend needs a virtual monitor")
+    {
+        let detail = line.text("error").unwrap_or(message);
+        return Some(Event::ExtendFellBack(detail.to_string()));
     }
     if let Some(detail) = after(message, "Capture pipeline start failed:") {
         return Some(Event::CaptureFailed(detail.to_string()));
@@ -276,6 +285,24 @@ mod tests {
                 addr: "0.0.0.0:44999".to_string()
             })
         );
+    }
+
+    #[test]
+    fn a_missing_extra_display_is_reported_on_macos_and_windows() {
+        let mac = LogLine::parse(
+            r#"{"level":"WARN","fields":{"message":"Could not create a virtual display; mirroring the main display instead","error":"timed out"}}"#,
+        );
+        assert_eq!(
+            host_event(&mac),
+            Some(Event::ExtendFellBack("timed out".to_string()))
+        );
+        let windows = LogLine::parse(
+            r#"{"level":"WARN","fields":{"message":"Extend needs a virtual monitor, and the driver is missing. Mirroring the main display instead."}}"#,
+        );
+        assert!(matches!(
+            host_event(&windows),
+            Some(Event::ExtendFellBack(_))
+        ));
     }
 
     #[test]
