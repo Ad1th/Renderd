@@ -1,4 +1,3 @@
 # Renderd update key: the Ed25519 public key that signs latest.json in each
-# release, as 32 bytes of base64 on one line. Make it with
-#   cargo run -p update-key -- new
-# Until a key line is here, the app cannot check for updates.
+# release, as 32 bytes of base64 on one line. Made by `cargo run -p update-key -- new`.
+U4zPodM3JtkYzPNqQU8CIFj0JiPw3jm+LnRMciIUaVo=
