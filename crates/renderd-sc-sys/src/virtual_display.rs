@@ -70,7 +70,17 @@ impl VirtualDisplayConfig {
             width,
             height,
             refresh_hz,
-            hidpi: height >= 1800,
+            hidpi: height >= 1800 && width % 2 == 0 && height % 2 == 0,
+        }
+    }
+
+    /// The descriptor uses physical pixels. A `HiDPI` mode uses points and
+    /// `CoreGraphics` supplies two backing pixels per axis for each point.
+    const fn mode_size(self) -> (u32, u32) {
+        if self.hidpi {
+            (self.width / 2, self.height / 2)
+        } else {
+            (self.width, self.height)
         }
     }
 }
@@ -144,16 +154,7 @@ impl VirtualDisplay {
 
         // Physical size drives the DPI macOS assumes. Aim for a typical desktop panel
         // density (~110 ppi of *logical* pixels) so the UI scale looks natural.
-        let logical_w = if config.hidpi {
-            config.width / 2
-        } else {
-            config.width
-        };
-        let logical_h = if config.hidpi {
-            config.height / 2
-        } else {
-            config.height
-        };
+        let (logical_w, logical_h) = config.mode_size();
         let mm_w = f64::from(logical_w) / 110.0 * 25.4;
         let mm_h = f64::from(logical_h) / 110.0 * 25.4;
 
@@ -197,8 +198,8 @@ impl VirtualDisplay {
             let mode_alloc: Allocated<AnyObject> = msg_send_id![mode_cls, alloc];
             let mode: Option<Retained<AnyObject>> = msg_send_id![
                 mode_alloc,
-                initWithWidth: config.width,
-                height: config.height,
+                initWithWidth: logical_w,
+                height: logical_h,
                 refreshRate: f64::from(config.refresh_hz.max(1))
             ];
             let mode = mode.ok_or(VirtualDisplayError::Allocation("mode"))?;
@@ -268,8 +269,20 @@ mod tests {
 
     #[test]
     fn test_config_picks_hidpi_for_4k() {
-        assert!(!VirtualDisplayConfig::new(1920, 1080, 60).hidpi);
-        assert!(VirtualDisplayConfig::new(3840, 2160, 60).hidpi);
+        let standard = VirtualDisplayConfig::new(1920, 1080, 60);
+        assert!(!standard.hidpi);
+        assert_eq!(standard.mode_size(), (1920, 1080));
+        for (w, h) in [(3840, 2160), (3024, 1964), (2880, 1800)] {
+            let retina = VirtualDisplayConfig::new(w, h, 60);
+            assert!(retina.hidpi);
+            let (points_w, points_h) = retina.mode_size();
+            assert_eq!((points_w * 2, points_h * 2), (w, h));
+            assert_eq!((retina.width, retina.height), (w, h));
+        }
+        assert_eq!(
+            VirtualDisplayConfig::new(3025, 1965, 60).mode_size(),
+            (3025, 1965)
+        );
     }
 
     #[test]

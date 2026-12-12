@@ -9,16 +9,13 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use block2::RcBlock;
+use core_graphics::display::CGDisplay;
 use objc2::rc::Retained;
 use objc2::ClassType;
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{SCContentFilter, SCShareableContent, SCWindow};
 
 use crate::error::ScError;
-
-extern "C" {
-    fn CGMainDisplayID() -> u32;
-}
 
 /// Safe wrapper around `objc2_screen_capture_kit::SCContentFilter`.
 #[derive(Debug, Clone)]
@@ -36,9 +33,7 @@ impl ContentFilter {
     /// Returns [`ScError::NoDisplaysFound`] if no displays are attached, or
     /// [`ScError::FilterCreationFailed`] if shareable content enumeration fails.
     pub fn main_display() -> Result<Self, ScError> {
-        // SAFETY: CGMainDisplayID is a thread-safe CoreGraphics query.
-        let main_id = unsafe { CGMainDisplayID() };
-        Self::by_display_id(main_id)
+        Self::by_display_id(CGDisplay::main().id)
     }
 
     /// Selects a specific display by its CoreGraphics 32-bit display ID (`CGDirectDisplayID`).
@@ -106,8 +101,26 @@ impl ContentFilter {
 
         // SAFETY: target_display is a valid SCDisplay object.
         let display_id: u32 = unsafe { objc2::msg_send![&target_display, displayID] };
-        let width = unsafe { target_display.width() } as usize;
-        let height = unsafe { target_display.height() } as usize;
+        // A Retina mode's logical size can be half the backing pixels.
+        // Use the physical mode even on macOS 13, before pointPixelScale.
+        let (width, height) = CGDisplay::new(display_id)
+            .display_mode()
+            .and_then(|mode| {
+                Some((
+                    usize::try_from(mode.pixel_width()).ok()?,
+                    usize::try_from(mode.pixel_height()).ok()?,
+                ))
+            })
+            .filter(|&(w, h)| w > 0 && h > 0)
+            .unwrap_or_else(|| {
+                // SAFETY: the display selected above is retained for this call.
+                unsafe {
+                    (
+                        target_display.width() as usize,
+                        target_display.height() as usize,
+                    )
+                }
+            });
 
         // Exclude empty window list to capture the full display surface
         let empty_windows = NSArray::<SCWindow>::new();
