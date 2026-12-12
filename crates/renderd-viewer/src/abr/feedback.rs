@@ -4,9 +4,14 @@
 //! `ReactiveStats` (every 100 ms), `PeriodicStats` (every 500 ms), and immediate `KeyframeRequest` (RFC-0002 §13).
 
 use renderd_proto::{KeyframeRequest, PeriodicStats, ReactiveStats};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::abr::DelayTracker;
+
+/// One frame lost in a single 100 ms report at 60 fps looks like 17%
+/// loss. Count frames over about a second, keeping delay feedback immediate.
+const LOSS_REPORTS: usize = 10;
 
 /// Telemetry metrics collector and dual-timescale feedback exporter.
 #[derive(Debug)]
@@ -18,6 +23,7 @@ pub struct FeedbackExporter {
 
     received_frames: u64,
     lost_frames: u64,
+    loss_window: VecDeque<(u64, u64)>,
     last_frame_id: u64,
 
     total_decode_time: Duration,
@@ -51,6 +57,7 @@ impl FeedbackExporter {
 
             received_frames: 0,
             lost_frames: 0,
+            loss_window: VecDeque::with_capacity(LOSS_REPORTS),
             last_frame_id: 0,
 
             total_decode_time: Duration::ZERO,
@@ -79,12 +86,8 @@ impl FeedbackExporter {
         decode_duration: Duration,
         render_duration: Duration,
     ) {
-        if self.last_frame_id > 0 && frame_id > self.last_frame_id + 1 {
-            let gap = frame_id - self.last_frame_id - 1;
-            self.lost_frames += gap;
-            self.frames_dropped += gap;
-        }
-
+        // Gaps also include locally skipped frames and losses already
+        // reported by the receive window. Only count explicit losses.
         self.last_frame_id = frame_id;
         self.received_frames += 1;
         self.frames_displayed += 1;
@@ -143,11 +146,21 @@ impl FeedbackExporter {
             #[allow(clippy::cast_precision_loss)]
             self.update_bandwidth(delay.receive_rate_kbps as f32);
         }
-        let total = self.received_frames + self.lost_frames;
-        let loss_rate = if total > 0 {
-            u32::try_from(self.lost_frames).map_or(0.0, |lost| (lost as f32) / (total as f32))
-        } else {
+        if self.loss_window.len() == LOSS_REPORTS {
+            self.loss_window.pop_front();
+        }
+        self.loss_window
+            .push_back((self.received_frames, self.lost_frames));
+        // Age old samples while idle. Otherwise a loss can look worse as
+        // successful frames leave the window, delaying a return to native.
+        let loss_rate = if self.received_frames == 0 && self.lost_frames == 0 {
             0.0
+        } else {
+            let (received, lost) = self
+                .loss_window
+                .iter()
+                .fold((0, 0), |(r, l), (dr, dl)| (r + dr, l + dl));
+            lost as f32 / (received + lost) as f32
         };
 
         self.received_frames = 0;
@@ -236,6 +249,30 @@ mod tests {
         let p_stats = periodic.unwrap();
         assert_eq!(p_stats.decode_time_us, 400);
         assert_eq!(p_stats.render_time_us, 100);
+    }
+
+    #[test]
+    fn count_only_unrecovered_video_loss_once_and_age_it_out() {
+        let mut exporter = FeedbackExporter::new();
+        exporter.set_intervals(Duration::ZERO, Duration::from_secs(1));
+        for i in 0..10 {
+            // Gaps from decode skips aren't losses.
+            exporter.record_frame(i * 2, Duration::ZERO, Duration::ZERO);
+            assert!(exporter.maybe_export_reactive().unwrap().loss_rate.abs() < f32::EPSILON);
+        }
+        exporter.record_frame_loss(1);
+        exporter.record_frame(21, Duration::ZERO, Duration::ZERO);
+        let stats = exporter.maybe_export_reactive().unwrap();
+        assert!((stats.loss_rate - 1.0 / 11.0).abs() < f32::EPSILON);
+        for _ in 0..LOSS_REPORTS {
+            let idle = exporter.maybe_export_reactive().unwrap();
+            assert!(
+                idle.loss_rate.abs() < f32::EPSILON,
+                "idle report repeated a loss"
+            );
+        }
+        exporter.record_frame(22, Duration::ZERO, Duration::ZERO);
+        assert!(exporter.maybe_export_reactive().unwrap().loss_rate.abs() < f32::EPSILON);
     }
 
     #[test]

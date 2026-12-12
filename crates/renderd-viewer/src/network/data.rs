@@ -99,10 +99,8 @@ pub enum RecoverySignal {
         /// When the datagram batch that completed the frame was read.
         arrival: std::time::Instant,
     },
-    /// A frame was successfully decoded. This is what actually drives the loss
-    /// rate the host's ABR loop reacts to: `FeedbackExporter::record_frame`
-    /// tracks `frame_id` gaps itself, so without this signal `received_frames`
-    /// never advances.
+    /// A successful decode contributes to the received count. Only the
+    /// receive window reports loss, since local decode skips also leave gaps.
     FrameDecoded {
         /// Frame sequence identifier of the frame that was just decoded.
         frame_id: u64,
