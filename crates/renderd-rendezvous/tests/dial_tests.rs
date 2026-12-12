@@ -94,11 +94,15 @@ async fn test_viewer_takes_the_lan_path_after_meeting_the_host() {
     let running = Arc::clone(&server);
     tokio::spawn(async move { running.run().await });
 
-    // The host listens on every loopback address. The server sees it at
-    // 127.0.0.1; it reports 127.0.0.2 as its LAN address.
+    // The server sees 127.0.0.1. Use a distinct, reachable LAN candidate.
+    // macOS does not assign 127.0.0.2 to loopback by default.
     let host = start_host("0.0.0.0:0");
-    let port = host.local_addr().unwrap().port();
-    let lan = SocketAddr::from(([127, 0, 0, 2], port));
+    let bound = host.local_addr().unwrap();
+    let lan = if bound.is_ipv6() {
+        SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, bound.port()))
+    } else {
+        SocketAddr::from(([127, 0, 0, 2], bound.port()))
+    };
     let code = HostCode::generate().unwrap();
     let mut registration =
         HostRegistration::start(Arc::clone(&host), target.clone(), code, vec![lan]);
@@ -215,6 +219,6 @@ async fn test_no_relay_when_it_is_turned_off() {
 
 /// The address with an IPv4-mapped IPv6 address written as IPv4: the
 /// endpoints listen dual-stack where the computer has IPv6.
-fn canonical(addr: std::net::SocketAddr) -> std::net::SocketAddr {
+const fn canonical(addr: std::net::SocketAddr) -> std::net::SocketAddr {
     std::net::SocketAddr::new(addr.ip().to_canonical(), addr.port())
 }

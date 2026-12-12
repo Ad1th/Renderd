@@ -94,6 +94,6 @@ async fn test_viewer_reaches_a_host_by_its_code() {
 
 /// The address with an IPv4-mapped IPv6 address written as IPv4: the
 /// endpoints listen dual-stack where the computer has IPv6.
-fn canonical(addr: std::net::SocketAddr) -> std::net::SocketAddr {
+const fn canonical(addr: std::net::SocketAddr) -> std::net::SocketAddr {
     std::net::SocketAddr::new(addr.ip().to_canonical(), addr.port())
 }
