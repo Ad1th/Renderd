@@ -66,7 +66,8 @@ pub struct HostConfig {
     /// Target capture framerate in frames per second.
     pub target_fps: u32,
 
-    /// Maximum allowed encoding bitrate in kbps.
+    /// Starting bitrate in kbps. Sharp mode raises this for dense displays,
+    /// within the ABR range. Use `abr.max_bitrate_kbps` for a hard ceiling.
     pub max_bitrate_kbps: u32,
 
     /// Hardware video encoder codec ("hevc" or "h264").
@@ -82,9 +83,8 @@ pub struct HostConfig {
     pub extend_display: bool,
 
     /// Tallest video the host will encode, in pixels; the width follows the
-    /// display's aspect ratio. `0` (the default) picks it automatically from
-    /// `abr.max_bitrate_kbps`, so a slow link streams a scaled-down picture at
-    /// full frame rate instead of a full-size one that cannot fit.
+    /// display's aspect ratio. `0` keeps the physical size in sharp mode.
+    /// Smooth mode sizes the picture to fit `abr.max_bitrate_kbps`.
     #[serde(default)]
     pub max_stream_height: u32,
 
@@ -370,7 +370,7 @@ pub struct AbrConfig {
     /// Bitrate step size for incremental adjustments in kbps.
     pub step_kbps: u32,
 
-    /// Packet loss rate (0.0 - 1.0) above which the bitrate stops probing upward.
+    /// Video frame loss rate (0.0 - 1.0) above which the bitrate stops probing upward.
     /// The bitrate is cut at five times this rate; lighter loss is resent.
     pub loss_threshold: f32,
 }
@@ -390,7 +390,7 @@ impl AbrConfig {
 }
 
 impl RenderdConfig {
-    /// The bitrate the encoder starts at: `host.max_bitrate_kbps`, inside the ABR range.
+    /// Base starting rate before negotiating the viewer size and decoder limit.
     #[must_use]
     pub fn start_bitrate_kbps(&self) -> u32 {
         let (min, max) = self.abr.range_kbps();
@@ -417,7 +417,7 @@ impl Default for AbrConfig {
     fn default() -> Self {
         Self {
             min_bitrate_kbps: 1_500,
-            max_bitrate_kbps: 10_000,
+            max_bitrate_kbps: 50_000,
             step_kbps: 1_000,
             loss_threshold: 0.02,
         }

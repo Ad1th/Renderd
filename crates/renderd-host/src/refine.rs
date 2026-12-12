@@ -208,6 +208,8 @@ pub struct RefineSchedule {
     settled: u32,
     attempts_left: u32,
     next_at: Option<Instant>,
+    /// The last pass used the smaller encoder. Keep its source for recovery.
+    below_native: bool,
 }
 
 impl RefineSchedule {
@@ -218,6 +220,16 @@ impl RefineSchedule {
         self.settled = 0;
         self.attempts_left = MAX_ATTEMPTS;
         self.next_at = Some(now + FIRST_PASS_AFTER);
+        self.below_native = false;
+    }
+
+    /// Restart once for the new encoder even if the desktop is still idle.
+    fn on_native_return(&mut self, now: Instant) -> bool {
+        if !self.below_native {
+            return false;
+        }
+        self.on_capture(now);
+        true
     }
 
     /// When the next pass is due, or `None` once done.
@@ -234,7 +246,7 @@ impl RefineSchedule {
 
     /// Whether a pass should run at `now`, consuming an attempt if so. A due
     /// pass waits another [`PASS_SPACING`] while `link_busy`.
-    pub fn take_pass(&mut self, now: Instant, link_busy: bool) -> bool {
+    pub fn take_pass(&mut self, now: Instant, link_busy: bool, below_native: bool) -> bool {
         match self.next_at {
             Some(at) if now >= at => {}
             _ => return false,
@@ -243,6 +255,7 @@ impl RefineSchedule {
             self.next_at = Some(now + PASS_SPACING);
             return false;
         }
+        self.below_native = below_native;
         self.attempts_left = self.attempts_left.saturating_sub(1);
         self.next_at = (self.attempts_left > 0).then(|| now + PASS_SPACING);
         true
@@ -466,6 +479,27 @@ mod refiner {
             self.shared.wake.notify_one();
         }
 
+        /// A resize can finish after the session that requested it has ended.
+        pub(crate) fn on_resize(&self, encode: &EncodePipeline) {
+            if !std::ptr::eq(self.encode.as_ref(), encode) {
+                return;
+            }
+            let mut state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !state.stop
+                && state.latest.is_some()
+                && encode.encoded_size() == Some(state.native)
+                && state.schedule.on_native_return(Instant::now())
+            {
+                state.pending = None;
+                drop(state);
+                self.shared.wake.notify_one();
+            }
+        }
+
         /// Stops the thread and releases the held capture.
         pub fn stop(&self) {
             {
@@ -571,8 +605,11 @@ mod refiner {
             }
             match state.schedule.next_at() {
                 None => {
-                    // Every pass ran: hand the capture back to its pool.
-                    state.latest = None;
+                    // An idle desktop may never deliver another capture. If the
+                    // keyframe was unaffordable, keep this one until recovery.
+                    if !state.schedule.below_native {
+                        state.latest = None;
+                    }
                     state = shared
                         .wake
                         .wait(state)
@@ -591,7 +628,8 @@ mod refiner {
             }
 
             let busy = encode.link().queue_delay(encode.current_bitrate()) > MAX_QUEUE;
-            if !state.schedule.take_pass(now, busy) {
+            let below_native = encode.encoded_size() != Some(state.native);
+            if !state.schedule.take_pass(now, busy, below_native) {
                 continue;
             }
             let Some(latest) = state.latest.as_ref() else {
@@ -637,20 +675,23 @@ mod tests {
     fn test_passes_run_until_the_picture_converges() {
         let mut schedule = RefineSchedule::default();
         let t0 = Instant::now();
-        assert!(!schedule.take_pass(t0, false), "nothing captured yet");
+        assert!(
+            !schedule.take_pass(t0, false, false),
+            "nothing captured yet"
+        );
         schedule.on_capture(t0);
-        assert!(!schedule.take_pass(t0 + Duration::from_millis(30), false));
+        assert!(!schedule.take_pass(t0 + Duration::from_millis(30), false, false));
 
         let mut at = t0 + FIRST_PASS_AFTER;
         // The encoder drops the first two passes while it repays a big frame.
         for _ in 0..2 {
-            assert!(schedule.take_pass(at, false));
+            assert!(schedule.take_pass(at, false, false));
             at += PASS_SPACING;
         }
         let mut landed = 0;
         while let Some(due) = schedule.next_at() {
             at = at.max(due);
-            assert!(schedule.take_pass(at, false));
+            assert!(schedule.take_pass(at, false, false));
             if landed == QUICK_PASSES as usize {
                 assert_eq!(
                     at,
@@ -663,7 +704,7 @@ mod tests {
             at += PASS_SPACING;
         }
         assert_eq!(landed, 13, "the 3.2 KB and 2.5 KB passes in a row end it");
-        assert!(!schedule.take_pass(at + Duration::from_secs(1), false));
+        assert!(!schedule.take_pass(at + Duration::from_secs(1), false, false));
     }
 
     #[test]
@@ -675,6 +716,30 @@ mod tests {
         schedule.on_landed(900, 2_000);
         schedule.on_landed(700, 2_000);
         assert!(schedule.next_at().is_none());
+    }
+
+    #[test]
+    fn settled_low_resolution_still_gets_a_native_pass_without_another_capture() {
+        let mut schedule = RefineSchedule::default();
+        let t0 = Instant::now();
+        let native = (3840, 2160);
+        schedule.on_capture(t0);
+        let recovered = t0 + Duration::from_secs(1);
+        assert_eq!(
+            plan_sharpen(recovered, (960, 544), native, 1_500, t0, None),
+            SharpenPlan::Never
+        );
+        for _ in 0..SETTLED_PASSES {
+            let due = schedule.next_at().unwrap();
+            assert!(schedule.take_pass(due, false, true));
+            schedule.on_landed(700, 1_500);
+        }
+        assert!(schedule.next_at().is_none());
+        assert!(schedule.below_native);
+        assert!(schedule.on_native_return(recovered));
+        assert!(!schedule.on_native_return(recovered));
+        assert!(schedule.take_pass(recovered + FIRST_PASS_AFTER, false, false));
+        assert!(!schedule.below_native);
     }
 
     #[test]
@@ -717,7 +782,7 @@ mod tests {
         schedule.on_capture(t0);
         let mut at = t0 + FIRST_PASS_AFTER;
         for _ in 0..MAX_ATTEMPTS {
-            assert!(schedule.take_pass(at, false));
+            assert!(schedule.take_pass(at, false, false));
             at += PASS_SPACING;
         }
         assert!(schedule.next_at().is_none());
@@ -728,7 +793,7 @@ mod tests {
         let mut schedule = RefineSchedule::default();
         let t0 = Instant::now();
         schedule.on_capture(t0);
-        assert!(schedule.take_pass(t0 + FIRST_PASS_AFTER, false));
+        assert!(schedule.take_pass(t0 + FIRST_PASS_AFTER, false, false));
         let t1 = t0 + Duration::from_millis(70);
         schedule.on_capture(t1);
         assert_eq!(schedule.next_at(), Some(t1 + FIRST_PASS_AFTER));
@@ -740,11 +805,11 @@ mod tests {
         let t0 = Instant::now();
         schedule.on_capture(t0);
         let due = t0 + FIRST_PASS_AFTER;
-        assert!(!schedule.take_pass(due, true));
+        assert!(!schedule.take_pass(due, true, false));
         assert_eq!(schedule.next_at(), Some(due + PASS_SPACING));
         let mut at = due + PASS_SPACING;
         for _ in 0..MAX_ATTEMPTS {
-            assert!(schedule.take_pass(at, false));
+            assert!(schedule.take_pass(at, false, false));
             at += PASS_SPACING;
         }
     }

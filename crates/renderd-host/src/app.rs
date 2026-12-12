@@ -24,7 +24,6 @@ use renderd_net::{QuicServer, ServerTlsConfig};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use uuid::Uuid;
 
-use crate::abr::AbrManager;
 use crate::capture::{CapturePipeline, CaptureTarget};
 use crate::cli::CaptureSource;
 use crate::clock::ClockController;
@@ -49,9 +48,7 @@ const CONTROL_QUEUE: usize = 64;
 pub struct HostApp {
     config: RenderdConfig,
     capture: Arc<Mutex<CapturePipeline>>,
-    encode: Arc<EncodePipeline>,
     clock: ClockController,
-    abr: AbrManager,
     session: HostSession,
     network: NetworkManager,
     ui: UiManager,
@@ -68,13 +65,10 @@ impl HostApp {
     /// using the provided [`RenderdConfig`].
     #[must_use]
     pub fn new(config: RenderdConfig) -> Self {
-        let abr = AbrManager::from_config(&config.abr, &config.host);
         Self {
             config,
             capture: Arc::new(Mutex::new(CapturePipeline::new())),
-            encode: Arc::new(EncodePipeline::new()),
             clock: ClockController::new(),
-            abr,
             session: HostSession::new(),
             network: NetworkManager::new(),
             ui: UiManager::new(),
@@ -144,22 +138,11 @@ impl HostApp {
             "Capture pipeline ready (starts on first viewer connection)"
         );
 
-        // Confirm encode pipeline is ready (receiver handle proves the ring buffer is live)
-        let _encode_rx = self.encode.receiver();
-        tracing::info!("Encode pipeline ready");
-
         // Log initial clock controller target interval (60 Hz default)
         let clock_interval = self.clock.target_interval();
         tracing::info!(
             target_interval_ns = clock_interval.as_nanos(),
             "Presentation clock controller initialized"
-        );
-
-        // Log initial ABR target bitrate
-        let initial_bitrate = self.abr.current_bitrate();
-        tracing::info!(
-            initial_bitrate_kbps = initial_bitrate.0,
-            "ABR controller initialized"
         );
 
         // Confirm network manager is ready
@@ -309,12 +292,10 @@ impl HostApp {
 
         let session = self.session.clone();
         let host_cfg = self.config.host.clone();
-        let abr_ceiling_kbps = self.config.abr.max_bitrate_kbps;
+        let abr_config = self.config.abr.clone();
         let menu_bar = self.ui.menu_bar.clone();
         let capture = self.capture.clone();
-        let encode = self.encode.clone();
         let clock = self.clock.clone();
-        let abr = self.abr.clone();
         let capture_source = self.capture_source;
 
         let quic_server = Arc::new(quic_server);
@@ -383,9 +364,8 @@ impl HostApp {
                 let dispatcher = dispatcher.clone();
                 let auth = auth.clone();
                 let capture = capture.clone();
-                let encode = encode.clone();
                 let clock = clock.clone();
-                let abr = abr.clone();
+                let abr_config = abr_config.clone();
 
                 tokio::spawn(async move {
                     let clock = clock.clone();
@@ -396,7 +376,7 @@ impl HostApp {
                         dispatcher.handle_connection(
                             &conn,
                             &host_cfg,
-                            abr_ceiling_kbps,
+                            &abr_config,
                             &session,
                             auth.as_ref(),
                         ),
@@ -408,7 +388,7 @@ impl HostApp {
                         ))
                     });
                     match handshake {
-                        Ok((hello, cfg, send_stream, mut recv_stream)) => {
+                        Ok((hello, cfg, abr, send_stream, mut recv_stream)) => {
                             // Transition session state to STREAMING once connected
                             if let Err(e) = session.begin_streaming() {
                                 tracing::warn!(
@@ -452,7 +432,8 @@ impl HostApp {
                             // eventually timed out. Neither failure is recoverable for
                             // this connection, so both now abort the session cleanly
                             // instead of pretending to stream.
-                            let start_bitrate = abr.current_bitrate().0;
+                            let encode = Arc::new(EncodePipeline::new());
+                            let start_bitrate = cfg.initial_bitrate_kbps;
                             // The session's size is the most the encoder will use;
                             // the governor moves it down and back up with the link.
                             // Capture stays at the session's size: VideoToolbox
@@ -462,11 +443,7 @@ impl HostApp {
                                     (cfg.width, cfg.height),
                                     target_fps,
                                     &cfg.selected_codec,
-                                    if host_cfg.smooth_motion {
-                                        crate::scale::SizePolicy::Smooth
-                                    } else {
-                                        crate::scale::SizePolicy::Sharp
-                                    },
+                                    crate::scale::SizePolicy::for_motion(host_cfg.smooth_motion),
                                 )
                             });
                             let (encode_width, encode_height) = governor
@@ -541,7 +518,7 @@ impl HostApp {
 
                             // Spawn Control stream reader to process VsyncReport & telemetry (#110, #111)
                             let capture_for_ctrl = capture.clone();
-                            let abr_for_ctrl = abr.clone();
+                            let abr_for_ctrl = abr;
                             let encode_for_ctrl = encode.clone();
                             let retransmits_for_ctrl = Arc::clone(&retransmits);
                             let conn_for_ctrl = conn.clone();
@@ -602,6 +579,7 @@ impl HostApp {
                                                     governor.as_mut(),
                                                     decision,
                                                     &encode_for_ctrl,
+                                                    &capture_for_ctrl,
                                                 ),
                                                 Err(e) => {
                                                     tracing::debug!("reactive stats ignored: {e}");
@@ -620,6 +598,7 @@ impl HostApp {
                                                 &nack,
                                                 &conn_for_ctrl,
                                                 &retransmits_for_ctrl,
+                                                encode_for_ctrl.link(),
                                             );
                                         }
                                         Some(Payload::Input(event)) => {
@@ -669,10 +648,6 @@ impl HostApp {
                                     tokio::task::spawn_blocking(move || drop(input));
                                 }
                             });
-
-                            // Let capture see this session's send queue, so it can skip
-                            // frames before they are encoded when the link falls behind.
-                            encode.link().attach(conn.clone());
 
                             // Spawn DataSender task to transmit encoded ring buffer frames over QUIC datagrams (#107)
                             let data_sender = DataSender::new();
@@ -769,6 +744,7 @@ impl HostApp {
         governor: Option<&mut crate::scale::ResolutionGovernor>,
         decision: renderd_abr::BitrateDecision,
         encode: &Arc<EncodePipeline>,
+        capture: &Arc<Mutex<CapturePipeline>>,
     ) {
         use renderd_abr::AbrState;
 
@@ -792,10 +768,15 @@ impl HostApp {
             "Resizing the stream to fit the link"
         );
         let encode = Arc::clone(encode);
-        tokio::task::spawn_blocking(move || {
-            if let Err(e) = encode.reconfigure(width, height) {
-                tracing::warn!("encoder resize failed: {e}");
+        let capture = Arc::clone(capture);
+        tokio::task::spawn_blocking(move || match encode.reconfigure(width, height) {
+            Ok(true) if height > from.1 => {
+                if let Ok(capture) = capture.lock() {
+                    capture.on_resize(&encode);
+                }
             }
+            Ok(_) => {}
+            Err(e) => tracing::warn!("encoder resize failed: {e}"),
         });
     }
 
@@ -807,6 +788,7 @@ impl HostApp {
         nack: &renderd_proto::generated::renderd::Nack,
         connection: &quinn::Connection,
         retransmits: &RetransmitCache,
+        link: &crate::network::LinkPressure,
     ) {
         let now = std::time::Instant::now();
         let min_gap = connection.rtt();
@@ -814,7 +796,10 @@ impl HostApp {
             for datagram in
                 retransmits.take_for_resend(frame.frame_id, &frame.frag_ids, now, min_gap)
             {
-                if connection.send_datagram(datagram).is_err() {
+                if connection
+                    .send_datagram(link.track_video(datagram))
+                    .is_err()
+                {
                     return;
                 }
             }

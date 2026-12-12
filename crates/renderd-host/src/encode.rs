@@ -708,7 +708,6 @@ impl EncodePipeline {
 
     /// Releases the hardware encoder session, if any.
     pub fn shutdown(&self) {
-        self.link.detach();
         if let Ok(mut params) = self.params.lock() {
             *params = None;
         }

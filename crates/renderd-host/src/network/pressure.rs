@@ -14,12 +14,11 @@
 //! encoder. The encoder sees a lower frame rate, the stream stays decodable, and
 //! the next frame that does go out is fresh rather than stale.
 
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
-use renderd_net::FragmentBurst;
+use bytes::Bytes;
 
 /// Queue depth, in time at the current bitrate, above which capture starts skipping.
 pub const SKIP_ABOVE: Duration = Duration::from_millis(50);
@@ -50,109 +49,52 @@ pub fn next_skip_state(skipping: bool, queue: Duration) -> bool {
     }
 }
 
-/// Samples of packet loss kept, one per [`LinkPressure::packet_loss`] call.
-///
-/// The ABR loop samples every 100 ms, so this is about the last second.
-pub const LOSS_SAMPLES: usize = 10;
-
-/// Fewest packets over the sampling window for a loss rate to mean anything.
-/// A still desktop sends a handful of packets a second; one of them lost is
-/// not 20% loss.
-pub const MIN_LOSS_PACKETS: u64 = 50;
-
-/// Running packet counts behind [`LinkPressure::packet_loss`].
-#[derive(Debug, Default)]
-struct LossWindow {
-    /// QUIC's cumulative `(sent, lost)` packet counters at the last sample.
-    last: Option<(u64, u64)>,
-    /// Per-sample `(sent, lost)` deltas, oldest first.
-    samples: VecDeque<(u64, u64)>,
+/// Only the copy handed to QUIC owns this counter. Packetization, eviction,
+/// a failed send and connection teardown all release it. The retransmit
+/// cache keeps the original payload, so it never looks like a standing queue.
+struct QueuedVideo {
+    payload: Bytes,
+    queued: Arc<AtomicUsize>,
 }
 
-impl LossWindow {
-    /// Adds the counters read now and returns the loss rate over the window.
-    fn sample(&mut self, sent: u64, lost: u64) -> f64 {
-        if let Some((last_sent, last_lost)) = self.last {
-            self.samples.push_back((
-                sent.saturating_sub(last_sent),
-                lost.saturating_sub(last_lost),
-            ));
-            while self.samples.len() > LOSS_SAMPLES {
-                self.samples.pop_front();
-            }
-        }
-        self.last = Some((sent, lost));
-        let (sent, lost) = self
-            .samples
-            .iter()
-            .fold((0, 0), |(s, l), &(ds, dl)| (s + ds, l + dl));
-        if sent < MIN_LOSS_PACKETS {
-            return 0.0;
-        }
-        #[allow(clippy::cast_precision_loss)]
-        let rate = lost as f64 / sent as f64;
-        rate.clamp(0.0, 1.0)
+impl AsRef<[u8]> for QueuedVideo {
+    fn as_ref(&self) -> &[u8] {
+        &self.payload
     }
 }
 
-/// Live view of the session's send queue, shared by the sender and capture path.
+impl Drop for QueuedVideo {
+    fn drop(&mut self) {
+        self.queued.fetch_sub(self.payload.len(), Ordering::Relaxed);
+    }
+}
+
+/// Per-session video pressure. QUIC's path counters include reliable streams
+/// and its datagram queue includes audio, so neither measures video alone.
 #[derive(Debug, Default)]
 pub struct LinkPressure {
-    connection: Mutex<Option<quinn::Connection>>,
+    queued: Arc<AtomicUsize>,
     skipping: AtomicBool,
     skipped: AtomicU64,
     sent_kbps: AtomicU32,
-    loss: Mutex<LossWindow>,
 }
 
 impl LinkPressure {
-    /// Creates a detached `LinkPressure` that never asks capture to skip.
+    /// Starts with an empty video queue.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Starts tracking `connection`'s send queue.
-    pub fn attach(&self, connection: quinn::Connection) {
-        if let Ok(mut guard) = self.connection.lock() {
-            *guard = Some(connection);
-        }
-        self.skipping.store(false, Ordering::Relaxed);
-        if let Ok(mut loss) = self.loss.lock() {
-            *loss = LossWindow::default();
-        }
-    }
-
-    /// Stops tracking, so capture for the next session starts unthrottled.
-    pub fn detach(&self) {
-        if let Ok(mut guard) = self.connection.lock() {
-            *guard = None;
-        }
-        self.skipping.store(false, Ordering::Relaxed);
-        self.sent_kbps.store(0, Ordering::Relaxed);
-        if let Ok(mut loss) = self.loss.lock() {
-            *loss = LossWindow::default();
-        }
-    }
-
-    /// Packet loss over about the last second, as QUIC's own loss detection
-    /// sees it, or `None` with no session attached.
-    ///
-    /// Each call is one sample; call it once per ABR tick. This replaces the
-    /// viewer's frame-loss rate, which over a 100 ms report made one lost
-    /// frame among six read as 14% loss, counted frames the sender skipped on
-    /// purpose as lost, and counted a lost frame twice when its gap and its
-    /// eviction were both reported.
+    /// Count this video datagram until QUIC releases it, without copying
+    /// the payload or waiting for transmission.
     #[must_use]
-    pub fn packet_loss(&self) -> Option<f64> {
-        let stats = self
-            .connection
-            .lock()
-            .ok()?
-            .as_ref()
-            .map(|c| c.stats().path)?;
-        let mut loss = self.loss.lock().ok()?;
-        Some(loss.sample(stats.sent_packets, stats.lost_packets))
+    pub fn track_video(&self, payload: Bytes) -> Bytes {
+        self.queued.fetch_add(payload.len(), Ordering::Relaxed);
+        Bytes::from_owner(QueuedVideo {
+            payload,
+            queued: Arc::clone(&self.queued),
+        })
     }
 
     /// Records the video bitrate the sender actually put on the wire over its
@@ -174,14 +116,10 @@ impl LinkPressure {
         u64::from(self.sent_kbps()) * 10 < u64::from(target_kbps) * 6
     }
 
-    /// Bytes waiting in the send queue right now, or 0 with no session attached.
+    /// Video bytes still waiting for packetization.
     #[must_use]
     pub fn queued_bytes(&self) -> usize {
-        self.connection
-            .lock()
-            .ok()
-            .and_then(|guard| guard.as_ref().map(FragmentBurst::queued_bytes))
-            .unwrap_or(0)
+        self.queued.load(Ordering::Relaxed)
     }
 
     /// How long the current send queue takes to drain at `bitrate_kbps`.
@@ -250,30 +188,18 @@ mod tests {
     }
 
     #[test]
-    fn test_loss_window_rates_the_last_second() {
-        let mut window = LossWindow::default();
-        assert!(window.sample(0, 0).abs() < f64::EPSILON);
-        // 100 packets, 3 lost.
-        assert!((window.sample(100, 3) - 0.03).abs() < 1e-9);
-        // The window keeps LOSS_SAMPLES deltas; old loss ages out.
-        let mut sent = 100;
-        for _ in 0..LOSS_SAMPLES {
-            sent += 100;
-            window.sample(sent, 3);
-        }
-        assert!(window.sample(sent + 100, 3).abs() < f64::EPSILON);
-    }
-
-    #[test]
-    fn test_loss_needs_enough_packets_to_mean_anything() {
-        let mut window = LossWindow::default();
-        window.sample(0, 0);
-        assert!(window.sample(5, 1).abs() < f64::EPSILON);
-    }
-
-    #[test]
-    fn test_detached_link_reports_no_loss_rate() {
-        assert!(LinkPressure::new().packet_loss().is_none());
+    fn queued_video_drains_even_while_the_cache_keeps_the_payload() {
+        let link = LinkPressure::new();
+        let cached = Bytes::from(vec![7; 64_000]);
+        let queued = link.track_video(cached.clone());
+        assert_eq!(queued.as_ptr(), cached.as_ptr());
+        assert!(link.should_skip_frame(8_000));
+        let last = queued.clone();
+        drop(queued);
+        assert_eq!(link.queued_bytes(), cached.len());
+        drop(last);
+        assert_eq!(link.queue_delay(8_000), Duration::ZERO);
+        assert!(!link.should_skip_frame(8_000));
     }
 
     #[test]
@@ -283,9 +209,8 @@ mod tests {
         assert!(!link.is_app_limited(8_000));
         link.set_sent_kbps(4_000);
         assert!(link.is_app_limited(8_000));
-        link.detach();
         assert!(
-            link.is_app_limited(8_000),
+            LinkPressure::new().is_app_limited(8_000),
             "no measurement yet counts as idle"
         );
     }

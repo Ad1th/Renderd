@@ -416,6 +416,16 @@ impl CapturePipeline {
         Ok(())
     }
 
+    /// Let a recovered encoder refresh the last still without a new capture.
+    pub(crate) fn on_resize(&self, encode: &EncodePipeline) {
+        #[cfg(any(target_os = "macos", raw_capture))]
+        if let Some(refiner) = &self.refiner {
+            refiner.on_resize(encode);
+        }
+        #[cfg(not(any(target_os = "macos", raw_capture)))]
+        let _ = encode;
+    }
+
     /// Stops screen capture.
     ///
     /// # Errors

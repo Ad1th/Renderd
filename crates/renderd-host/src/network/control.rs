@@ -1,6 +1,6 @@
 //! Control stream 0 message dispatch for the host daemon.
 
-use renderd_config::HostConfig;
+use renderd_config::{AbrConfig, HostConfig};
 use renderd_crypto::auth::Binding;
 use renderd_net::auth::{authenticate_viewer, connection_exporter};
 use renderd_net::framing::{recv_control, send_control};
@@ -15,7 +15,9 @@ use renderd_proto::{
 };
 use uuid::Uuid;
 
+use crate::abr::AbrManager;
 use crate::error::HostError;
+use crate::scale::SizePolicy;
 use crate::session::{auth::HostAuthenticator, HostSession};
 
 /// Codecs this host's hardware encoder can produce, used to intersect with the
@@ -93,13 +95,14 @@ impl ControlDispatcher {
         &self,
         connection: &quinn::Connection,
         host_config: &HostConfig,
-        abr_ceiling_kbps: u32,
+        abr_config: &AbrConfig,
         session: &HostSession,
         auth: Option<&HostAuthenticator>,
     ) -> Result<
         (
             SessionHello,
             SessionConfig,
+            AbrManager,
             quinn::SendStream,
             quinn::RecvStream,
         ),
@@ -157,12 +160,13 @@ impl ControlDispatcher {
         // just drops every other frame after paying to encode and ship it.
         let frame_rate = negotiate_frame_rate(host_config.target_fps, display.refresh_rate);
 
-        let (stream_width, stream_height) = negotiate_stream_size(
+        let ((stream_width, stream_height), abr) = negotiate_video(
             display,
             frame_rate,
             &selected_codec,
-            abr_ceiling_kbps,
-            host_config.max_stream_height,
+            host_config,
+            abr_config,
+            hello.max_decode_bitrate_kbps,
         );
 
         let features = decide_features(host_config, &hello, auth.is_some());
@@ -172,7 +176,7 @@ impl ControlDispatcher {
             width: stream_width,
             height: stream_height,
             frame_rate,
-            initial_bitrate_kbps: host_config.max_bitrate_kbps,
+            initial_bitrate_kbps: abr.current_bitrate().0,
             codec_extra_data: vec![],
             phase_sync_enabled: host_config.vsync_phase_sync,
             input_enabled: decide_input(
@@ -213,7 +217,7 @@ impl ControlDispatcher {
             "SessionConfig sent — Stream 0 handshake complete, HostSession in CONNECTED state"
         );
 
-        Ok((hello, session_config, send_stream, recv_stream))
+        Ok((hello, session_config, abr, send_stream, recv_stream))
     }
 }
 
@@ -358,42 +362,45 @@ async fn authenticate(
     Ok(())
 }
 
-/// Picks the stream frame rate: the host target, capped at the viewer's refresh rate
-/// when the viewer reports one.
-/// Picks the encoded picture size for `display` at `frame_rate`.
-///
-/// The virtual display matches the viewer's monitor; the *encoded* picture is
-/// sized to what the bitrate ceiling can feed (see [`crate::scale`]), and that
-/// is what the viewer's decoder is configured for.
-fn negotiate_stream_size(
+/// Negotiate capture and bitrate together. A fresh controller per handshake
+/// also keeps a slow peer's last target out of the next session.
+fn negotiate_video(
     display: &DisplayInfo,
     frame_rate: f32,
     codec: &str,
-    abr_ceiling_kbps: u32,
-    max_stream_height: u32,
-) -> (u32, u32) {
+    host: &HostConfig,
+    abr: &AbrConfig,
+    decoder_limit: u32,
+) -> ((u32, u32), AbrManager) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fps = frame_rate.round().max(1.0) as u32;
-    let stream = crate::scale::stream_size(
+    let policy = SizePolicy::for_motion(host.smooth_motion);
+    let mut limits = abr.clone();
+    if decoder_limit != 0 {
+        limits.max_bitrate_kbps = limits.max_bitrate_kbps.min(decoder_limit);
+        limits.min_bitrate_kbps = limits.min_bitrate_kbps.min(limits.max_bitrate_kbps);
+    }
+    let (_, ceiling) = limits.range_kbps();
+    let size = policy.stream_size(
         display.width,
         display.height,
         fps,
         codec,
-        abr_ceiling_kbps,
-        max_stream_height,
+        ceiling,
+        host.max_stream_height,
     );
-    let native = (display.width, display.height);
-    if stream != native {
-        tracing::info!(
-            ?native,
-            ?stream,
-            ceiling_kbps = abr_ceiling_kbps,
-            "Scaling the stream to fit the bitrate ceiling"
-        );
-    }
-    stream
+    let start = policy.start_kbps(size, fps, codec, host.max_bitrate_kbps);
+    let controller = AbrManager::from_config(&limits, start);
+    let physical = (display.width, display.height);
+    tracing::info!(
+        ?physical, stream = ?size, ?policy,
+        start_kbps = controller.current_bitrate().0, ceiling_kbps = ceiling,
+        "Negotiated stream size and bitrate"
+    );
+    (size, controller)
 }
 
+/// Cap the host target at the viewer's refresh rate when known.
 #[allow(clippy::cast_precision_loss)]
 fn negotiate_frame_rate(host_target_fps: u32, viewer_refresh_hz: f32) -> f32 {
     let host = host_target_fps.max(1) as f32;
@@ -407,28 +414,64 @@ fn negotiate_frame_rate(host_target_fps: u32, viewer_refresh_hz: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use renderd_net::MockConnection;
 
-    #[test]
-    fn test_stream_size_follows_the_ceiling() {
-        let display = DisplayInfo {
-            width: 1920,
-            height: 1080,
+    fn uhd() -> DisplayInfo {
+        DisplayInfo {
+            width: 3840,
+            height: 2160,
             refresh_rate: 60.0,
             vrr_supported: false,
+        }
+    }
+
+    #[test]
+    fn sharp_keeps_native_4k_during_motion() {
+        let host = HostConfig::default();
+        let abr = AbrConfig::default();
+        for codec in ["hevc", "h264"] {
+            let (stream, controller) = negotiate_video(&uhd(), 60.0, codec, &host, &abr, 50_000);
+            let start = controller.current_bitrate().0;
+            let mut governor = crate::scale::ResolutionGovernor::new(
+                stream,
+                60,
+                codec,
+                SizePolicy::for_motion(host.smooth_motion),
+            );
+            assert_eq!(governor.start(start), (3840, 2160));
+            assert!(crate::scale::fits(stream, 60, codec, start, 1.0));
+            assert!(start <= 50_000);
+        }
+    }
+
+    #[test]
+    fn sharp_respects_rate_and_height_limits_independently() {
+        let mut host = HostConfig::default();
+        let abr = AbrConfig {
+            max_bitrate_kbps: 10_000,
+            ..AbrConfig::default()
         };
-        assert_eq!(
-            negotiate_stream_size(&display, 60.0, "hevc", 10_000, 0),
-            (1920, 1080)
-        );
-        assert_eq!(
-            negotiate_stream_size(&display, 60.0, "hevc", 6_000, 0),
-            (1600, 900)
-        );
-        assert_eq!(
-            negotiate_stream_size(&display, 60.0, "hevc", 6_000, 1080),
-            (1920, 1080)
-        );
+        let (size, controller) = negotiate_video(&uhd(), 60.0, "hevc", &host, &abr, 0);
+        assert_eq!(size, (3840, 2160));
+        assert_eq!(controller.current_bitrate().0, 10_000);
+        host.max_stream_height = 1080;
+        let (size, controller) = negotiate_video(&uhd(), 60.0, "hevc", &host, &abr, 6_000);
+        assert_eq!(size, (1920, 1080));
+        assert_eq!(controller.current_bitrate().0, 6_000);
+    }
+
+    #[test]
+    fn smooth_still_sizes_from_the_ceiling() {
+        let host = HostConfig {
+            smooth_motion: true,
+            ..HostConfig::default()
+        };
+        let abr = AbrConfig {
+            max_bitrate_kbps: 6_000,
+            ..AbrConfig::default()
+        };
+        let (size, controller) = negotiate_video(&uhd(), 60.0, "hevc", &host, &abr, 50_000);
+        assert_eq!(size, (1600, 900));
+        assert_eq!(controller.current_bitrate().0, 6_000);
     }
 
     #[test]
@@ -548,34 +591,94 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_control_dispatcher_mock_handshake() {
-        use renderd_proto::generated::renderd::envelope::Payload;
-
-        let (host_mock, mut viewer_mock) = MockConnection::pair(16);
-        let _host_config = HostConfig::default();
-        let _dispatcher = ControlDispatcher::new();
-
-        let hello = make_hello();
-        let hello_env = Envelope {
-            payload: Some(Payload::Hello(hello.clone())),
+    async fn native_handshake_and_video_pressure_on_a_shared_quic_connection() {
+        use crate::encode::EncodePipeline;
+        use bytes::Bytes;
+        use renderd_net::{
+            ClientTlsConfig, FragmentBurst, QuicClient, QuicServer, ServerTlsConfig,
         };
+        use renderd_proto::ReactiveStats;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use std::time::Duration;
 
-        tokio::spawn(async move {
-            host_mock.send_control(&hello_env).await.unwrap();
-            let config_env = viewer_mock.recv_control().await.unwrap();
-            let Some(Payload::Config(config)) = config_env.payload else {
-                panic!("Expected SessionConfig");
-            };
-            assert!(config.validate().is_ok());
-            assert_eq!(
-                config.selected_codec,
-                select_codec(&["hevc".to_string(), "h264".to_string()], &host_codecs()).unwrap()
-            );
-            assert_eq!(config.width, 1920);
-            assert_eq!(config.height, 1080);
-        });
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let der = CertificateDer::from(cert.cert.der().to_vec());
+        let key = PrivateKeyDer::Pkcs8(cert.key_pair.serialize_der().into());
+        let tls = ServerTlsConfig::from_cert(vec![der.clone()], key, None).unwrap();
+        let server = QuicServer::bind("127.0.0.1:0".parse().unwrap(), tls).unwrap();
+        let client = QuicClient::bind_ephemeral().unwrap();
+        let tls = ClientTlsConfig::with_pinned_cert(None, der).unwrap();
+        let (host, viewer) = tokio::join!(
+            server.accept(),
+            client.connect(server.local_addr().unwrap(), "localhost", tls),
+        );
+        let (host, viewer) = (host.unwrap(), viewer.unwrap());
+        let (mut tx, mut rx) = viewer.open_bi().await.unwrap();
+        let hello = SessionHello {
+            display: Some(uhd()),
+            ..make_hello()
+        };
+        let request = Envelope {
+            payload: Some(Payload::Hello(hello)),
+        };
+        send_control(&mut tx, &request).await.unwrap();
+        let (_, cfg, abr, _send, _recv) = ControlDispatcher::new()
+            .handle_connection(
+                &host,
+                &HostConfig::default(),
+                &AbrConfig::default(),
+                &HostSession::new(),
+                None,
+            )
+            .await
+            .unwrap();
+        let Some(Payload::Config(received)) = recv_control(&mut rx).await.unwrap().payload else {
+            panic!("expected the negotiated SessionConfig");
+        };
+        received.validate().unwrap();
+        assert_eq!(received, cfg);
+        assert_eq!((cfg.width, cfg.height), (3840, 2160));
+        assert_eq!(cfg.initial_bitrate_kbps, abr.current_bitrate().0);
 
-        tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
+        // No await during the burst, so the current-thread runtime cannot
+        // packetize these datagrams before we sample the queue.
+        let pipeline = EncodePipeline::new();
+        pipeline.set_bitrate(cfg.initial_bitrate_kbps).unwrap();
+        let link = pipeline.link();
+        for seq in 0..400 {
+            let pcm = renderd_frame::encode_audio_datagram(
+                renderd_frame::AudioPacketHeader { seq, capture_us: 0 },
+                &[0; 960],
+            )
+            .unwrap();
+            host.send_datagram(Bytes::from(pcm)).unwrap();
+        }
+        assert!(FragmentBurst::queued_bytes(&host) > 380_000);
+        assert!(!link.should_skip_frame(cfg.initial_bitrate_kbps));
+        let decision = abr
+            .on_reactive_stats(&ReactiveStats::default(), &pipeline)
+            .unwrap();
+        assert_eq!(decision.target_bitrate_kbps.0, cfg.initial_bitrate_kbps);
+
+        let fragment = Bytes::from(vec![7; 1000]);
+        for _ in 0..400 {
+            host.send_datagram(link.track_video(fragment.clone()))
+                .unwrap();
+        }
+        assert_eq!(link.queued_bytes(), 400_000);
+        assert!(link.should_skip_frame(cfg.initial_bitrate_kbps));
+        let decision = abr
+            .on_reactive_stats(&ReactiveStats::default(), &pipeline)
+            .unwrap();
+        assert!(decision.target_bitrate_kbps.0 < cfg.initial_bitrate_kbps);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while link.queued_bytes() > 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!link.should_skip_frame(pipeline.current_bitrate()));
     }
 
     fn negotiate(offered: &[&str]) -> Option<String> {

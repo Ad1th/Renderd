@@ -258,7 +258,7 @@ impl DataSender {
                     if tail_probe_at.is_some_and(|at| std::time::Instant::now() >= at) {
                         tail_probe_at = None;
                         if let Some(probe) = retransmits.tail_probe() {
-                            let _ = connection.send_datagram(probe);
+                            let _ = connection.send_datagram(link.track_video(probe));
                         }
                     }
                     // Nothing to send (a still desktop). The per-second metrics
@@ -318,11 +318,16 @@ impl DataSender {
 
             let sent = Self::fragment_frame(&frame, Self::payload_size_for(connection)).and_then(
                 |fragments| {
-                    FragmentBurst::send_all(connection, &fragments)
-                        .map(|count| (count, fragments))
-                        .map_err(|e| {
-                            HostError::Initialization(format!("Datagram burst send failed: {e}"))
-                        })
+                    for fragment in &fragments {
+                        connection
+                            .send_datagram(link.track_video(fragment.clone()))
+                            .map_err(|e| {
+                                HostError::Initialization(format!(
+                                    "Datagram burst send failed: {e}"
+                                ))
+                            })?;
+                    }
+                    Ok((fragments.len(), fragments))
                 },
             );
             match sent {
@@ -365,7 +370,7 @@ impl DataSender {
                             avg_frame_kb,
                             skipped = interval_skipped,
                             queue_depth,
-                            send_queue_kb = FragmentBurst::queued_bytes(connection) / 1024,
+                            send_queue_kb = link.queued_bytes() / 1024,
                             payload_size = Self::payload_size_for(connection),
                             rtt_ms = format!("{:.2}", connection.rtt().as_secs_f64() * 1000.0),
                             resent_total = retransmits.resent(),

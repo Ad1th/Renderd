@@ -18,7 +18,7 @@
 use std::sync::{Arc, Mutex};
 
 use renderd_abr::{AbrEngine, BitrateDecision, Signals};
-use renderd_config::{AbrConfig, HostConfig};
+use renderd_config::AbrConfig;
 use renderd_proto::generated::renderd::{PeriodicStats, ReactiveStats};
 use renderd_proto::types::BitrateKbps;
 
@@ -54,16 +54,11 @@ impl AbrManager {
         )
     }
 
-    /// Creates an `AbrManager` from the loaded configuration.
-    ///
-    /// The host's `max_bitrate_kbps` is the *starting* bitrate; the ABR range comes
-    /// from the `[abr]` section, with the start clamped inside it. `main` already
-    /// clamps it with `RenderdConfig::clamp_start_bitrate`; this keeps a config
-    /// built some other way (tests) safe too.
+    /// Clamp the session's starting target inside its negotiated bounds.
     #[must_use]
-    pub fn from_config(abr: &AbrConfig, host: &HostConfig) -> Self {
+    pub fn from_config(abr: &AbrConfig, start_kbps: u32) -> Self {
         let (min, max) = abr.range_kbps();
-        let initial = host.max_bitrate_kbps.clamp(min, max);
+        let initial = start_kbps.clamp(min, max);
         let step = abr.step_kbps.max(250);
         let engine = AbrEngine::new(
             BitrateKbps(min),
@@ -120,13 +115,10 @@ impl AbrManager {
     ) -> Result<BitrateDecision, HostError> {
         let target = pipeline.current_bitrate();
         let link = pipeline.link();
-        // QUIC's packet loss on the live connection; the viewer's frame-loss
-        // estimate only stands in when no connection is attached.
-        let loss_rate = link
-            .packet_loss()
-            .unwrap_or_else(|| f64::from(stats.loss_rate.clamp(0.0, 1.0)));
+        // Only the receiver knows which video frames failed to arrive.
+        // QUIC path loss also includes audio, control and file streams.
         let signals = Signals {
-            loss_rate,
+            loss_rate: f64::from(stats.loss_rate.clamp(0.0, 1.0)),
             queue_delay_ms: f64::from(stats.queue_delay_us) / 1_000.0,
             send_queue_ms: link.queue_delay(target).as_secs_f64() * 1_000.0,
             receive_rate_kbps: f64::from(stats.receive_rate_kbps),
@@ -150,7 +142,6 @@ impl AbrManager {
         }
 
         tracing::debug!(
-            packet_loss = signals.loss_rate,
             viewer_frame_loss = stats.loss_rate,
             queue_delay_ms = signals.queue_delay_ms,
             send_queue_ms = signals.send_queue_ms,
@@ -311,11 +302,7 @@ mod tests {
             max_bitrate_kbps: 20_000,
             ..Default::default()
         };
-        let host = HostConfig {
-            max_bitrate_kbps: 50_000,
-            ..Default::default()
-        };
-        let manager = AbrManager::from_config(&abr, &host);
+        let manager = AbrManager::from_config(&abr, 50_000);
         assert_eq!(manager.current_bitrate().0, 20_000);
     }
 
