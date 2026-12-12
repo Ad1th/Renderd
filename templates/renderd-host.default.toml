@@ -7,11 +7,9 @@ display_id = 0
 # Target capture framerate (1 to 240 fps)
 target_fps = 60
 
-# Starting hardware encoder bitrate in kbps (1000 to 200000 kbps). The ABR
-# controller moves from here within [abr.min_bitrate_kbps, abr.max_bitrate_kbps],
-# backing off as soon as queuing delay builds, so starting a little high is
-# cheap: it is corrected within a few hundred milliseconds. A value outside the
-# [abr] range is moved to the nearest end of it, with a warning in the log.
+# Base starting rate in kbps (1000 to 200000). Sharp mode raises it for
+# the negotiated pixel count, frame rate and codec. Both modes respect the
+# ABR range and the viewer's advertised decoding limit.
 max_bitrate_kbps = 8000
 
 # Hardware video encoder codec ("hevc" or "h264")
@@ -24,25 +22,20 @@ vsync_phase_sync = true
 # the viewer an additional desktop. Set to false to mirror display_id instead.
 extend_display = true
 
-# Tallest picture to encode, in pixels (width follows the display's aspect
-# ratio). 0 picks it from abr.max_bitrate_kbps: 1080p60 needs ~10 Mbps of
-# desktop text, so a 6 Mbps ceiling streams 900p60 instead of a 1080p picture
-# that cannot fit. Set a height (360 to 4320) to force one.
+# Tallest picture to encode in pixels. The width follows the aspect ratio.
+# 0 keeps the viewer's physical resolution in sharp mode. Smooth mode picks
+# a size from abr.max_bitrate_kbps. A height of 360 to 4320 caps either mode.
 max_stream_height = 0
 
-# Let the encoded resolution drop when the link calls for it (to 896, 720 or
-# 544 lines) and come back up after; smooth_motion below decides when. The size
-# chosen above (or by max_stream_height) is the most it will use. false keeps
-# every frame at that size.
+# Allow the encoder to reduce resolution on bad links. Set false to lock
+# every frame to the negotiated size.
 adaptive_resolution = true
 
-# Favour smooth motion over a sharp picture on a slow link. false (the default)
-# keeps the stream at full size, motion included, and drops the resolution only
-# while the link is unstable: congested for 2 s with no calm half-second. true
-# drops it whenever the bitrate cannot feed the full size, even on a steady
-# link, and sharpens the screen once it has been still for a moment. On a slow
-# link a full-screen change at 1080p is a frame of 80 KB or more, a third of a
-# second at 2 Mbps, so fewer pixels keep motion snappy.
+# Sharp (false) keeps native resolution in motion. Only four seconds of
+# congestion at a very low bitrate trigger a fallback. The first return
+# to native takes one second after the link settles.
+# Smooth (true) trades resolution for motion as the bitrate changes and
+# sharpens still screens up to the negotiated size when bandwidth permits.
 smooth_motion = false
 
 # Let the viewer control this computer with its mouse and keyboard. Off by
@@ -115,16 +108,15 @@ require_pairing = false
 # Minimum allowed encoder bitrate in kbps
 min_bitrate_kbps = 1500
 
-# Maximum allowed encoder bitrate in kbps. Set this to roughly what your link
-# sustains: it also picks the streamed resolution (see host.max_stream_height).
+# Hard video ceiling in kbps. 50000 leaves room for 4K60 on a LAN.
 # For a link that tops out around 6 Mbps, use 6000.
-max_bitrate_kbps = 10000
+max_bitrate_kbps = 50000
 
 # Largest single increase when probing for more bandwidth, in kbps. Probes
 # otherwise grow the bitrate by 8% at a time.
 step_kbps = 1000
 
-# Packet loss rate (0.0 to 1.0) above which the bitrate stops probing upward.
+# Video frame loss rate (0.0 to 1.0) above which the bitrate stops probing upward.
 # Lost fragments are resent, so light random loss costs a round trip rather
 # than picture quality; the bitrate is only cut at five times this rate (or
 # when queuing delay builds), and halved at 15%.

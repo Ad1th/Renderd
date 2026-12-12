@@ -639,7 +639,7 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--audio` | off | Ask the host for its audio. |
 | `--fullscreen` | off | Start borderless fullscreen. |
 | `--exit-with-parent` | off | Close when standard input closes. The desktop app uses this so the viewer never outlives it. |
-| `--width`, `--height` | 1920×1080 | Initial window size. |
+| `--width`, `--height` | 1920×1080 | Initial window size. The viewer reports the monitor’s physical pixels to the host. |
 | `--log-level <LEVEL>` | `info` | `trace`, `debug`, `info`, `warn`, `error`. |
 | `--log-format <text\|json>` | `text` | `json` writes one object per line, for tools that read the logs. |
 
@@ -678,24 +678,21 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 
 #### On a slow or shared link
 
-Renderd adapts on its own. The bitrate backs off as soon as queuing delay builds, frames
-are skipped at capture rather than queued, lost packets are resent instead of costing a
-keyframe, and the encoded resolution steps down (896, 720, 544 lines) while the link is
-unstable and back to full size once it settles. You can still help it on a link you know is
-slow:
+By default, Renderd captures and streams at the viewer's physical resolution, including
+while scrolling. It adjusts the video bitrate first and skips capture when video queues
+up. Only sustained congestion at a very low bitrate can reduce the picture size. It
+tries full size again after one second of stability, waiting longer if that fails.
+Set `host.adaptive_resolution = false` to keep every frame at the negotiated size.
 
-1. **Tell it the ceiling.** Set `abr.max_bitrate_kbps` to roughly what the link sustains,
-   e.g. `3000` for a link that tops out around 3 Mbps. With `host.max_stream_height = 0`
-   (the default) this sets the largest resolution the stream will use: 1080p60 of
-   desktop text needs about 8-10 Mbps. `host.max_bitrate_kbps` (the starting bitrate) is
-   kept inside the ABR range, so here the stream starts at 3000 and the host logs a warning
-   that it moved it. Setting the start near the link's speed yourself makes the very first
-   picture arrive quickly.
-2. **Choose smooth over sharp.** By default the stream stays at full resolution while you
-   scroll or drag. On a link too slow for that (a full-screen change of 1080p text is a
-   frame of 80 KB or more, a third of a second at 2 Mbps), run the host with `--smooth`:
-   the resolution then follows the bitrate so motion stays responsive, and the screen
-   sharpens to full size a moment after it goes still.
+1. **Set a bitrate ceiling.** The default `abr.max_bitrate_kbps` is 50000. Sharp mode
+   raises the starting rate from the `host.max_bitrate_kbps` baseline to suit the
+   picture, up to the ABR ceiling or the viewer's decoding limit. For a link that
+   sustains 3 Mbps of video, set the ceiling to `3000`. Use `host.max_stream_height`
+   to cap the picture height explicitly.
+2. **Choose smooth over sharp.** Run the host with `--smooth` to size the session
+   from the bitrate ceiling and let motion resolution follow the available bitrate.
+   For example, a 6 Mbps ceiling gives a 1080p60 display a 900p session. The host
+   sharpens still screens up to the session size when bandwidth permits.
 3. **Read the lag off the logs.** Each second the host logs `HOST METRICS` with
    `send_queue_kb` (video waiting on the host), and every half-second `VIEWER TELEMETRY`
    with `capture_skipped` and `encoder_skipped`. A `send_queue_kb` that stays high means
