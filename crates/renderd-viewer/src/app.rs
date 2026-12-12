@@ -24,7 +24,9 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio::sync::watch;
 use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
@@ -79,6 +81,44 @@ pub enum WakeReason {
     Quit,
 }
 
+/// Read on the window thread. Window dimensions only apply when the
+/// platform cannot identify a monitor, e.g. on a headless display.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct PhysicalDisplay {
+    size: PhysicalSize<u32>,
+    millihertz: u32,
+}
+
+impl PhysicalDisplay {
+    fn for_window(
+        monitor: Option<PhysicalSize<u32>>,
+        window: PhysicalSize<u32>,
+        refresh: Option<u32>,
+    ) -> Self {
+        let size = monitor
+            .filter(|s| s.width > 0 && s.height > 0)
+            .unwrap_or(window);
+        Self {
+            size,
+            millihertz: refresh.filter(|&hz| hz > 0).unwrap_or(60_000),
+        }
+    }
+
+    const fn ready(&self) -> bool {
+        self.size.width > 0 && self.size.height > 0
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn info(self) -> renderd_proto::generated::renderd::DisplayInfo {
+        renderd_proto::generated::renderd::DisplayInfo {
+            width: self.size.width,
+            height: self.size.height,
+            refresh_rate: self.millihertz as f32 / 1_000.0,
+            vrr_supported: false,
+        }
+    }
+}
+
 /// Main application orchestrator managing lifecycle, windowing, rendering, and decoding.
 pub struct App {
     config: ViewerAppConfig,
@@ -96,11 +136,8 @@ pub struct App {
     /// the software renderer if it fails.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     gpu_presenter: bool,
-    /// The window's monitor refresh rate in millihertz, 0 while unknown. The
-    /// vsync reporter reads it so the host paces to the real display rather
-    /// than an assumed 60 Hz.
-    #[cfg(target_os = "linux")]
-    refresh_millihertz: Arc<std::sync::atomic::AtomicU32>,
+    /// Latest physical monitor for the handshake, reconnects and vsync.
+    display: watch::Sender<PhysicalDisplay>,
     /// The current session's input state, published by the network task.
     session_link: SessionLink,
     /// Turns window input into events for the host.
@@ -183,8 +220,7 @@ impl App {
             gpu,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             gpu_presenter,
-            #[cfg(target_os = "linux")]
-            refresh_millihertz: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            display: watch::Sender::new(PhysicalDisplay::default()),
             session_link: SessionLink::default(),
             file_drops: None,
             input: InputForwarder::new(),
@@ -252,25 +288,21 @@ impl App {
         }
     }
 
-    /// Reads the refresh rate of the monitor the window is on, for the vsync
-    /// reporter.
-    #[cfg(target_os = "linux")]
-    fn update_refresh_rate(&self) {
-        let Some(millihertz) = self.window_system.as_ref().and_then(|ws| {
-            ws.window()
-                .current_monitor()
-                .and_then(|monitor| monitor.refresh_rate_millihertz())
-        }) else {
+    fn update_display(&self) {
+        let Some(ws) = &self.window_system else {
             return;
         };
-        let previous = self
-            .refresh_millihertz
-            .swap(millihertz, std::sync::atomic::Ordering::Relaxed);
-        if previous != millihertz {
-            tracing::info!(
-                refresh_hz = f64::from(millihertz) / 1000.0,
-                "Display refresh rate"
-            );
+        let window = ws.window();
+        let monitor = window
+            .current_monitor()
+            .or_else(|| window.primary_monitor());
+        let display = PhysicalDisplay::for_window(
+            monitor.as_ref().map(winit::monitor::MonitorHandle::size),
+            window.inner_size(),
+            monitor.and_then(|m| m.refresh_rate_millihertz()),
+        );
+        if display.ready() && self.display.send_replace(display) != display {
+            tracing::info!(monitor = ?self.display.borrow().size, "Viewer monitor in physical pixels");
         }
     }
 
@@ -509,15 +541,13 @@ impl App {
         let file_inbox = self.config.config.viewer.file_inbox_dir();
         let max_file_bytes = self.config.config.viewer.max_file_bytes;
         let initial_mtu = self.config.config.network.quic_mtu;
-        let (window_width, window_height) = (self.config.window_width, self.config.window_height);
+        let mut display_rx = self.display.subscribe();
 
         // Hand the app's decoder to the receive task rather than constructing a second
         // one there. Two decoders meant a whole extra hardware decode device was created
         // and initialized but never fed, and `with_decoder` had no effect on the pipeline.
         let mut decoder = std::mem::replace(&mut self.decoder, Box::new(NullDecoder::new()));
         let frame_proxy = proxy;
-        #[cfg(target_os = "linux")]
-        let refresh_conn = self.refresh_millihertz.clone();
         let session_link = self.session_link.clone();
         let remote_route = self.config.remote_route();
         let invite = self.config.invite.clone();
@@ -634,15 +664,12 @@ impl App {
                 };
                 tracing::info!(%peer, "QUIC connection established with host");
 
-                // The host sizes its virtual display from this and its encoded picture
-                // from this plus its bitrate ceiling, so report the size the viewer
-                // will actually show rather than a fixed 1920x1080.
-                let display = renderd_proto::generated::renderd::DisplayInfo {
-                    width: window_width,
-                    height: window_height,
-                    refresh_rate: 60.0,
-                    vrr_supported: false,
+                // The network task can start before winit creates the window.
+                // Never advertise the configured initial window size as the panel.
+                let Ok(monitor) = display_rx.wait_for(PhysicalDisplay::ready).await.map(|value| *value) else {
+                    return;
                 };
+                let display = monitor.info();
 
                 // A host (or something posing as one) that stops answering
                 // must not stall the reconnect loop.
@@ -731,8 +758,7 @@ impl App {
                         let (loss_tx, mut loss_rx) =
                             tokio::sync::mpsc::channel::<crate::network::RecoverySignal>(256);
 
-                        #[cfg(target_os = "linux")]
-                        let refresh = refresh_conn.clone();
+                        let refresh = display_rx.clone();
                         // VsyncReporter & FeedbackExporter task (#110, #111).
                         tokio::spawn(async move {
                             use renderd_net::framing::send_control;
@@ -756,10 +782,7 @@ impl App {
                             loop {
                                 tokio::select! {
                                     _ = interval.tick() => {
-                                        #[cfg(target_os = "linux")]
-                                        vsync_reporter.set_refresh_rate_millihertz(
-                                            refresh.load(std::sync::atomic::Ordering::Relaxed),
-                                        );
+                                        vsync_reporter.set_refresh_rate_millihertz(refresh.borrow().millihertz);
                                         let report = vsync_reporter.create_vsync_report();
                                         let env = Envelope {
                                             payload: Some(Payload::VsyncReport(report)),
@@ -1101,8 +1124,7 @@ impl ApplicationHandler<WakeReason> for App {
                 let window = ws.window().clone();
                 self.window_system = Some(ws);
                 self.input.set_window_size(viewport.width, viewport.height);
-                #[cfg(target_os = "linux")]
-                self.update_refresh_rate();
+                self.update_display();
                 let started = self
                     .renderer
                     .attach_window(window)
@@ -1181,6 +1203,7 @@ impl ApplicationHandler<WakeReason> for App {
                     tracing::error!("Error resizing renderer: {e}");
                 }
                 self.input.set_window_size(size.width, size.height);
+                self.update_display();
                 if let Some(ref ws) = self.window_system {
                     ws.window().request_redraw();
                 }
@@ -1189,11 +1212,25 @@ impl ApplicationHandler<WakeReason> for App {
             WindowEvent::RedrawRequested if self.window_system.is_some() => {
                 self.present_next_frame();
             }
-            // The window may have moved onto a monitor with another refresh
-            // rate.
-            #[cfg(target_os = "linux")]
-            WindowEvent::Moved(_) => self.update_refresh_rate(),
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => self.update_display(),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hello_uses_physical_monitor_pixels_even_in_a_small_window() {
+        let window = PhysicalSize::new(1280, 800);
+        let retina = PhysicalSize::new(3024, 1964);
+        let display = PhysicalDisplay::for_window(Some(retina), window, Some(120_000)).info();
+        assert_eq!((display.width, display.height), (3024, 1964));
+        assert!((display.refresh_rate - 120.0).abs() < f32::EPSILON);
+        let fallback = PhysicalDisplay::for_window(None, window, None).info();
+        assert_eq!((fallback.width, fallback.height), (1280, 800));
+        assert!(!PhysicalDisplay::default().ready());
     }
 }
