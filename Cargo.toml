@@ -114,7 +114,7 @@ objc2-foundation         = { version = "0.2" }
 objc2-screen-capture-kit = { version = "0.2" }
 core-foundation          = { version = "0.10" }
 core-media               = { version = "0.2" }
-security-framework       = { version = "2" }
+security-framework       = { version = "3" }
 
 # Windows-specific dependencies
 winit      = { version = "0.30" }
