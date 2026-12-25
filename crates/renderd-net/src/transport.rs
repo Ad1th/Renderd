@@ -57,7 +57,13 @@ pub const DATAGRAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 pub const IDLE_TIMEOUT_MS: u32 = 10_000;
 
 /// Keep-alive cadence while idle (a static desktop can go seconds without video).
-pub const KEEP_ALIVE: Duration = Duration::from_secs(2);
+///
+/// Several fit in the silence that [`crate::closed_or_silent`] allows, so one
+/// lost packet does not end a session.
+pub const KEEP_ALIVE: Duration = Duration::from_millis(500);
+
+/// Keep-alive cadence for the host's standing connection to a rendezvous server.
+pub const RENDEZVOUS_KEEP_ALIVE: Duration = Duration::from_secs(2);
 
 /// Builds the `quinn` transport configuration used by both host and viewer.
 ///
