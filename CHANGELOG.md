@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **README and site say what the app does.** They offered the command line files, listed shipped
   features as missing, claimed a PIN that is off by default, and quoted a latency nobody had
   measured.
+- **The viewer reconnects to the same host.** After a dropped connection it used to take
+  whichever host it saw first. It now keeps to the host it was showing, follows it to a new
+  address, and says "Reconnecting to host..." in the window title.
 
 ## [1.3.0] - 2026-12-11
 

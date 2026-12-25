@@ -94,7 +94,7 @@ fn test_the_new_address_is_cached_for_the_next_drop() {
     watchdog.on_disconnect();
     assert_eq!(watchdog.state(), WatchdogState::AttemptingCachedIp);
     assert_eq!(watchdog.current_addr(), second);
-    assert_eq!(watchdog.current_backoff(), Duration::from_millis(500));
+    assert_eq!(watchdog.current_backoff(), Duration::from_millis(100));
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn test_backoff_is_capped() {
     watchdog.on_disconnect();
     for _ in 0..40 {
         watchdog.on_cached_ip_failed();
-        assert!(watchdog.current_backoff() <= Duration::from_secs(30));
+        assert!(watchdog.current_backoff() <= Duration::from_secs(5));
     }
-    assert_eq!(watchdog.current_backoff(), Duration::from_secs(30));
+    assert_eq!(watchdog.current_backoff(), Duration::from_secs(5));
 }

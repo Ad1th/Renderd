@@ -27,10 +27,9 @@ Longer runs:
 
 What the automated tests prove:
 
-- **#131.** The watchdog tries the cached address once, then takes a new address only from an
-  mDNS record with the same host UUID, and caches it for the next drop. Its own backoff waits
-  add up to 1.5 s; the connect attempt and the mDNS answer come on top, so the 3 s goal needs
-  the hardware run below. The overlay shows "Reconnecting" while it works.
+- **#131.** After a session, the viewer goes back to the same host only. It retries the last
+  address, follows the host's UUID to a new one when mDNS shows it, and never connects to
+  another host that took the old address. Its waits grow from 0.1 s to 5 s.
 - **#132.** For Retina, 4K, 1440p, ultrawide, portrait and odd-sized displays, at every bitrate
   ceiling, the encoded picture keeps the display's shape, has even sides and never exceeds it.
 - **#133.** A UDP proxy impairs a real QUIC session in both directions. Under 5 % and 15 % loss,
@@ -59,8 +58,13 @@ the same LAN, wired for the latency run.
 3. Pass: the viewer shows "Reconnecting to host..." and the picture returns within 3 s,
    without a click.
 
-Known gap: the viewer's connect loop re-reads the discovered host list instead of driving
-`ReconnectWatchdog`. The watchdog logic is tested; wiring it into `App` is still to do.
+CI also restarts a real host during a stream (`tools/e2e-linux/run.sh --restart-host`) and
+checks that the viewer comes back.
+
+Known gaps: the viewer shows "Reconnecting to host..." in the window title, not yet over the
+picture, so a fullscreen window does not show it. When the link goes silent, the viewer
+notices after the 10 s QUIC idle timeout, so a pulled cable or a changed address takes longer
+than 3 s.
 
 ### #132 More than one display
 

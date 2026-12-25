@@ -8,6 +8,8 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+use crate::discovery::DiscoveredHosts;
+
 /// Watchdog state machine status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WatchdogState {
@@ -46,8 +48,8 @@ impl ReconnectWatchdog {
             state: WatchdogState::Connected,
             attempts: 0,
             max_attempts: 10,
-            base_backoff: Duration::from_millis(500),
-            max_backoff: Duration::from_secs(30),
+            base_backoff: Duration::from_millis(100),
+            max_backoff: Duration::from_secs(5),
             last_attempt_at: None,
         }
     }
@@ -56,6 +58,44 @@ impl ReconnectWatchdog {
     #[must_use]
     pub const fn state(&self) -> WatchdogState {
         self.state
+    }
+
+    /// Returns the id of the host this watchdog reconnects to.
+    #[must_use]
+    pub const fn host_id(&self) -> Uuid {
+        self.host_id
+    }
+
+    /// True once the cached address failed and the host is seen at another one.
+    #[must_use]
+    pub fn has_moved(&self, hosts: &DiscoveredHosts) -> bool {
+        self.state == WatchdogState::RediscoveringHost
+            && hosts
+                .addr_of(&self.host_id)
+                .is_some_and(|addr| addr != self.current_addr)
+    }
+
+    /// Address to try next. It follows the host to a new address, and otherwise
+    /// keeps trying the last one, because a host often comes back where it was.
+    /// `None` when another host now has that address.
+    pub fn next_addr(&mut self, hosts: &DiscoveredHosts) -> Option<SocketAddr> {
+        if self.has_moved(hosts) {
+            if let Some(record) = hosts.hosts.get(&self.host_id) {
+                self.process_discovery_event(&DiscoveryEvent::Found(record.clone()));
+            }
+        }
+        let taken = hosts.hosts.values().any(|r| {
+            r.host_id != self.host_id && SocketAddr::new(r.addr, r.port) == self.current_addr
+        });
+        (!taken).then_some(self.current_addr)
+    }
+
+    /// Time to give one connection attempt: short at first, so a dead address
+    /// does not hold up the search, then longer for a slow link.
+    #[must_use]
+    pub fn connect_timeout(&self) -> Duration {
+        let shift = self.attempts.saturating_sub(1).min(4);
+        (Duration::from_millis(500) * (1 << shift)).min(Duration::from_secs(5))
     }
 
     /// Returns active target host IP/port address.
@@ -120,7 +160,7 @@ impl ReconnectWatchdog {
                 tracing::info!(
                     host_id = %self.host_id,
                     new_addr = %socket_addr,
-                    "Re-discovered host IP via mDNS; connection restored"
+                    "Re-discovered host IP via mDNS; trying it"
                 );
                 return true;
             }
@@ -194,10 +234,64 @@ mod tests {
 
         watchdog.on_disconnect();
         let b1 = watchdog.current_backoff();
-        assert_eq!(b1, Duration::from_millis(500));
+        assert_eq!(b1, Duration::from_millis(100));
 
         watchdog.on_cached_ip_failed();
         let b2 = watchdog.current_backoff();
-        assert_eq!(b2, Duration::from_secs(1));
+        assert_eq!(b2, Duration::from_millis(200));
+    }
+
+    fn hosts(records: &[(Uuid, &str)]) -> DiscoveredHosts {
+        let mut hosts = DiscoveredHosts::default();
+        for (host_id, addr) in records {
+            let addr: SocketAddr = addr.parse().unwrap();
+            hosts.hosts.insert(
+                *host_id,
+                ServiceRecord {
+                    host_id: *host_id,
+                    name: "Host".to_string(),
+                    addr: addr.ip(),
+                    port: addr.port(),
+                    txt: HashMap::new(),
+                },
+            );
+        }
+        hosts
+    }
+
+    #[test]
+    fn test_next_addr_keeps_trying_a_host_that_returns_at_the_same_address() {
+        let (host, old) = (Uuid::new_v4(), "10.0.0.2:4433");
+        let mut watchdog = ReconnectWatchdog::new(host, old.parse().unwrap());
+        watchdog.on_disconnect();
+        for _ in 0..20 {
+            assert_eq!(watchdog.next_addr(&hosts(&[(host, old)])), old.parse().ok());
+            assert_eq!(watchdog.next_addr(&hosts(&[])), old.parse().ok());
+            watchdog.on_cached_ip_failed();
+        }
+        assert_eq!(watchdog.current_backoff(), Duration::from_secs(5));
+        assert_eq!(watchdog.connect_timeout(), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn test_next_addr_follows_only_the_same_host() {
+        let (host, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let (old, new) = ("10.0.0.2:4433", "10.0.0.7:4433");
+        let mut watchdog = ReconnectWatchdog::new(host, old.parse().unwrap());
+        watchdog.on_disconnect();
+        watchdog.on_cached_ip_failed();
+
+        // Another host appears: stay with ours.
+        assert_eq!(
+            watchdog.next_addr(&hosts(&[(other, new)])),
+            old.parse().ok()
+        );
+        // Another host took our old address: do not connect to it.
+        assert_eq!(watchdog.next_addr(&hosts(&[(other, old)])), None);
+        // Ours shows up at a new address: go there, without a long wait.
+        let moved = hosts(&[(other, old), (host, new)]);
+        assert!(watchdog.has_moved(&moved));
+        assert_eq!(watchdog.next_addr(&moved), new.parse().ok());
+        assert_eq!(watchdog.current_backoff(), Duration::from_millis(100));
     }
 }

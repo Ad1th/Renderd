@@ -27,10 +27,24 @@ impl DiscoveredHosts {
     /// or `None` if no usable hosts are known.
     #[must_use]
     pub fn primary_addr(&self) -> Option<SocketAddr> {
+        self.primary().map(|r| SocketAddr::new(r.addr, r.port))
+    }
+
+    /// Returns the record [`Self::primary_addr`] takes its address from.
+    #[must_use]
+    pub fn primary(&self) -> Option<&ServiceRecord> {
         self.hosts
             .values()
             .filter(|r| renderd_discovery::address_score(&r.addr) > 1)
             .max_by_key(|r| renderd_discovery::address_score(&r.addr))
+    }
+
+    /// Returns the usable address of one host, by its id.
+    #[must_use]
+    pub fn addr_of(&self, host_id: &Uuid) -> Option<SocketAddr> {
+        self.hosts
+            .get(host_id)
+            .filter(|r| renderd_discovery::address_score(&r.addr) > 1)
             .map(|r| SocketAddr::new(r.addr, r.port))
     }
 }
