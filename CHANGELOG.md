@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A failed connection no longer stops the host from accepting others.** A viewer that gave up
+  halfway, for example while the host was restarting, held up every viewer after it, and then the
+  host accepted nobody until it was restarted itself.
 - **A dropped link is noticed in 2 seconds instead of 10.** After a pulled cable, a Wi-Fi drop or a
   changed address, both computers end the old session quickly, so the viewer is not turned away as a
   second viewer when it comes back.
