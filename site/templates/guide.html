@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block content %}
+<article class="plate plate-guide" aria-labelledby="h1">
+  <div class="plate-rail">
+    <span>Guide</span>
+    <span>{{ page.extra.rail }}</span>
+    <span>{{ page.date | date(format="%Y") }}</span>
+  </div>
+  <h1 id="h1" class="h2 h2-big">{{ page.extra.heading }}</h1>
+  <p class="section-lede">{{ page.extra.lede }}</p>
+  <div class="prose">
+    {{ page.content | safe }}
+    <p><a class="btn btn-ink" href="/download/">Download Renderd<small>Free and open source</small></a></p>
+  </div>
+</article>
+{% endblock content %}

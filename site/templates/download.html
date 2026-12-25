@@ -17,7 +17,6 @@
 {%- set rel = load_data(path="data/release.json") -%}
 {%- set repo = config.extra.repo -%}
 {%- set mb = 1000000 -%}
-{%- set host_dir = rel.mac.name | replace(from=".tar.gz", to="") -%}
 
 <section class="plate plate-dl" aria-labelledby="h1">
   <div class="plate-rail">
@@ -25,8 +24,8 @@
     <span>Mac host, Windows viewer</span>
     <span>Nº {{ rel.version }}</span>
   </div>
-  <h1 id="h1" class="h2 h2-big">Two files, one for each computer.</h1>
-  <p class="section-lede">Renderd has two parts. The host runs on your Mac and makes the second display. The viewer runs on your Windows PC and shows it. Both are free. The Mac file is {{ (rel.mac.size / mb) | round(precision=1) }} MB and the PC file is {{ (rel.win_x64.size / mb) | round(precision=1) }} MB.</p>
+  <h1 id="h1" class="h2 h2-big">One app for each computer.</h1>
+  <p class="section-lede">Install Renderd on both. The Mac makes the second display and the PC shows it. Both are free. The Mac file is {{ (rel.mac.size / mb) | round(precision=1) }} MB and the PC file is {{ (rel.win_x64.size / mb) | round(precision=1) }} MB.</p>
 
   <div class="get-grid">
     {% include "partials/slip.html" %}
@@ -36,7 +35,7 @@
       <dl class="req-list">
         <div><dt class="label">Mac</dt><dd>Apple Silicon (M1 or later) with macOS 13 Ventura or later. Intel Macs are not supported.</dd></div>
         <div><dt class="label">PC</dt><dd>Windows 10 or 11, on x64 or ARM64. Pick the file that matches the PC's processor.</dd></div>
-        <div><dt class="label">Network</dt><dd>Both computers on the same local network, on Wi-Fi or Ethernet. The Mac listens on UDP port 4433.</dd></div>
+        <div><dt class="label">Network</dt><dd>Best on the same local network, on Wi-Fi or Ethernet. The Mac listens on UDP port 4433. Across networks, use a connection code.</dd></div>
         <div><dt class="label">Video</dt><dd>The PC uses H.264 by default. HEVC needs the HEVC Video Extensions from the Microsoft Store.</dd></div>
       </dl>
     </aside>
@@ -50,26 +49,24 @@
     <span>Six steps</span>
   </div>
   <h2 id="h-run" class="h2 h2-big">The first run, step by step.</h2>
-  <p class="section-lede">You do this once. After the PIN, the two computers know each other and connect on their own.</p>
+  <p class="section-lede">You do this once. After that, open Renderd on both and it connects on its own.</p>
 
   <div class="run-grid">
     <div>
       <h3 class="label run-head">On the Mac</h3>
       <ol class="steps">
-        <li><span class="step-no">1</span><div><b>Unpack and start the host</b> in Terminal, in the folder with the download.<pre><code>tar -xzf {{ rel.mac.name }}
-cd {{ host_dir }}
-./renderd-host</code></pre></div></li>
-        <li><span class="step-no">2</span><div><b>If macOS blocks it</b> because it cannot check the developer, clear the download flag and start it again.<pre><code>xattr -d com.apple.quarantine renderd-host
-./renderd-host</code></pre></div></li>
-        <li><span class="step-no">3</span><div><b>Allow Screen Recording</b> when macOS asks, or in System Settings, Privacy &amp; Security. Then stop the host with Control-C and start it again. macOS applies the permission only after a restart. The host then prints the address of the Mac.</div></li>
+        <li><span class="step-no">1</span><div><b>Install the app</b> with one line in Terminal. It downloads the latest release, checks its SHA-256 and puts Renderd in Applications.<pre><code>curl -fsSL {{ config.base_url }}/install.sh | sh</code></pre></div></li>
+        <li><span class="step-no">2</span><div><b>Prefer the DMG?</b> Drag Renderd to Applications and open it. Renderd is not signed by Apple, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and click Open Anyway.</div></li>
+        <li><span class="step-no">3</span><div><b>Press Start sharing.</b> Allow Screen Recording when macOS asks, then open Renderd again. The window shows the address of the Mac while it waits.</div></li>
       </ol>
     </div>
     <div>
       <h3 class="label run-head">On the PC</h3>
       <ol class="steps" start="4">
-        <li><span class="step-no">4</span><div><b>Unzip and run</b> <code>renderd-viewer.exe</code>. If Windows SmartScreen stops it, click More info, then Run anyway. If Windows Firewall asks, allow it on private networks.</div></li>
-        <li><span class="step-no">5</span><div><b>It finds the Mac on its own.</b> If it does not, for example across a VPN or two subnets, give it the address the Mac printed:<pre><code>renderd-viewer --host 192.168.1.20:4433</code></pre></div></li>
-        <li><span class="step-no">6</span><div><b>Type the PIN.</b> The Mac shows a six-digit PIN once. Type it on the PC. The PC's screen is now a display of the Mac. Arrange it in System Settings, Displays.</div></li>
+        <li><span class="step-no">4</span><div><b>Run the installer.</b> If Windows SmartScreen stops it, click More info, then Run anyway. If Windows Firewall asks, allow it on private networks.</div></li>
+        <li><span class="step-no">5</span><div><b>Press Find my Mac.</b> If it finds nothing, for example across a VPN or two subnets, type the address the Mac shows.</div></li>
+        <li id="pin"><span class="step-no">6</span><div><b>Ask for a PIN.</b> On a network you share with others, turn on Allow control from the PC in the Mac's settings. That makes each new PC type a six-digit PIN once. To ask for a PIN without control, start the host like this:<pre><code>RENDERD_CRYPTO__REQUIRE_PAIRING=true \
+  /Applications/Renderd.app/Contents/MacOS/renderd-host</code></pre></div></li>
       </ol>
     </div>
   </div>
@@ -94,8 +91,8 @@ cd {{ host_dir }}
     <aside class="index-no" aria-labelledby="h-help">
       <h2 id="h-help" class="h2">If nothing appears</h2>
       <ul class="nots">
-        <li>Check that the host still runs on the Mac and that you allowed Screen Recording, then restarted it.</li>
-        <li>Give the viewer the address with <code>--host</code>. Discovery does not cross subnets or VPNs.</li>
+        <li>Check that Renderd is sharing on the Mac and that you allowed Screen Recording, then opened it again.</li>
+        <li>Type the address the Mac shows. Discovery does not cross subnets or VPNs.</li>
         <li>On a PC without HEVC, keep the default codec, H.264.</li>
       </ul>
       <p class="next">More checks, and what each log line means, are in the <a href="{{ repo }}#if-nothing-appears">README</a>. Still stuck? <a href="{{ repo }}/issues/new">Open an issue</a>.</p>

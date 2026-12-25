@@ -10,9 +10,9 @@ const out = new URL("../data/release.json", import.meta.url);
 const strict = process.argv.includes("--strict");
 
 const want = {
-  mac: /^renderd-host-.*-aarch64-apple-darwin\.tar\.gz$/,
-  win_x64: /^renderd-viewer-.*-x86_64-pc-windows-msvc\.zip$/,
-  win_arm64: /^renderd-viewer-.*-aarch64-pc-windows-msvc\.zip$/,
+  mac: /^renderd-macos-.*-aarch64\.dmg$/,
+  win_x64: /^renderd-setup-.*-x86_64-pc-windows-msvc\.exe$/,
+  win_arm64: /^renderd-setup-.*-aarch64-pc-windows-msvc\.exe$/,
   sums: /^SHA256SUMS\.txt$/,
 };
 

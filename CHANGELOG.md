@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Site and install address.** The site and `install.sh` are at `https://renderd.adith.xyz`; the
   old address did not resolve. The site build now publishes `install.sh`.
+- **README and site say what the app does.** They offered the command line files, listed shipped
+  features as missing, claimed a PIN that is off by default, and quoted a latency nobody had
+  measured.
 
 ## [1.3.0] - 2026-12-11
 
