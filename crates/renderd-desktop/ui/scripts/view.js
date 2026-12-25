@@ -145,7 +145,7 @@ function hostView(status, platform) {
         title: `Share this ${here}`,
         lede: wide
           ? "Another computer shows this screen. No cables, no accounts, nothing leaves your network."
-          : "Your PC becomes a second display. No cables, no accounts, nothing leaves your network.",
+          : "Another computer becomes a second display. No cables, no accounts, nothing leaves your network.",
         primary: { label: "Start sharing", action: "start", quiet: false },
       };
     case "starting":

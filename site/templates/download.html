@@ -21,11 +21,11 @@
 <section class="plate plate-dl" aria-labelledby="h1">
   <div class="plate-rail">
     <span>Download</span>
-    <span>Mac host, Windows viewer</span>
+    <span>Mac, Windows and Linux</span>
     <span>Nº {{ rel.version }}</span>
   </div>
   <h1 id="h1" class="h2 h2-big">One app for each computer.</h1>
-  <p class="section-lede">Install Renderd on both. The Mac makes the second display and the PC shows it. Both are free. The Mac file is {{ (rel.mac.size / mb) | round(precision=1) }} MB and the PC file is {{ (rel.win_x64.size / mb) | round(precision=1) }} MB.</p>
+  <p class="section-lede">Install Renderd on both computers. One shares, the other becomes its second display, and any of them can do either job. It is free. The Mac file is {{ (rel.mac.size / mb) | round(precision=1) }} MB and the PC file is {{ (rel.win_x64.size / mb) | round(precision=1) }} MB.</p>
 
   <div class="get-grid">
     {% include "partials/slip.html" %}
@@ -35,8 +35,9 @@
       <dl class="req-list">
         <div><dt class="label">Mac</dt><dd>Apple Silicon (M1 or later) with macOS 13 Ventura or later. Intel Macs are not supported.</dd></div>
         <div><dt class="label">PC</dt><dd>Windows 10 or 11, on x64 or ARM64. Pick the file that matches the PC's processor.</dd></div>
-        <div><dt class="label">Network</dt><dd>Best on the same local network, on Wi-Fi or Ethernet. The Mac listens on UDP port 4433. Across networks, use a connection code.</dd></div>
-        <div><dt class="label">Video</dt><dd>The PC uses H.264 by default. HEVC needs the HEVC Video Extensions from the Microsoft Store.</dd></div>
+        <div><dt class="label">Linux</dt><dd>x64 or ARM64 with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 39, Arch. The install command is the same as on the Mac. To share as an extra display, a recent GNOME or KDE Plasma.</dd></div>
+        <div><dt class="label">Network</dt><dd>Best on the same local network, on Wi-Fi or Ethernet. The computer that shares listens on UDP port 4433. Across networks, use a connection code.</dd></div>
+        <div><dt class="label">Video</dt><dd>Windows uses H.264 by default. HEVC needs the HEVC Video Extensions from the Microsoft Store.</dd></div>
       </dl>
     </aside>
   </div>
@@ -49,7 +50,7 @@
     <span>Six steps</span>
   </div>
   <h2 id="h-run" class="h2 h2-big">The first run, step by step.</h2>
-  <p class="section-lede">You do this once. After that, open Renderd on both and it connects on its own.</p>
+  <p class="section-lede">These are the steps for a Mac and a PC. You do them once; after that, open Renderd on both and it connects on its own. For another mix, see <a href="/two-laptops-dual-monitor/">every pair of laptops</a>.</p>
 
   <div class="run-grid">
     <div>
@@ -64,7 +65,7 @@
       <h3 class="label run-head">On the PC</h3>
       <ol class="steps" start="4">
         <li><span class="step-no">4</span><div><b>Run the installer.</b> If Windows SmartScreen stops it, click More info, then Run anyway. If Windows Firewall asks, allow it on private networks.</div></li>
-        <li><span class="step-no">5</span><div><b>Press Find my Mac.</b> If it finds nothing, for example across a VPN or two subnets, type the address the Mac shows.</div></li>
+        <li><span class="step-no">5</span><div><b>Press Find a computer.</b> If it finds nothing, for example across a VPN or two subnets, type the address the Mac shows.</div></li>
         <li id="pin"><span class="step-no">6</span><div><b>Type the PIN.</b> The Mac shows six digits the first time a PC connects. Press Cancel on the PC, type them in the PIN field and connect again. A PIN lasts 60 seconds, then the Mac shows a new one. Each PC does this once.</div></li>
       </ol>
     </div>

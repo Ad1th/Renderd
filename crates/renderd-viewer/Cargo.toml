@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Windows viewer display client."
+description = "Shows another computer's screen on macOS, Windows or Linux."
 
 [features]
 # Link FFmpeg statically from the prefix in FFMPEG_DIR, as built by

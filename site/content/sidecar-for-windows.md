@@ -14,7 +14,8 @@ lede = "Sidecar turns an iPad into a second display for a Mac. Apple does not of
 
 | | Sidecar | Renderd |
 |---|---|---|
-| Second screen | iPad | Windows PC, Linux PC |
+| Second screen | iPad | Windows, Linux or Mac computer |
+| Works from | Mac | Mac, Windows or Linux |
 | Extra display on the Mac | Yes | Yes |
 | Price | Free with macOS | Free, open source |
 | Account | Same Apple Account on both | None |

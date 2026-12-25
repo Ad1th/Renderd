@@ -42,18 +42,19 @@
 <section class="plate plate-hero" aria-labelledby="h1">
   <div class="plate-rail">
     <span>Plate I</span>
-    <span>Display streaming, Mac to Windows</span>
+    <span>Mac, Windows and Linux</span>
     <span>Nº {{ rel.version }}</span>
   </div>
 
-  <h1 id="h1" class="title-box">Use your Windows&nbsp;PC as a second monitor for your&nbsp;Mac.</h1>
+  <h1 id="h1" class="title-box">Use any laptop as a second&nbsp;monitor.</h1>
 
   <div class="hero-grid">
     <div class="hero-copy">
-      <p class="lede">Renderd adds a real extra display to macOS and streams it to a Windows 10 or 11 PC on your network. Peer to peer, hardware video on both ends, no account, no subscription.</p>
+      <p class="lede">Renderd turns a spare laptop or PC into an extra display for the computer you work on. Mac, Windows and Linux, in any mix. It runs over your own network, with no account and no subscription.</p>
       <div class="cta">
         <a class="btn btn-ink" href="#download">Download for Mac<small>Apple Silicon &middot; {{ (rel.mac.size / mb) | round(precision=1) }} MB</small></a>
         <a class="btn btn-line" href="#download">Download for Windows<small>x64 or ARM64 &middot; {{ (rel.win_x64.size / mb) | round(precision=1) }} MB</small></a>
+        <a class="btn btn-line" href="#download">Download for Linux<small>x64 or ARM64 &middot; deb, rpm or script</small></a>
       </div>
       <p class="fine">Free and open source, MIT licence. Version {{ rel.version }}, released {{ rel.date_human }}.</p>
     </div>
@@ -85,14 +86,14 @@
         </svg>
         </div>
         <ol class="callouts">
-          <li class="c1a"><b><span>1A</span> Host</b>your Mac, Apple Silicon, macOS&nbsp;13 or later</li>
+          <li class="c1a"><b><span>1A</span> Host</b>the computer you work on, here a Mac</li>
           <li class="c1c"><b><span>1C</span> One window, two screens</b>drag it across like any monitor</li>
           <li class="c1b"><b><span>1B</span> Renderd Display</b>a real second display; arrange it in System Settings</li>
-          <li class="c1d"><b><span>1D</span> Viewer</b>a Windows 10 or 11 PC and its screen</li>
+          <li class="c1d"><b><span>1D</span> Viewer</b>the spare computer, here a Windows PC</li>
           <li class="c1e"><b><span>1E</span> The link</b>your own Wi-Fi or Ethernet, and nothing else</li>
         </ol>
       </div>
-      <figcaption id="fig1"><span class="label">Fig. 1</span> One Mac, one PC, one desk. The PC's screen joins the Mac's desktop as a second display.</figcaption>
+      <figcaption id="fig1"><span class="label">Fig. 1</span> One desk, two computers. Here a PC's screen joins a Mac's desktop as a second display.</figcaption>
     </figure>
   </div>
 </section>
@@ -103,13 +104,14 @@
     {% include "partials/slip.html" %}
 
     <div class="first-run" id="first-run">
-      <h2 class="h2">First run, in four steps</h2>
+      <h2 class="h2">A Mac and a PC, in four steps</h2>
       <ol class="steps">
         <li><span class="step-no">1</span><div><b>On the Mac,</b> paste this in Terminal. It downloads the app, checks it and puts it in Applications.<pre><code>curl -fsSL {{ config.base_url }}/install.sh | sh</code></pre></div></li>
         <li><span class="step-no">2</span><div><b>Open Renderd</b> and press Start sharing. Allow Screen Recording when macOS asks, then open Renderd again.</div></li>
         <li><span class="step-no">3</span><div><b>On the PC,</b> run the installer. If SmartScreen stops it, click More info, then Run anyway.</div></li>
-        <li><span class="step-no">4</span><div><b>Press Find my Mac.</b> The PC's screen is now a display of the Mac. If it does not find it, type the address the Mac shows.</div></li>
+        <li><span class="step-no">4</span><div><b>Press Find a computer.</b> The PC's screen is now a display of the Mac. If it does not find it, type the address the Mac shows.</div></li>
       </ol>
+      <p class="fine">Another mix? See <a href="/two-laptops-dual-monitor/">every pair of Mac, Windows and Linux</a>.</p>
     </div>
   </div>
 </section>
@@ -122,7 +124,7 @@
     <span>Fig. 2</span>
   </div>
   <h2 id="h-how" class="h2 h2-big">One frame, taken apart.</h2>
-  <p class="section-lede">Sixty times a second, this happens to the picture on Renderd Display. Everything runs on hardware that both computers already have.</p>
+  <p class="section-lede">Sixty times a second, this happens to the picture on Renderd Display. Everything runs on hardware that both computers already have. Shown from a Mac to a PC; other mixes take the same steps with their own parts.</p>
 
   <figure class="dissect" aria-labelledby="fig2">
     {%- set fw = 300 -%}{%- set fh = 168.75 -%}{%- set sh = fh / 8 -%}
@@ -204,10 +206,10 @@
     <div class="index-yes">
       <h2 id="h-get" class="h2">What you get</h2>
       <dl class="entries">
-        <div><dt><span class="code">3A</span>A real display, not a mirror</dt><dd>macOS sees a new display called Renderd Display. Arrange it, pick its resolution, drag windows onto it. If macOS will not make one, Renderd mirrors your main screen instead.<sup><a href="#n1" id="r1">1</a></sup></dd></div>
-        <div><dt><span class="code">3B</span>Hardware video at both ends</dt><dd>Encoded on the Mac's media engine, decoded on the PC's GPU, at 60 frames a second by default.<sup><a href="#n2" id="r2">2</a></sup></dd></div>
-        <div><dt><span class="code">3C</span>Peer to peer</dt><dd>Frames go straight from your Mac to your PC. There is no account and nothing to sign in to. On different networks, a connection code brings the two together.</dd></div>
-        <div><dt><span class="code">3D</span>One desk, two computers</dt><dd>Turn on what you need: the PC's mouse and keyboard on the Mac, a shared clipboard, files and sound. Each is off until you switch it on.</dd></div>
+        <div><dt><span class="code">3A</span>A real display, not a mirror</dt><dd>macOS sees a new display called Renderd Display. Arrange it, pick its resolution, drag windows onto it. Linux does the same on a recent GNOME or KDE Plasma, and Windows with the free Virtual Display Driver. Where no extra display is possible, Renderd mirrors a screen instead.<sup><a href="#n1" id="r1">1</a></sup></dd></div>
+        <div><dt><span class="code">3B</span>Hardware video at both ends</dt><dd>Encoded and decoded by the video hardware where the computers have it, at 60 frames a second by default.<sup><a href="#n2" id="r2">2</a></sup></dd></div>
+        <div><dt><span class="code">3C</span>Peer to peer</dt><dd>Frames go straight from one computer to the other. There is no account and nothing to sign in to. On different networks, a connection code brings the two together.</dd></div>
+        <div><dt><span class="code">3D</span>One desk, two computers</dt><dd>Turn on what you need: one mouse and keyboard for both, a shared clipboard, files and sound. Each is off until you switch it on.</dd></div>
         <div><dt><span class="code">3E</span>Holds up on poor Wi-Fi</dt><dd>The bitrate backs off when queues build, lost pieces are sent again, and the picture drops to 896, 720 or 544 lines only while the link is unstable. Sharp by default; <code>--smooth</code> if you would rather keep motion fluid.<sup><a href="#n3" id="r3">3</a></sup></dd></div>
         <div><dt><span class="code">3F</span>Free, and you can read it</dt><dd>MIT licence. Written in Rust. Every part of the pipeline is in the repository.</dd></div>
       </dl>
@@ -216,11 +218,12 @@
       <h2 id="h-not" class="h2">Not yet</h2>
       <p class="aside-lede">Renderd is young. Here is what it cannot do today, so you know before you download.</p>
       <ul class="nots">
-        <li>The Mac must have Apple Silicon (M1 or later) and macOS 13 or later.</li>
+        <li>A Mac must have Apple Silicon (M1 or later) and macOS 13 or later. Intel Macs do not work.</li>
         <li>The apps are not signed by Apple or Microsoft yet, so macOS and Windows warn you the first time.</li>
         <li>There is no measured delay to quote yet. Try it on your own network before you rely on it.</li>
-        <li>No touch or pen input from the PC.</li>
-        <li>A Windows PC can share its screen too, but an extra display there needs the free Virtual Display Driver.</li>
+        <li>No touch or pen input from the second screen.</li>
+        <li>A Mac used as the second screen draws the picture on its CPU, so very high resolutions can be less smooth.</li>
+        <li>Extending a Windows PC needs the free Virtual Display Driver. Extending Linux needs a recent GNOME or KDE Plasma.</li>
       </ul>
       <p class="next"><span class="label">On the list</span>Measured delay on real hardware, full-colour text, then touch and pen input.<sup><a href="#n4" id="r4">4</a></sup></p>
     </aside>
@@ -238,11 +241,11 @@
     <div>
       <h2 id="h-sec" class="h2 h2-big">Between your two computers.</h2>
       <p class="sec-text">Every session is encrypted with TLS&nbsp;1.3 inside QUIC, and there is no Renderd server for your screen to pass through. Pairing uses SPAKE2+ (RFC&nbsp;9382), so a PIN proves both computers are yours without the PIN crossing the network.<sup><a href="#n5" id="r5">5</a></sup></p>
-      <p class="sec-text"><b>Know this first.</b> Version 1.4 asks each new PC for a PIN. Version 1.3 and earlier did not when you shared the picture alone, so anyone on the same network could open it. If you have one of those on the Mac, <a href="/download/">update it</a>.</p>
+      <p class="sec-text"><b>Know this first.</b> Version 1.4 asks each new computer for a PIN. Version 1.3 and earlier did not when you shared the picture alone, so anyone on the same network could open it. If you share your screen with one of those, <a href="/download/">update it</a>.</p>
     </div>
     <figure class="pin" aria-labelledby="fig3">
       <div class="pin-digits" aria-hidden="true"><span>4</span><span>0</span><span>9</span><span>1</span><span>7</span><span>3</span></div>
-      <figcaption id="fig3"><span class="label">Fig. 3</span> A pairing PIN. Shown on the Mac, typed once on the PC, never sent.</figcaption>
+      <figcaption id="fig3"><span class="label">Fig. 3</span> A pairing PIN. Shown on the computer that shares, typed once on the other, never sent.</figcaption>
     </figure>
   </div>
 </section>
@@ -257,7 +260,7 @@
   <h2 id="h-cmp" class="h2 h2-big">Other ways to get a second screen.</h2>
   <p class="section-lede">Some are better for some people. Here is the short version.</p>
   <dl class="compare">
-    <div class="is-us"><dt>Renderd</dt><dd>Free and open source. Turns a Windows PC into a real second display for a Mac, over your own network.</dd></div>
+    <div class="is-us"><dt>Renderd</dt><dd>Free and open source. Turns a Mac, Windows or Linux computer into a second display for another one, over your own network.</dd></div>
     <div><dt>Sidecar</dt><dd>Built into macOS and very polished, but the second screen has to be an iPad.</dd></div>
     <div><dt>Luna Display</dt><dd>Paid hardware: a small adapter that plugs into the Mac. Good if you want a plug-in device.</dd></div>
     <div><dt>Duet Display</dt><dd>Paid app on many platforms, with an account and a subscription.</dd></div>
@@ -288,10 +291,10 @@
   <h2 id="h-faq" class="h2 h2-big">Questions people ask.</h2>
   <div class="faq">
     <details><summary>Does it work over the internet?</summary><p>Yes, with a connection code. Turn it on in the settings of the computer that shares, and paste the code on the other one. Two strict routers can block a direct path; then you need IPv6 or a relay you run yourself. A local network gives the best picture.</p></details>
-    <details><summary>Which Macs and PCs does it support?</summary><p>Macs with Apple Silicon (M1 or later) on macOS 13 Ventura or later. PCs with Windows 10 or 11, on x64 or ARM64. Intel Macs are not supported. Linux works at both ends too.</p></details>
-    <details><summary>Is it an extended display, or a mirror?</summary><p>Extended. macOS gets a new display called Renderd Display that you can arrange like any monitor. If macOS will not create it, Renderd falls back to mirroring your main screen.</p></details>
+    <details><summary>Which computers does it support?</summary><p>Any mix of Mac, Windows and Linux, in both directions. Macs need Apple Silicon (M1 or later) and macOS 13 or later; Intel Macs are not supported. PCs need Windows 10 or 11, on x64 or ARM64. Linux needs glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12.</p></details>
+    <details><summary>Is it an extended display, or a mirror?</summary><p>Extended on a Mac: it gets a new display called Renderd Display that you arrange like any monitor. Linux can extend on a recent GNOME or KDE Plasma, and Windows with the free Virtual Display Driver. Otherwise Renderd mirrors a screen.</p></details>
     <details><summary>How much delay is there?</summary><p>We have not published a measured number yet, and we will not guess one. The test tool is in the repository (<code>tools/latency-bench</code>), and results go on this page once they are measured on real hardware.</p></details>
-    <details><summary>Can I use the PC's mouse and keyboard?</summary><p>Yes, if you turn it on. It is off by default. Turn on Allow control from the PC in the app, and allow Renderd under Accessibility on the Mac. Use Mirror to control the Mac's own screen.</p></details>
+    <details><summary>Can I use the second computer's mouse and keyboard?</summary><p>Yes, if you turn it on. It is off by default. Turn on Allow control in the settings of the computer that shares. A Mac also asks for the Accessibility permission. Use Mirror to control its main screen.</p></details>
     <details><summary>Does it cost anything?</summary><p>No. Renderd is free and open source under the MIT licence, with no account and no subscription.</p></details>
   </div>
 </section>

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **The install command works on busy networks.** GitHub limits API requests per network, and
   `install.sh` stopped when it refused one. It now reads the version from the release itself.
+- **The site and README say that any two computers work.** They described a Mac with a Windows PC
+  and left out that Mac, Windows and Linux work in any mix.
 - **`SHA256SUMS.txt` can be checked with `sha256sum -c`.** Its Windows lines had Windows line ends.
 
 ## [1.4.0] - 2026-12-25

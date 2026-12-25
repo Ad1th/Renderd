@@ -1,7 +1,7 @@
 # Zola site for renderd.adith.xyz. Build: `zola build` in this folder.
 base_url = "https://renderd.adith.xyz"
 title = "Renderd"
-description = "Renderd is a free, open-source app that turns a Windows PC into a second monitor for a Mac, peer to peer on your local network."
+description = "Renderd is a free, open-source app that turns any spare laptop or PC into a second monitor. Mac, Windows and Linux, in any mix, over your own network."
 default_language = "en"
 compile_sass = false
 minify_html = false
