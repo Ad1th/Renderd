@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The install command works on busy networks.** GitHub limits API requests per network, and
+  `install.sh` stopped when it refused one. It now reads the version from the release itself.
+- **`SHA256SUMS.txt` can be checked with `sha256sum -c`.** Its Windows lines had Windows line ends.
+
 ## [1.4.0] - 2026-12-25
 
 **Update the computer that shares its screen.** Up to 1.3, a host that shared only the picture did

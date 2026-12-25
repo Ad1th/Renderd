@@ -25,6 +25,7 @@
 # For tests and mirrors these environment variables are read:
 #   RENDERD_REPO           GitHub repository, default Ad1th/Renderd
 #   RENDERD_API_URL        URL that answers like the "latest release" API
+#   RENDERD_LATEST_URL     release manifest to read when the API refuses
 #   RENDERD_DOWNLOAD_BASE  folder that holds one sub-folder per release tag
 #   RENDERD_UNAME_M        machine name to use instead of `uname -m`
 #   RENDERD_LDCONFIG_CMD   command that lists libraries, default `ldconfig -p`
@@ -35,6 +36,7 @@ set -eu
 
 REPO="${RENDERD_REPO:-Ad1th/Renderd}"
 API_URL="${RENDERD_API_URL:-https://api.github.com/repos/${REPO}/releases/latest}"
+LATEST_URL="${RENDERD_LATEST_URL:-https://github.com/${REPO}/releases/latest/download/latest.json}"
 DOWNLOAD_BASE="${RENDERD_DOWNLOAD_BASE:-https://github.com/${REPO}/releases/download}"
 
 say() { printf '%s\n' "$*"; }
@@ -213,8 +215,12 @@ machine_arch() {
 }
 
 latest_tag() {
-  fetch "$API_URL" "$TMP/latest.json" || die "could not ask GitHub for the latest release ($API_URL). Try --version vX.Y.Z."
-  tag="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
+  # GitHub answers 60 API requests an hour for each network, so on a shared
+  # one the API can refuse. The release's own latest.json has no such limit.
+  fetch "$API_URL" "$TMP/latest.json" 2> /dev/null ||
+    fetch "$LATEST_URL" "$TMP/latest.json" ||
+    die "could not ask GitHub for the latest release. Try again later, or pass --version vX.Y.Z."
+  tag="$(sed -n 's/.*"tag\(_name\)\{0,1\}"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\2/p' "$TMP/latest.json" | head -n 1)"
   [ -n "$tag" ] || die "the release answer had no tag name. Try --version vX.Y.Z."
   echo "$tag"
 }
