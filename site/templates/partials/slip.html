@@ -24,6 +24,11 @@
           <a class="file" href="{{ rel.win_arm64.url }}">{{ rel.win_arm64.name }}</a>
           <span class="size">{{ (rel.win_arm64.size / mb) | round(precision=1) }} MB</span>
         </li>
+        <li>
+          <span class="os">Linux</span>
+          <span class="spec">x64 or ARM64, Ubuntu 22.04, Debian 12, Fedora 39 or later</span>
+          <a class="file" href="{{ repo }}#linux">install command, .deb and .rpm</a>
+        </li>
       </ul>
       <p class="slip-foot"><a href="{{ rel.sums.url }}">SHA256SUMS.txt</a> to check the files. <a href="{{ rel.notes_url }}">Release notes</a>. Older versions on <a href="{{ repo }}/releases">GitHub</a>.</p>
     </div>

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Use your Windows PC as a second monitor for your Mac. Free and open source.</strong>
+  <strong>Use any laptop as a second monitor. Mac, Windows and Linux. Free and open source.</strong>
 </p>
 
 <p align="center">
@@ -19,12 +19,18 @@
 </p>
 
 <p align="center">
-  <img src="site/static/img/social-home.png" alt="A MacBook and a Windows PC side by side, with one window dragged across both screens" width="720">
+  <img src="site/static/img/social-home.png" alt="A laptop and a second computer side by side, with one window dragged across both screens. Use any laptop as a second monitor." width="720">
 </p>
 
-You work on a Mac, and a Windows laptop or PC sits next to it. Renderd adds a real extra
-display to the Mac and shows it on the PC, over your own network. Drag windows across like on
-any monitor. There is no account, no subscription and no cable to buy.
+You work on one computer, and another laptop or PC sits next to it. Renderd turns that one into an
+extra display, over your own network. Drag windows across like on any monitor. There is no
+account, no subscription and no cable to buy.
+
+| You work on | Second screen | Extra display |
+|---|---|---|
+| Mac (Apple Silicon) | Mac, Windows or Linux | Yes |
+| Windows 10 or 11 | Mac, Windows or Linux | With the free [Virtual Display Driver](docs/WINDOWS-HOST.md), otherwise it mirrors |
+| Linux | Mac, Windows or Linux | On recent GNOME or KDE Plasma, otherwise it mirrors |
 
 ## Install
 
@@ -40,10 +46,13 @@ is not code signed yet, so SmartScreen may ask: click More info, then Run anyway
 
 **Linux:** the same command as on the Mac, or a `.deb` or `.rpm`. See [Linux](#linux).
 
-Then open Renderd on both. Press **Start sharing** on the Mac and **Find my Mac** on the PC.
-macOS asks for Screen Recording permission the first time.
+Then open Renderd on both. Press **Start sharing** on the computer you work on and the **Find**
+button on the other. A Mac starts as the one that shares, Windows and Linux as the second screen;
+switch with **This computer** in the settings. macOS asks for Screen Recording permission the
+first time.
 
-The Mac then shows a 6-digit PIN. Type it on the PC and connect again. Each PC does this once.
+The computer that shares then shows a 6-digit PIN. Type it on the other one and connect again.
+Each computer does this once.
 
 > [!IMPORTANT]
 > Version 1.3 and earlier do not ask for a PIN when you only share the picture: anyone on the same
@@ -52,9 +61,9 @@ The Mac then shows a 6-digit PIN. Type it on the PC and connect again. Each PC d
 
 ## What it does
 
-- **Extends or mirrors** the Mac's desktop, with hardware video encoding and decoding.
-- **Works the other way too.** Windows and Linux can share their screens. On Windows, an extra
-  display needs the free [Virtual Display Driver](docs/WINDOWS-HOST.md).
+- **Extends or mirrors** your desktop, with hardware video encoding and decoding where the
+  computers have it.
+- **Works in any mix** of Mac, Windows and Linux, in both directions.
 - **Adapts to the network.** Bitrate and resolution drop when the link is poor and come back after.
 - **Optional extras,** each off until you turn it on: [mouse and keyboard control](#control-the-mac-from-the-pc),
   [clipboard, files and audio](#clipboard-files-and-audio).
@@ -68,9 +77,11 @@ the repository, and results will go here once they come from real hardware.
 
 | You have | Consider |
 |---|---|
-| A Mac and a Windows or Linux computer | **Renderd** |
+| Two computers of different kinds: Mac, Windows, Linux | **Renderd** |
+| Two Linux laptops | **Renderd** |
+| Two Macs | AirPlay to Mac, built in on newer models, or **Renderd** ([guide](https://renderd.adith.xyz/macbook-second-monitor-for-mac/)) |
 | A Mac and an iPad | Sidecar, built into macOS |
-| Two Windows laptops | Wireless Display (Miracast), built into Windows, or spacedesk |
+| Two Windows laptops | Wireless Display (Miracast), built into Windows, or **Renderd** or spacedesk |
 | Games streamed from a Windows PC | [Sunshine](https://github.com/LizardByte/Sunshine) and [Moonlight](https://github.com/moonlight-stream/moonlight-qt) |
 | A second device with only a web browser | [Deskreen](https://github.com/pavlobu/deskreen) |
 
