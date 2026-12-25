@@ -27,6 +27,8 @@ use uuid::Uuid;
 use crate::capture::{CapturePipeline, CaptureTarget};
 use crate::cli::CaptureSource;
 use crate::clock::ClockController;
+#[cfg(target_os = "macos")]
+use crate::display_switch::DisplaySwitch;
 use crate::encode::EncodePipeline;
 use crate::error::HostError;
 use crate::input::{state::InputController, worker::InputWorker};
@@ -342,6 +344,9 @@ impl HostApp {
             None
         };
 
+        // The display the desktop app last picked, for the running session.
+        let (display_tx, display_rx) = tokio::sync::watch::channel(None);
+
         rt.spawn(async move {
             let dispatcher = ControlDispatcher::new();
             while let Ok(conn) = quic_server_task.accept().await {
@@ -366,6 +371,10 @@ impl HostApp {
                 let capture = capture.clone();
                 let clock = clock.clone();
                 let abr_config = abr_config.clone();
+                #[cfg(target_os = "macos")]
+                let display_rx = display_rx.clone();
+                #[cfg(not(target_os = "macos"))]
+                let _ = &display_rx;
 
                 tokio::spawn(async move {
                     let clock = clock.clone();
@@ -409,7 +418,7 @@ impl HostApp {
                                 .display
                                 .as_ref()
                                 .map_or((cfg.width, cfg.height), |d| (d.width, d.height));
-                            let (target, _virtual_display) = Self::select_capture_target(
+                            let (target, virtual_display) = Self::select_capture_target(
                                 &host_cfg,
                                 capture_source,
                                 display_width,
@@ -438,7 +447,7 @@ impl HostApp {
                             // the governor moves it down and back up with the link.
                             // Capture stays at the session's size: VideoToolbox
                             // scales each surface to the encoder's.
-                            let mut governor = host_cfg.adaptive_resolution.then(|| {
+                            let governor = host_cfg.adaptive_resolution.then(|| {
                                 crate::scale::ResolutionGovernor::new(
                                     (cfg.width, cfg.height),
                                     target_fps,
@@ -446,7 +455,10 @@ impl HostApp {
                                     crate::scale::SizePolicy::for_motion(host_cfg.smooth_motion),
                                 )
                             });
+                            let governor = Arc::new(Mutex::new(governor));
                             let (encode_width, encode_height) = governor
+                                .lock()
+                                .expect("governor mutex poisoned")
                                 .as_mut()
                                 .map_or((cfg.width, cfg.height), |g| g.start(start_bitrate));
                             // Building the encoder and starting capture block for
@@ -514,7 +526,31 @@ impl HostApp {
                             // Replays the viewer's mouse and keyboard on the display
                             // being captured, when the session allows it. Dropping
                             // it releases everything the viewer still held.
-                            let input = Self::start_input(&cfg, target);
+                            let input =
+                                Arc::new(Mutex::new(Self::start_input(&cfg, target)));
+
+                            // Moves the session to another display when the app
+                            // asks for it.
+                            #[cfg(target_os = "macos")]
+                            let switcher = {
+                                let current = DisplaySwitch::id_of(target);
+                                tokio::spawn(
+                                    DisplaySwitch {
+                                        conn: conn.clone(),
+                                        choices: display_rx,
+                                        capture: capture.clone(),
+                                        encode: encode.clone(),
+                                        input: Arc::clone(&input),
+                                        cfg: cfg.clone(),
+                                        fps: target_fps,
+                                        smooth: host_cfg.smooth_motion,
+                                        governor: Arc::clone(&governor),
+                                        current,
+                                        added: virtual_display.is_some().then_some(current),
+                                    }
+                                    .run(),
+                                )
+                            };
 
                             // Spawn Control stream reader to process VsyncReport & telemetry (#110, #111)
                             let capture_for_ctrl = capture.clone();
@@ -576,7 +612,7 @@ impl HostApp {
                                                 .on_reactive_stats(&stats, &encode_for_ctrl)
                                             {
                                                 Ok(decision) => Self::follow_link_with_size(
-                                                    governor.as_mut(),
+                                                    &governor,
                                                     decision,
                                                     &encode_for_ctrl,
                                                     &capture_for_ctrl,
@@ -602,7 +638,9 @@ impl HostApp {
                                             );
                                         }
                                         Some(Payload::Input(event)) => {
-                                            if let Some(input) = &input {
+                                            let input =
+                                                input.lock().expect("input mutex poisoned");
+                                            if let Some(input) = input.as_ref() {
                                                 input.send(event);
                                             } else if !input_dropped_logged {
                                                 input_dropped_logged = true;
@@ -644,7 +682,8 @@ impl HostApp {
                                 // every key and button the viewer still held. The
                                 // join waits for queued events, so keep it off the
                                 // runtime's workers.
-                                if let Some(input) = input {
+                                let held = input.lock().expect("input mutex poisoned").take();
+                                if let Some(input) = held {
                                     tokio::task::spawn_blocking(move || drop(input));
                                 }
                             });
@@ -675,9 +714,13 @@ impl HostApp {
                             // Tear the session down when the viewer goes away. Without this
                             // the sender task outlives the connection forever and the host
                             // stays in STREAMING, refusing every later viewer.
-                            let reason = conn.closed().await;
+                            let reason = renderd_net::closed_or_silent(&conn).await;
                             shutdown_flag.store(true, std::sync::atomic::Ordering::Relaxed);
                             drop(control_tx);
+                            // A switch under way must not start capture again
+                            // after the teardown below.
+                            #[cfg(target_os = "macos")]
+                            let _ = switcher.await;
                             // Stopping capture joins its thread.
                             if let Some(audio) = audio {
                                 tokio::task::block_in_place(|| drop(audio));
@@ -713,7 +756,7 @@ impl HostApp {
         );
 
         // Block the current thread until SIGINT or SIGTERM is received.
-        Self::wait_for_shutdown(self.exit_with_parent, replies)?;
+        Self::wait_for_shutdown(self.exit_with_parent, replies, display_tx)?;
 
         // ----------------------------------------------------------------
         // Graceful shutdown: unregister mDNS, stop capture, close QUIC socket.
@@ -741,14 +784,19 @@ impl HostApp {
     /// Rebuilding the encoder takes tens of milliseconds and waits for the old
     /// session's last frames, so it runs on a blocking thread.
     fn follow_link_with_size(
-        governor: Option<&mut crate::scale::ResolutionGovernor>,
+        shared: &Arc<Mutex<Option<crate::scale::ResolutionGovernor>>>,
         decision: renderd_abr::BitrateDecision,
         encode: &Arc<EncodePipeline>,
         capture: &Arc<Mutex<CapturePipeline>>,
     ) {
         use renderd_abr::AbrState;
 
-        let Some(governor) = governor else {
+        // Taken while another resize or a switch to another display is under
+        // way. The next report is half a second off.
+        let Ok(mut guard) = shared.try_lock() else {
+            return;
+        };
+        let Some(governor) = guard.as_mut() else {
             return;
         };
         let congested = matches!(decision.state, AbrState::Backoff | AbrState::Panic);
@@ -760,6 +808,7 @@ impl HostApp {
         ) else {
             return;
         };
+        drop(guard);
         tracing::info!(
             from = ?from,
             width,
@@ -769,14 +818,29 @@ impl HostApp {
         );
         let encode = Arc::clone(encode);
         let capture = Arc::clone(capture);
-        tokio::task::spawn_blocking(move || match encode.reconfigure(width, height) {
-            Ok(true) if height > from.1 => {
-                if let Ok(capture) = capture.lock() {
-                    capture.on_resize(&encode);
-                }
+        let shared = Arc::clone(shared);
+        tokio::task::spawn_blocking(move || {
+            // Held until the encoder has the size, so that a switch to another
+            // display cannot be undone by a resize meant for the last one.
+            let governor = shared.lock().expect("governor mutex poisoned");
+            if governor
+                .as_ref()
+                .map(crate::scale::ResolutionGovernor::current)
+                != Some((width, height))
+            {
+                return;
             }
-            Ok(_) => {}
-            Err(e) => tracing::warn!("encoder resize failed: {e}"),
+            let resized = encode.reconfigure(width, height);
+            drop(governor);
+            match resized {
+                Ok(true) if height > from.1 => {
+                    if let Ok(capture) = capture.lock() {
+                        capture.on_resize(&encode);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("encoder resize failed: {e}"),
+            }
         });
     }
 
@@ -1005,7 +1069,7 @@ impl HostApp {
     ///
     /// The viewer was told input is on, so a failure here only means its
     /// events are dropped; it is logged as a warning.
-    fn start_input(
+    pub(crate) fn start_input(
         cfg: &renderd_proto::generated::renderd::SessionConfig,
         target: CaptureTarget,
     ) -> Option<InputWorker> {
@@ -1109,6 +1173,7 @@ impl HostApp {
     fn wait_for_shutdown(
         exit_with_parent: bool,
         replies: Option<tokio::sync::mpsc::Sender<renderd_rendezvous::Invite>>,
+        displays: tokio::sync::watch::Sender<Option<u32>>,
     ) -> Result<(), HostError> {
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -1118,12 +1183,14 @@ impl HostApp {
             let stop_clone = Arc::clone(&stop);
             std::thread::spawn(move || {
                 use std::io::BufRead;
-                // The app writes nothing here but reply codes. The read only
-                // ends when the other end is gone.
+                // The app writes nothing here but reply codes and display
+                // choices. The read only ends when the other end is gone.
                 let mut stdin = std::io::stdin().lock();
                 let mut line = String::new();
                 while matches!(stdin.read_line(&mut line), Ok(read) if read > 0) {
-                    if let Some(tx) = &replies {
+                    if let Some(id) = crate::display_switch::parse_command(&line) {
+                        let _ = displays.send(Some(id));
+                    } else if let Some(tx) = &replies {
                         if let Some(reply) = crate::invite::parse_reply(&line) {
                             let _ = tx.try_send(reply);
                         }

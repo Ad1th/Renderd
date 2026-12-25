@@ -61,10 +61,10 @@ the same LAN, wired for the latency run.
 CI also restarts a real host during a stream (`tools/e2e-linux/run.sh --restart-host`) and
 checks that the viewer comes back.
 
-Known gaps: the viewer shows "Reconnecting to host..." in the window title, not yet over the
-picture, so a fullscreen window does not show it. When the link goes silent, the viewer
-notices after the 10 s QUIC idle timeout, so a pulled cable or a changed address takes longer
-than 3 s.
+The message shows over the last picture and in the window title. Both sides end a session
+after 2 s without a packet, so the rest of the 3 s is left for finding the host and
+connecting again. CI covers that part by freezing a real host during a stream
+(`tools/e2e-linux/run.sh --pause-host`).
 
 ### #132 More than one display
 
@@ -72,8 +72,12 @@ than 3 s.
 2. Start the host with `--mode mirror --display-id <ID>` for each display in turn.
 3. Pass: the viewer shows the chosen display with its own aspect ratio and no stretching.
 
-Known gap: switching displays from the menu bar while streaming is not built yet. Today the
-display is chosen when the host starts.
+4. Share from the desktop app, connect a viewer, and choose each display from Renderd's menu bar
+   item in turn. In extend mode the added display is in the list too, so one real display is enough.
+5. Pass: within a second or two the viewer shows the chosen display with its own aspect ratio, the
+   tick in the menu follows, and the viewer log has no second handshake.
+
+The viewer's window keeps its size, and a picture of another shape gets bars at its sides.
 
 ### #133 Network faults
 

@@ -8,6 +8,7 @@ mod capture;
 mod cli;
 mod clock;
 mod computer_name;
+mod display_switch;
 mod encode;
 mod error;
 #[cfg(not(target_os = "macos"))]

@@ -21,6 +21,8 @@ renderd-update = { workspace = true }
 ureq       = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The menu bar item. Only here: on Linux it would add a runtime library.
+tauri = { version = "2", features = ["tray-icon"] }
 renderd-sc-sys = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

@@ -454,7 +454,7 @@ remote interaction in that dialog. wlroots compositors and X11 sessions without 
 cannot take remote input. See [docs/LINUX.md](docs/LINUX.md#control-from-the-viewer-remote-input).
 
 **Pair with a PIN.** Control always needs PIN pairing. When a new PC connects, the Mac
-shows a 6-digit PIN in the app window, the menu bar and its log. The PIN works for 60
+shows a 6-digit PIN in the app window and its log. The PIN works for 60
 seconds. Type it into the PIN field in the app on the PC, or start the viewer with it:
 
 ```bash

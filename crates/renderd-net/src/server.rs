@@ -5,17 +5,26 @@ use rustls::{ClientConfig, ServerConfig};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Mutex;
+use tokio::task::JoinSet;
 
 use crate::error::NetError;
 use crate::raw::RawSender;
 use crate::tap::StunWatch;
-use crate::transport::{bind_udp_dual, tapped, transport_config};
+use crate::transport::{bind_udp_dual, tapped, transport_config, RENDEZVOUS_KEEP_ALIVE};
+
+/// Handshakes that may run at once. More clients wait their turn in quinn.
+const MAX_HANDSHAKES: usize = 32;
+
+type Handshakes = JoinSet<Result<quinn::Connection, quinn::ConnectionError>>;
 
 /// Wrapper around a [`quinn::Endpoint`] operating as a server.
 pub struct QuicServer {
     endpoint: Endpoint,
     raw: RawSender,
     stun: StunWatch,
+    /// Clients that have knocked and are not in yet.
+    handshakes: Mutex<Handshakes>,
 }
 
 impl QuicServer {
@@ -75,6 +84,7 @@ impl QuicServer {
             endpoint,
             raw,
             stun,
+            handshakes: Mutex::new(JoinSet::new()),
         })
     }
 
@@ -92,22 +102,32 @@ impl QuicServer {
         self.endpoint.local_addr().map_err(NetError::Io)
     }
 
-    /// Accepts an incoming connection from a peer.
+    /// Waits for the next peer that completes its handshake.
+    ///
+    /// Handshakes run side by side, so a peer that gave up halfway does not
+    /// hold up the next one, and one that fails is only logged.
     ///
     /// # Errors
-    /// Returns [`NetError`] if connection handshake fails or server endpoint is closed.
+    /// Returns [`NetError`] when the server endpoint is closed.
+    // The lock is held while waiting: there is one accept loop.
+    #[allow(clippy::significant_drop_tightening)]
     pub async fn accept(&self) -> Result<quinn::Connection, NetError> {
-        let incoming = self
-            .endpoint
-            .accept()
-            .await
-            .ok_or_else(|| NetError::Connection("QUIC server endpoint closed".to_string()))?;
-
-        let connection = incoming
-            .await
-            .map_err(|e| NetError::Connection(format!("QUIC connection handshake failed: {e}")))?;
-
-        Ok(connection)
+        let mut handshakes = self.handshakes.lock().await;
+        loop {
+            tokio::select! {
+                incoming = self.endpoint.accept(), if handshakes.len() < MAX_HANDSHAKES => {
+                    let incoming = incoming.ok_or_else(|| {
+                        NetError::Connection("QUIC server endpoint closed".to_string())
+                    })?;
+                    handshakes.spawn(async move { incoming.await });
+                }
+                Some(finished) = handshakes.join_next() => match finished {
+                    Ok(Ok(connection)) => return Ok(connection),
+                    Ok(Err(e)) => tracing::warn!("QUIC connection handshake failed: {e}"),
+                    Err(e) => tracing::error!("QUIC connection handshake task failed: {e}"),
+                },
+            }
+        }
     }
 
     /// Connects out to `addr` from this server's own UDP port, as a client.
@@ -129,7 +149,9 @@ impl QuicServer {
                 NetError::Tls(format!("Failed to convert TLS client config for QUIC: {e}"))
             })?;
         let mut client_config = quinn::ClientConfig::new(Arc::new(crypto));
-        client_config.transport_config(Arc::new(transport_config(1200)));
+        let mut transport = transport_config(1200);
+        transport.keep_alive_interval(Some(RENDEZVOUS_KEEP_ALIVE));
+        client_config.transport_config(Arc::new(transport));
         let connecting = self
             .endpoint
             .connect_with(client_config, addr, server_name)

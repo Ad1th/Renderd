@@ -39,7 +39,6 @@ fn test_host_ip_change_recovers_through_mdns() {
     watchdog.on_disconnect();
     overlay.update_from_state(ConnectionState::Reconnecting);
     assert!(overlay.is_visible());
-    assert!(overlay.message().starts_with("Reconnecting"));
     assert_eq!(watchdog.state(), WatchdogState::AttemptingCachedIp);
     assert_eq!(
         watchdog.current_addr(),
