@@ -41,6 +41,7 @@ use crate::input::forward::{
 };
 use crate::network::{DatagramReceiver, ViewerControlClient};
 use crate::platform::init_platform;
+use crate::reconnect::ReconnectWatchdog;
 use crate::renderer::{Renderer, SoftRenderer, ViewportSize};
 use crate::state::AppState;
 use crate::ui::SystemTrayManager;
@@ -63,6 +64,15 @@ const MAX_RECONNECT_BACKOFF: std::time::Duration = std::time::Duration::from_sec
 
 /// Time the host has to finish the Stream 0 handshake, pairing included.
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Waits out the watchdog's backoff, or less when its host appears elsewhere.
+async fn wait_to_retry(watchdog: &ReconnectWatchdog, discovery: &DiscoveryManager) {
+    let until = tokio::time::Instant::now() + watchdog.current_backoff();
+    while tokio::time::Instant::now() < until && !watchdog.has_moved(&discovery.snapshot()) {
+        let step = tokio::time::Instant::now() + std::time::Duration::from_millis(100);
+        tokio::time::sleep_until(step.min(until)).await;
+    }
+}
 
 /// Control messages other tasks and threads may queue for Stream 0 after
 /// `SessionConfig`, such as clipboard changes.
@@ -568,8 +578,16 @@ impl App {
                 },
                 None => None,
             };
+            // Set after the first session on the local network: from then on
+            // the viewer goes back to that host and no other.
+            let mut watchdog: Option<ReconnectWatchdog> = None;
             loop {
-                tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
+                match &watchdog {
+                    Some(watchdog) => wait_to_retry(watchdog, &discovery_conn).await,
+                    None => tokio::time::sleep(INITIAL_RECONNECT_BACKOFF).await,
+                }
+                // Id of the host, when it is reached on the local network.
+                let mut local_host = None;
                 // The endpoint must outlive the connection it carries.
                 let (conn, _client) = if let Some(dialer) = &invite_dialer {
                     state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
@@ -616,12 +634,27 @@ impl App {
                         }
                     }
                 } else {
-                    let Some(target_addr) = discovery_conn.snapshot().primary_addr() else {
+                    let hosts = discovery_conn.snapshot();
+                    let target = watchdog.as_mut().map_or_else(
+                        || {
+                            let host = hosts.primary();
+                            host.map(|r| (r.host_id, SocketAddr::new(r.addr, r.port)))
+                        },
+                        |watchdog| {
+                            let addr = watchdog.next_addr(&hosts);
+                            addr.map(|addr| (watchdog.host_id(), addr))
+                        },
+                    );
+                    let Some((host_id, target_addr)) = target else {
                         backoff = INITIAL_RECONNECT_BACKOFF;
                         continue;
                     };
+                    local_host = Some((host_id, target_addr));
 
-                    state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
+                    // While reconnecting, the window keeps saying so.
+                    if watchdog.is_none() {
+                        state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
+                    }
                     let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
                     tracing::info!(host_addr = %target_addr, "Connecting to discovered host...");
 
@@ -644,13 +677,26 @@ impl App {
                     // Start at the configured packet size rather than QUIC's 1200-byte
                     // minimum: until path MTU discovery catches up, every frame would
                     // otherwise go out in ~12% more packets.
-                    let conn = match client
-                        .connect_with_mtu(target_addr, "renderd-host", tls_config, initial_mtu)
-                        .await
-                    {
+                    let connect =
+                        client.connect_with_mtu(target_addr, "renderd-host", tls_config, initial_mtu);
+                    let connected = match &watchdog {
+                        Some(watchdog) => {
+                            tokio::time::timeout(watchdog.connect_timeout(), connect)
+                                .await
+                                .map_or_else(
+                                    |_| Err("timed out".to_string()),
+                                    |result| result.map_err(|e| e.to_string()),
+                                )
+                        }
+                        None => connect.await.map_err(|e| e.to_string()),
+                    };
+                    let conn = match connected {
                         Ok(c) => c,
                         Err(e) => {
                             tracing::warn!("QUIC connection to {target_addr} failed: {e}");
+                            if let Some(watchdog) = &mut watchdog {
+                                watchdog.on_cached_ip_failed();
+                            }
                             continue;
                         }
                     };
@@ -685,6 +731,7 @@ impl App {
                 });
                 match negotiated {
                     Ok((_hello, session_config, mut send_stream, recv_stream)) => {
+                        watchdog = local_host.map(|(id, addr)| ReconnectWatchdog::new(id, addr));
                         tracing::info!(
                             codec = %session_config.selected_codec,
                             width = session_config.width,
@@ -982,15 +1029,23 @@ impl App {
                         let _ = frame_proxy.send_event(WakeReason::InputChanged);
                         state_conn
                             .set_connection_state(crate::state::ConnectionState::Reconnecting);
+                        if let Some(watchdog) = &mut watchdog {
+                            watchdog.on_disconnect();
+                        }
                         let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
                     }
                     Err(e) => {
                         tracing::warn!("Stream 0 negotiation failed: {e}");
+                        if let Some(watchdog) = &mut watchdog {
+                            watchdog.on_cached_ip_failed();
+                        }
                     }
                 }
 
-                backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
-                tokio::time::sleep(backoff).await;
+                if watchdog.is_none() {
+                    backoff = (backoff * 2).min(MAX_RECONNECT_BACKOFF);
+                    tokio::time::sleep(backoff).await;
+                }
             }
         });
 
@@ -1170,8 +1225,16 @@ impl ApplicationHandler<WakeReason> for App {
             WakeReason::Frame if self.window_system.is_some() => self.present_next_frame(),
             WakeReason::Frame => {}
             WakeReason::ConnectionChanged => {
-                tracing::debug!(state = ?self.state.connection_state(), "connection state changed");
+                let state = self.state.connection_state();
+                tracing::debug!(?state, "connection state changed");
                 if let Some(ref ws) = self.window_system {
+                    let title = &self.config.window_title;
+                    if state == crate::state::ConnectionState::Reconnecting {
+                        ws.window()
+                            .set_title(&format!("{title} - Reconnecting to host..."));
+                    } else {
+                        ws.window().set_title(title);
+                    }
                     ws.window().request_redraw();
                 }
             }

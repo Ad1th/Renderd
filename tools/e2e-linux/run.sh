@@ -6,6 +6,10 @@
 #
 # Usage: tools/e2e-linux/run.sh [--bin-dir DIR] [--codec h264|hevc|auto]
 #                               [--renderer auto|soft] [--seconds N]
+#                               [--restart-host]
+#
+# --restart-host stops the host during the stream and starts it again at the
+# same address. The viewer must then come back on its own.
 #
 # Needs: xvfb-run (package xvfb). For the GPU presenter without a GPU, a
 # software Vulkan or OpenGL driver (package mesa-vulkan-drivers).
@@ -15,6 +19,7 @@ bin_dir="target/debug"
 codec="h264"
 renderer="soft"
 seconds=12
+restart_host=0
 port="${RENDERD_E2E_PORT:-47533}"
 
 while [ $# -gt 0 ]; do
@@ -23,7 +28,8 @@ while [ $# -gt 0 ]; do
     --codec) codec="$2"; shift 2 ;;
     --renderer) renderer="$2"; shift 2 ;;
     --seconds) seconds="$2"; shift 2 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --restart-host) restart_host=1; shift ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -52,9 +58,12 @@ trap cleanup EXIT
 export XDG_STATE_HOME="$work/state"
 
 echo "Starting the host with the test pattern on UDP port $port"
-"$host_bin" --source test-pattern --mode mirror --port "$port" --log-format json \
-  >"$host_log" 2>&1 &
-host_pid=$!
+start_host() {
+  "$host_bin" --source test-pattern --mode mirror --port "$port" --log-format json \
+    >>"$host_log" 2>&1 &
+  host_pid=$!
+}
+start_host
 sleep 2
 kill -0 "$host_pid" 2>/dev/null || { echo "host exited early:"; cat "$host_log"; exit 1; }
 
@@ -64,7 +73,7 @@ kill -0 "$host_pid" 2>/dev/null || { echo "host exited early:"; cat "$host_log";
 startup_limit="${RENDERD_E2E_STARTUP_LIMIT:-60}"
 echo "Running the viewer for $seconds s after the handshake (codec $codec, renderer $renderer)"
 # TERM, not INT: a background job in a script starts with INT ignored.
-timeout --signal=TERM "$((startup_limit + seconds))" xvfb-run -a -s "-screen 0 1920x1080x24" \
+timeout --signal=TERM "$((startup_limit + seconds + 40))" xvfb-run -a -s "-screen 0 1920x1080x24" \
   "$viewer_bin" --host "127.0.0.1:$port" --codec "$codec" --renderer "$renderer" \
   --width 1280 --height 720 --log-format json >"$viewer_log" 2>&1 &
 viewer_pid=$!
@@ -77,6 +86,19 @@ for _ in $(seq 1 "$((startup_limit * 10))"); do
   kill -0 "$viewer_pid" 2>/dev/null || break
   sleep 0.1
 done
+if [ "$started" -eq 1 ] && [ "$restart_host" -eq 1 ]; then
+  sleep 3
+  echo "Stopping the host for 3 s"
+  kill -KILL "$host_pid"
+  wait "$host_pid" 2>/dev/null || true
+  sleep 3
+  start_host
+  # The viewer notices a silent host after the 10 s idle timeout.
+  for _ in $(seq 1 300); do
+    [ "$(grep -c "Stream 0 handshake completed" "$viewer_log")" -ge 2 ] && break
+    sleep 0.1
+  done
+fi
 if [ "$started" -eq 1 ]; then
   sleep "$seconds"
 else
@@ -87,10 +109,10 @@ kill -TERM "$viewer_pid" 2>/dev/null || true
 wait "$viewer_pid" 2>/dev/null || true
 
 status=0
-python3 - "$host_log" "$viewer_log" "$codec" <<'PY' || status=$?
+python3 - "$host_log" "$viewer_log" "$codec" "$restart_host" <<'PY' || status=$?
 import json, sys
 
-host_log, viewer_log, codec = sys.argv[1:4]
+host_log, viewer_log, codec, restart_host = sys.argv[1:5]
 
 def records(path):
     out = []
@@ -123,6 +145,12 @@ def as_float(value):
         return 0.0
 
 problems = []
+if restart_host == "1":
+    # Only what happens after the second handshake counts.
+    starts = [i for i, r in enumerate(viewer) if "Stream 0 handshake completed" in r["message"]]
+    if len(starts) < 2:
+        problems.append("the viewer did not reconnect after the host restarted")
+    viewer = viewer[starts[-1]:] if starts else viewer
 handshake = first(viewer, "Stream 0 handshake completed")
 if handshake is None:
     problems.append("the viewer never completed the handshake")
