@@ -338,6 +338,10 @@ async fn run_fault(impairment: Impairment) {
         }
     });
 
+    // An impaired link is not a silent one.
+    let watched = client_conn.clone();
+    let watch = tokio::spawn(async move { renderd_net::closed_or_silent(&watched).await });
+
     // Client: reassemble by counting fragments per frame.
     let received = Arc::new(Mutex::new(Received::default()));
     let rx_conn = client_conn.clone();
@@ -413,10 +417,52 @@ async fn run_fault(impairment: Impairment) {
         "only {clean_frames} of ~120 frames arrived after the link cleared"
     );
 
+    assert!(!watch.is_finished(), "taken for a dead link");
+
     video.abort();
     rx_task.abort();
     echo.abort();
     client_conn.close(0u32.into(), b"done");
+}
+
+/// A pulled cable: with no video running, both ends stay up on keep-alives
+/// alone, and both notice within 3 s once nothing gets through (#131).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_both_ends_notice_a_dead_link() {
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let cert_der = CertificateDer::from(cert.cert.der().to_vec());
+    let key_der = PrivateKeyDer::Pkcs8(cert.key_pair.serialize_der().into());
+    let server_tls = ServerTlsConfig::from_cert(vec![cert_der], key_der, None).unwrap();
+    let client_tls = ClientTlsConfig::with_insecure_skip_verify().unwrap();
+    let server = QuicServer::bind("127.0.0.1:0".parse().unwrap(), server_tls).unwrap();
+    let proxy = Proxy::start(server.local_addr().unwrap()).await;
+    let client = QuicClient::bind_ephemeral().unwrap();
+    let accept = tokio::spawn(async move { (server.accept().await.unwrap(), server) });
+    let client_conn = client
+        .connect(proxy.addr, "localhost", client_tls)
+        .await
+        .unwrap();
+    let (server_conn, _server) = accept.await.unwrap();
+
+    let ends = async {
+        tokio::join!(
+            renderd_net::closed_or_silent(&client_conn),
+            renderd_net::closed_or_silent(&server_conn)
+        )
+    };
+    tokio::pin!(ends);
+    let still_up = tokio::time::timeout(Duration::from_secs(5), &mut ends).await;
+    assert!(still_up.is_err(), "closed an idle but healthy link");
+
+    proxy.set(Impairment {
+        loss_per_mille: 1_000,
+        ..Impairment::default()
+    });
+    let cut = Instant::now();
+    tokio::time::timeout(Duration::from_secs(3), &mut ends)
+        .await
+        .expect("a dead link was not noticed within 3 s");
+    println!("dead link noticed after {:?}", cut.elapsed());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::error::NetError;
 use crate::raw::RawSender;
 use crate::tap::StunWatch;
-use crate::transport::{bind_udp_dual, tapped, transport_config};
+use crate::transport::{bind_udp_dual, tapped, transport_config, RENDEZVOUS_KEEP_ALIVE};
 
 /// Wrapper around a [`quinn::Endpoint`] operating as a server.
 pub struct QuicServer {
@@ -129,7 +129,9 @@ impl QuicServer {
                 NetError::Tls(format!("Failed to convert TLS client config for QUIC: {e}"))
             })?;
         let mut client_config = quinn::ClientConfig::new(Arc::new(crypto));
-        client_config.transport_config(Arc::new(transport_config(1200)));
+        let mut transport = transport_config(1200);
+        transport.keep_alive_interval(Some(RENDEZVOUS_KEEP_ALIVE));
+        client_config.transport_config(Arc::new(transport));
         let connecting = self
             .endpoint
             .connect_with(client_config, addr, server_name)

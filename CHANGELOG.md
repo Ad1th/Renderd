@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A dropped link is noticed in 2 seconds instead of 10.** After a pulled cable, a Wi-Fi drop or a
+  changed address, both computers end the old session quickly, so the viewer is not turned away as a
+  second viewer when it comes back.
+- **"Reconnecting to host..." shows over the picture.** It was only in the window title, which a
+  fullscreen window does not have.
 - **The install command works on busy networks.** GitHub limits API requests per network, and
   `install.sh` stopped when it refused one. It now reads the version from the release itself.
 - **The site and README say that any two computers work.** They described a Mac with a Windows PC
