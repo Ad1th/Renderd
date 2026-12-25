@@ -151,6 +151,13 @@ if out="$(RENDERD_DOWNLOAD_BASE="file://${BAD_RELEASES}" HOME="${HOME_C}" sh "${
 contains "a bad checksum is named" "${out}" "checksum mismatch"
 check "a bad checksum installs nothing" test ! -e "${HOME_C}/.local/bin"
 
+# GitHub refuses API requests from a busy network. latest.json still answers.
+printf '{\n  "version": "9.9.9",\n  "tag": "v9.9.9"\n}\n' > "${RELEASES}/manifest.json"
+HOME_API="$(new_home api)"
+out="$(RENDERD_API_URL="file://${WORK}/refused" RENDERD_LATEST_URL="file://${RELEASES}/manifest.json" HOME="${HOME_API}" sh "${INSTALL}" 2>&1)" || true
+contains "a refused API falls back to latest.json" "${out}" "Installing Renderd 9.9.9"
+check "the fallback installs" test -x "${HOME_API}/.local/bin/renderd-host"
+
 if out="$(HOME="${HOME_C}" sh "${INSTALL}" --version v0.0.1 2>&1)"; then fail "a missing release is refused"; fi
 contains "a missing release is named" "${out}" "could not download"
 

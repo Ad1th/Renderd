@@ -182,7 +182,8 @@ jobs:
       - name: Aggregate Checksums
         run: |
           cd release-assets
-          cat *.sha256 > SHA256SUMS.txt
+          # The Windows files end their lines with CR LF, which sha256sum -c cannot read.
+          cat *.sha256 | tr -d '\r' > SHA256SUMS.txt
           echo "Aggregated checksums:"
           cat SHA256SUMS.txt
 
