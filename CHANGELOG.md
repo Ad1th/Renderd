@@ -7,12 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A PIN is asked for by default.** The host now asks every new viewer for the 6-digit PIN it
+  shows, also when only the picture is shared. Before, anyone on the same network who ran Renderd
+  could open a shared screen unless control, clipboard, files, audio or a connection code was on.
+  Each viewer types the PIN once; viewers that already paired are not asked again. Set
+  `require_pairing = false` under `[crypto]` to go back.
+- **A first connection asks for the PIN.** The desktop app used to say that the PIN was not
+  accepted when none had been typed yet.
+
 ### Fixed
 - **Site and install address.** The site and `install.sh` are at `https://renderd.adith.xyz`; the
   old address did not resolve. The site build now publishes `install.sh`.
 - **README and site say what the app does.** They offered the command line files, listed shipped
-  features as missing, claimed a PIN that is off by default, and quoted a latency nobody had
-  measured.
+  features as missing, and quoted a latency nobody had measured.
 - **The viewer reconnects to the same host.** After a dropped connection it used to take
   whichever host it saw first. It now keeps to the host it was showing, follows it to a new
   address, and says "Reconnecting to host..." in the window title.

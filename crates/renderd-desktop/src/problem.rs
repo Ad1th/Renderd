@@ -18,8 +18,10 @@ pub enum ProblemKind {
     MissingBinary,
     /// The viewer could not reach the host.
     HostUnreachable,
-    /// The host asked for a pairing PIN and the viewer had none, or a wrong
-    /// or expired one.
+    /// The host asked for a pairing PIN and the viewer had none, as on every
+    /// first connection.
+    PinNeeded,
+    /// The host refused the viewer's PIN: it was wrong or had expired.
     PairingFailed,
     /// The child process ended without being asked to.
     Crashed,
@@ -70,6 +72,8 @@ impl ProblemKind {
             Self::PortInUse => "Another app is already using this port",
             Self::MissingBinary => "Part of Renderd is missing",
             Self::HostUnreachable => "Could not reach that computer",
+            Self::PinNeeded if general => "The other computer asks for a PIN",
+            Self::PinNeeded => "The Mac asks for a PIN",
             Self::PairingFailed if general => "The other computer did not accept the PIN",
             Self::PairingFailed => "The Mac did not accept the PIN",
             Self::Crashed => "Renderd stopped unexpectedly",
@@ -97,6 +101,18 @@ pub fn is_pairing_failure(message: &str) -> bool {
     .any(|needle| lowered.contains(needle))
 }
 
+/// The kind of a pairing failure: no PIN yet, or a refused one.
+///
+/// Only meaningful for a message [`is_pairing_failure`] accepts.
+#[must_use]
+pub fn pairing_kind(message: &str) -> ProblemKind {
+    if message.to_ascii_lowercase().contains("needs a pin") {
+        ProblemKind::PinNeeded
+    } else {
+        ProblemKind::PairingFailed
+    }
+}
+
 /// Works out what kind of problem an error message describes.
 #[must_use]
 pub fn diagnose(message: &str) -> Problem {
@@ -104,7 +120,7 @@ pub fn diagnose(message: &str) -> Problem {
     let kind = if lowered.contains("address already in use") || lowered.contains("os error 10048") {
         ProblemKind::PortInUse
     } else if is_pairing_failure(message) {
-        ProblemKind::PairingFailed
+        pairing_kind(message)
     } else if lowered.contains("screen recording")
         || lowered.contains("screen capture")
         || lowered.contains("not authorized")
@@ -157,6 +173,7 @@ mod tests {
             ProblemKind::ExtendFailed,
             ProblemKind::PortInUse,
             ProblemKind::HostUnreachable,
+            ProblemKind::PinNeeded,
             ProblemKind::PairingFailed,
             ProblemKind::Crashed,
         ] {
@@ -225,7 +242,6 @@ mod tests {
     fn pairing_refusals_are_recognised() {
         for message in [
             "Stream 0 negotiation failed: Network error: pairing failed: the PIN is wrong or has expired",
-            "Stream 0 negotiation failed: Network error: this host needs a PIN: start the viewer with --pin and the 6-digit PIN shown on the host",
             "Stream 0 negotiation failed: Network error: too many wrong PINs: try again in 30 s",
             "Stream 0 negotiation failed: Network error: the host refused this viewer: it is not paired",
             "Network error: the peer refused authentication: PAIRING_FAILED: wrong PIN",
@@ -233,6 +249,17 @@ mod tests {
             assert!(is_pairing_failure(message), "{message}");
             assert_eq!(diagnose(message).kind, ProblemKind::PairingFailed);
         }
+    }
+
+    #[test]
+    fn a_missing_pin_is_not_a_refused_one() {
+        let message = "Stream 0 negotiation failed: Network error: this host needs a PIN: start the viewer with --pin and the 6-digit PIN shown on the host";
+        assert!(is_pairing_failure(message));
+        assert_eq!(diagnose(message).kind, ProblemKind::PinNeeded);
+        assert_eq!(
+            ProblemKind::PinNeeded.title_on(false),
+            "The Mac asks for a PIN"
+        );
     }
 
     #[test]

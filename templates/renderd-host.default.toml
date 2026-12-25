@@ -39,7 +39,7 @@ adaptive_resolution = true
 smooth_motion = false
 
 # Let the viewer control this computer with its mouse and keyboard. Off by
-# default. Turning it on also turns on PIN pairing (crypto.require_pairing), so
+# default. It always needs PIN pairing, whatever crypto.require_pairing says, so
 # only a viewer that paired with the PIN this host shows can type or click
 # here. macOS asks for the Accessibility permission the first time; restart
 # the host after you allow it.
@@ -100,9 +100,11 @@ relay_allowed = true
 keychain_service = "dev.renderd.daemon"
 
 # Make each new viewer pair with the 6-digit PIN this host shows, and
-# reject viewers that are not paired. Off by default: any viewer on the
-# network can connect. Viewers enter the PIN with: renderd-viewer --pin 123456
-require_pairing = false
+# reject viewers that are not paired. A viewer pairs once. With false, anyone
+# on the network who runs Renderd can open the screen you share, unless a
+# feature that always needs pairing is on (control, clipboard, files, audio).
+# Viewers enter the PIN with: renderd-viewer --pin 123456
+require_pairing = true
 
 [abr]
 # Minimum allowed encoder bitrate in kbps

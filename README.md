@@ -43,11 +43,12 @@ is not code signed yet, so SmartScreen may ask: click More info, then Run anyway
 Then open Renderd on both. Press **Start sharing** on the Mac and **Find my Mac** on the PC.
 macOS asks for Screen Recording permission the first time.
 
+The Mac then shows a 6-digit PIN. Type it on the PC and connect again. Each PC does this once.
+
 > [!IMPORTANT]
-> PIN pairing is off by default for plain screen sharing: anyone on the same network who runs
-> Renderd can open the screen you share. On a network you share with others, turn on **Allow
-> control from the PC**, which makes each new PC type a PIN, or set `require_pairing = true` under
-> `[crypto]` in the host config.
+> Version 1.3 and earlier do not ask for a PIN when you only share the picture: anyone on the same
+> network who runs Renderd can open the screen you share. Update the computer that shares its
+> screen. To go back to no PIN, set `require_pairing = false` under `[crypto]` in the host config.
 
 ## What it does
 
@@ -441,7 +442,7 @@ KDE Plasma. The desktop asks once for the screen and the mouse and keyboard toge
 remote interaction in that dialog. wlroots compositors and X11 sessions without a portal
 cannot take remote input. See [docs/LINUX.md](docs/LINUX.md#control-from-the-viewer-remote-input).
 
-**Pair with a PIN.** Control always turns on PIN pairing. When a new PC connects, the Mac
+**Pair with a PIN.** Control always needs PIN pairing. When a new PC connects, the Mac
 shows a 6-digit PIN in the app window, the menu bar and its log. The PIN works for 60
 seconds. Type it into the PIN field in the app on the PC, or start the viewer with it:
 
@@ -538,7 +539,7 @@ The code stays the same across restarts.
 `RENDERD_CODE`. The viewer logs which path it took: `direct-lan`, `direct-public` or
 `relay`.
 
-**Security.** A rendezvous server always turns on PIN pairing on the host. The code is not a
+**Security.** A host with a rendezvous server always asks for a PIN. The code is not a
 secret: it only tells the server which host you want. The PIN is the secret. The first time
 a viewer connects, enter the 6-digit PIN the host shows (`--pin`, or the PIN field in the
 app); after that the viewer is paired. Pairing is bound to the session's encryption keys, so
@@ -556,7 +557,7 @@ audio to it. Each one is off by default, and each one needs both sides to turn i
 | Files, both ways | `--file-transfer` or `file_transfer = true` | `--file-transfer` or `file_transfer = true` |
 | Audio, host to viewer | `--audio` or `audio = true` | `--audio` or `audio = true` |
 
-Like remote input, any of them turns on PIN pairing on the host, and the host turns a feature
+Like remote input, any of them always needs PIN pairing, and the host turns a feature
 on for a session only for a viewer that paired with its PIN.
 
 `max_file_bytes` (default 2 GiB) limits the size of one file.
@@ -682,11 +683,11 @@ cargo run -p renderd-viewer -- --host 10.219.217.235:4433
 | `--log-level <LEVEL>` | `info` | Logging verbosity. |
 | `--log-format <text\|json>` | `text` | `json` writes one object per line, for tools that read the logs. |
 | `--smooth` | off | Favour smooth motion over a sharp picture on a slow link (see below). |
-| `--remote-input` | off | Let the viewer control the mouse and keyboard. Turns on PIN pairing. Same as `host.remote_input = true`. See [Control the Mac from the PC](#control-the-mac-from-the-pc). |
-| `--clipboard` | off | Share the clipboard with a viewer that asks for it. Turns on PIN pairing. Same as `host.clipboard_sync = true`. See [Clipboard, files and audio](#clipboard-files-and-audio). |
-| `--file-transfer` | off | Exchange files with a viewer that asks for it. Turns on PIN pairing. Same as `host.file_transfer = true`. See [Sending files](#sending-files). |
-| `--audio` | off | Stream audio to a viewer that asks for it. Turns on PIN pairing. Same as `host.audio = true`. |
-| `--rendezvous <HOST:PORT>` | none | Register with this rendezvous server so viewers on other networks can connect by code. Turns on PIN pairing. Also read from `RENDERD_RENDEZVOUS`. Same as `network.rendezvous`. |
+| `--remote-input` | off | Let the viewer control the mouse and keyboard. Always needs PIN pairing. Same as `host.remote_input = true`. See [Control the Mac from the PC](#control-the-mac-from-the-pc). |
+| `--clipboard` | off | Share the clipboard with a viewer that asks for it. Always needs PIN pairing. Same as `host.clipboard_sync = true`. See [Clipboard, files and audio](#clipboard-files-and-audio). |
+| `--file-transfer` | off | Exchange files with a viewer that asks for it. Always needs PIN pairing. Same as `host.file_transfer = true`. See [Sending files](#sending-files). |
+| `--audio` | off | Stream audio to a viewer that asks for it. Always needs PIN pairing. Same as `host.audio = true`. |
+| `--rendezvous <HOST:PORT>` | none | Register with this rendezvous server so viewers on other networks can connect by code. Always needs PIN pairing. Also read from `RENDERD_RENDEZVOUS`. Same as `network.rendezvous`. |
 | `--exit-with-parent` | off | Stop when standard input closes. The desktop app uses this so the daemon never outlives it. |
 
 #### If nothing appears
