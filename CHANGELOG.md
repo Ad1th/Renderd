@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-25
+
+**Update the computer that shares its screen.** Up to 1.3, a host that shared only the picture did
+not ask for a PIN, so anyone on the same network who ran Renderd could open it.
+
 ### Changed
 - **A PIN is asked for by default.** The host now asks every new viewer for the 6-digit PIN it
   shows, also when only the picture is shared. Before, anyone on the same network who ran Renderd
@@ -15,12 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `require_pairing = false` under `[crypto]` to go back.
 - **A first connection asks for the PIN.** The desktop app used to say that the PIN was not
   accepted when none had been typed yet.
+- **Sharp keeps native resolution in motion.** The bitrate now follows the size of the picture, up
+  to 50 Mbps, and the picture shrinks only after four seconds of heavy congestion. `--smooth`
+  keeps the old behavior.
 
 ### Fixed
 - **Site and install address.** The site and `install.sh` are at `https://renderd.adith.xyz`; the
   old address did not resolve. The site build now publishes `install.sh`.
 - **README and site say what the app does.** They offered the command line files, listed shipped
   features as missing, and quoted a latency nobody had measured.
+- **Other traffic no longer lowers the picture size.** Congestion is measured from video alone, not
+  from sound, input, clipboard or files.
+- **Retina sizes on the extra display.** Its modes match the pixels the Mac draws, and the viewer
+  reports the real size and refresh rate of its monitor.
 - **The viewer reconnects to the same host.** After a dropped connection it used to take
   whichever host it saw first. It now keeps to the host it was showing, follows it to a new
   address, and says "Reconnecting to host..." in the window title.
@@ -636,7 +648,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Ad1th/renderd/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Ad1th/renderd/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Ad1th/renderd/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Ad1th/renderd/compare/v1.0.0...v1.1.0
