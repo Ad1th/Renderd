@@ -20,6 +20,15 @@ Only the latest minor release and active pre-release branches receive security u
 
 ---
 
+## Who Can See Your Screen
+
+From version 1.4 the host asks every new viewer for the 6-digit PIN it shows, and refuses a
+viewer that is not paired. Versions up to 1.3 did this only when control, clipboard, files,
+audio, a connection code or a rendezvous server was on; with the picture alone, anyone on the
+same network could open it. Update the host, or set `require_pairing = true` under `[crypto]`.
+
+---
+
 ## Remote Input
 
 Remote mouse and keyboard control (`host.remote_input`, `renderd-host --remote-input`, or
@@ -27,7 +36,7 @@ Remote mouse and keyboard control (`host.remote_input`, `renderd-host --remote-i
 it can click, type and run anything the signed-in user can.
 
 - It is **off by default**. Nothing is replayed on the Mac unless it is turned on.
-- Turning it on **forces PIN pairing**. A viewer must pair with the 6-digit PIN the host
+- It **always needs PIN pairing**, even with `require_pairing = false`. A viewer must pair with the 6-digit PIN the host
   shows, which expires after 60 seconds, before it gets a session. Repeated wrong PINs lock
   pairing out for a growing time.
 - The host drops every `InputEvent` when the session did not enable input

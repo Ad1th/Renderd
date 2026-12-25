@@ -121,6 +121,7 @@ function failure(status, platform) {
     host_unreachable: `Check that both computers are on the same network and that Renderd is sharing on the ${peer(
       platform,
     )}.`,
+    pin_needed: `Type the 6-digit PIN the ${pinShownBy(platform)} shows now, then connect. You only do this once.`,
     pairing_failed: `Type the 6-digit PIN the ${pinShownBy(platform)} shows now, then connect again. A PIN works for 60 seconds.`,
     crashed: "Try again. If it keeps happening, the activity log in settings says why.",
     other: problem.detail,
@@ -316,6 +317,11 @@ function ongoing(kind, platform) {
       run: null,
     };
   }
+  if (kind === "pin_needed") {
+    const host = pinShownBy(platform);
+    const text = `The ${host} shows a 6-digit PIN. Cancel, type it below, and connect again. You only do this once.`;
+    return { text, action: null, run: null };
+  }
   if (kind === "pairing_failed") {
     const host = pinShownBy(platform);
     const text = `The ${host} did not accept the PIN. Cancel, type the PIN the ${host} shows now, and connect again.`;
@@ -344,7 +350,7 @@ export function describe(status, access = "unneeded", platform = "macos", checks
       : { text: "macOS has not allowed Renderd to record the screen yet.", action: "Allow", run: "grant" };
   const live = status.phase !== "failed" && status.phase !== "stopped";
 
-  // The host asks a new viewer for this PIN when control from the PC is on.
+  // The host asks a new viewer for this PIN, once.
   view.pin = status.role === "host" && live ? (status.pin ?? null) : null;
   view.code = live && status.phase !== "streaming" ? codeView(status, platform) : null;
 

@@ -65,8 +65,7 @@
       <ol class="steps" start="4">
         <li><span class="step-no">4</span><div><b>Run the installer.</b> If Windows SmartScreen stops it, click More info, then Run anyway. If Windows Firewall asks, allow it on private networks.</div></li>
         <li><span class="step-no">5</span><div><b>Press Find my Mac.</b> If it finds nothing, for example across a VPN or two subnets, type the address the Mac shows.</div></li>
-        <li id="pin"><span class="step-no">6</span><div><b>Ask for a PIN.</b> On a network you share with others, turn on Allow control from the PC in the Mac's settings. That makes each new PC type a six-digit PIN once. To ask for a PIN without control, start the host like this:<pre><code>RENDERD_CRYPTO__REQUIRE_PAIRING=true \
-  /Applications/Renderd.app/Contents/MacOS/renderd-host</code></pre></div></li>
+        <li id="pin"><span class="step-no">6</span><div><b>Type the PIN.</b> The Mac shows six digits the first time a PC connects. Press Cancel on the PC, type them in the PIN field and connect again. A PIN lasts 60 seconds, then the Mac shows a new one. Each PC does this once.</div></li>
       </ol>
     </div>
   </div>

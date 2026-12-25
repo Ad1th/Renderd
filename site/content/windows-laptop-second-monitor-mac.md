@@ -26,11 +26,10 @@ curl -fsSL https://renderd.adith.xyz/install.sh | sh
 
 2. Press Start sharing. Allow Screen Recording when macOS asks, then open Renderd again.
 3. On the Windows laptop, run the installer from the [download page](/download/) and press Find my Mac.
-4. On the Mac, open System Settings, Displays, and drag Renderd Display to the side where the laptop sits.
+4. The Mac shows a six-digit PIN. Press Cancel on the laptop, type the PIN and connect again. You do this once.
+5. On the Mac, open System Settings, Displays, and drag Renderd Display to the side where the laptop sits.
 
 You can now drag windows from the Mac onto the laptop. It is an extra display, not a copy of the first one.
-
-On a network you share with other people, [ask for a PIN](/download/#pin) so that only your laptop can connect.
 
 ## If the picture stutters
 

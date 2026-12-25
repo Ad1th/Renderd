@@ -4,6 +4,9 @@
 # over loopback under Xvfb, and the run passes when the viewer decodes and
 # presents frames.
 #
+# It pairs like a new user does: the first viewer has no PIN and must be
+# turned away, and the second one uses the PIN the host shows.
+#
 # Usage: tools/e2e-linux/run.sh [--bin-dir DIR] [--codec h264|hevc|auto]
 #                               [--renderer auto|soft] [--seconds N]
 #                               [--restart-host]
@@ -29,7 +32,7 @@ while [ $# -gt 0 ]; do
     --renderer) renderer="$2"; shift 2 ;;
     --seconds) seconds="$2"; shift 2 ;;
     --restart-host) restart_host=1; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -54,12 +57,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Keep the host's state (portal tokens) out of the real home directory.
+# Keep the host's state (portal tokens) and the pairings out of the real home
+# directory and keyring. The host and the viewer get a pairing file each, as
+# they would on two computers.
 export XDG_STATE_HOME="$work/state"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus"
 
 echo "Starting the host with the test pattern on UDP port $port"
 start_host() {
-  "$host_bin" --source test-pattern --mode mirror --port "$port" --log-format json \
+  XDG_DATA_HOME="$work/host-data" "$host_bin" --source test-pattern --mode mirror --port "$port" --log-format json \
     >>"$host_log" 2>&1 &
   host_pid=$!
 }
@@ -71,10 +77,34 @@ kill -0 "$host_pid" 2>/dev/null || { echo "host exited early:"; cat "$host_log";
 # on the arm64 runners). So the run time counts from the handshake, not from
 # the launch, and the launch gets its own limit.
 startup_limit="${RENDERD_E2E_STARTUP_LIMIT:-60}"
+
+echo "Connecting without a PIN, which the host must refuse"
+export XDG_DATA_HOME="$work/viewer-data"
+timeout --signal=TERM "$startup_limit" xvfb-run -a -s "-screen 0 1920x1080x24" \
+  "$viewer_bin" --host "127.0.0.1:$port" --renderer soft --log-format json \
+  >"$work/no-pin.jsonl" 2>&1 &
+no_pin_pid=$!
+pin=""
+for _ in $(seq 1 "$((startup_limit * 10))"); do
+  if grep -q "needs a PIN" "$work/no-pin.jsonl"; then
+    pin="$(grep -oE 'Pairing PIN: [0-9]{6}' "$host_log" | tail -n 1 | grep -oE '[0-9]{6}' || true)"
+    break
+  fi
+  kill -0 "$no_pin_pid" 2>/dev/null || break
+  sleep 0.1
+done
+kill -TERM "$no_pin_pid" 2>/dev/null || true
+wait "$no_pin_pid" 2>/dev/null || true
+if [ -z "$pin" ] || grep -q "Stream 0 handshake completed" "$work/no-pin.jsonl"; then
+  echo "FAIL: the host did not ask a new viewer for a PIN"
+  tail -n 40 "$host_log" "$work/no-pin.jsonl"
+  exit 1
+fi
+
 echo "Running the viewer for $seconds s after the handshake (codec $codec, renderer $renderer)"
 # TERM, not INT: a background job in a script starts with INT ignored.
 timeout --signal=TERM "$((startup_limit + seconds + 40))" xvfb-run -a -s "-screen 0 1920x1080x24" \
-  "$viewer_bin" --host "127.0.0.1:$port" --codec "$codec" --renderer "$renderer" \
+  "$viewer_bin" --host "127.0.0.1:$port" --pin "$pin" --codec "$codec" --renderer "$renderer" \
   --width 1280 --height 720 --log-format json >"$viewer_log" 2>&1 &
 viewer_pid=$!
 started=0

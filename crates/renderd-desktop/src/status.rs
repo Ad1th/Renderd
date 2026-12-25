@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use crate::event::{Event, Metrics, StreamInfo};
-use crate::problem::{diagnose, diagnose_capture, Problem, ProblemKind};
+use crate::problem::{diagnose, diagnose_capture, pairing_kind, Problem, ProblemKind};
 use crate::role::Role;
 
 /// Where a session is in its life.
@@ -158,7 +158,16 @@ impl Status {
             Event::Code(code) => self.code = Some(code.clone()),
             Event::Authenticated => self.pin = None,
             Event::PairingFailed(detail) => {
-                self.problem = Some(Problem::new(ProblemKind::PairingFailed, detail.clone()));
+                let kind = pairing_kind(detail);
+                // A typed PIN is used once, so the retry after a refused one
+                // has none. Keep saying that the PIN was wrong.
+                let refused = self
+                    .problem
+                    .as_ref()
+                    .is_some_and(|p| p.kind == ProblemKind::PairingFailed);
+                if !(refused && kind == ProblemKind::PinNeeded) {
+                    self.problem = Some(Problem::new(kind, detail.clone()));
+                }
             }
             Event::Stopping => self.phase = Phase::Stopping,
         }
@@ -399,6 +408,20 @@ mod tests {
         assert_eq!(status.pin.as_deref(), Some("042917"));
         status.apply(&Event::Streaming);
         assert_eq!(status.pin, None);
+    }
+
+    #[test]
+    fn a_wrong_pin_stays_on_show_when_the_retry_has_none() {
+        let needed = Event::PairingFailed("this host needs a PIN".to_string());
+        let kind = |status: &Status| status.problem.as_ref().map(|p| p.kind);
+        let mut status = Status::new(Role::Viewer);
+        status.begin();
+        status.apply(&needed);
+        assert_eq!(kind(&status), Some(ProblemKind::PinNeeded));
+        status.apply(&Event::PairingFailed("pairing failed: wrong".to_string()));
+        assert_eq!(kind(&status), Some(ProblemKind::PairingFailed));
+        status.apply(&needed);
+        assert_eq!(kind(&status), Some(ProblemKind::PairingFailed));
     }
 
     #[test]

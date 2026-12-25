@@ -205,6 +205,14 @@ const refused = {
   detail: "pairing failed: the PIN is wrong or has expired",
 };
 
+test("a first connection asks for the PIN and does not call it refused", () => {
+  const needed = { kind: "pin_needed", title: "The Mac asks for a PIN", detail: "this host needs a PIN" };
+  const midway = describe(status("viewer", "connecting", { problem: needed }));
+  assert.match(midway.notice.text, /The Mac shows a 6-digit PIN/);
+  assert.doesNotMatch(midway.notice.text, /did not accept/);
+  assert.match(describe(status("viewer", "failed", { problem: needed })).lede, /6-digit PIN/);
+});
+
 test("a refused PIN while retrying says what to do", () => {
   const view = describe(status("viewer", "connecting", { problem: refused }));
   assert.match(view.notice.text, /did not accept the PIN/);

@@ -40,6 +40,10 @@ fn test_host_default_template_validates() {
         config.network, defaults.network,
         "template [network] differs from defaults"
     );
+    assert_eq!(
+        config.crypto, defaults.crypto,
+        "template [crypto] differs from defaults"
+    );
 }
 
 #[test]
@@ -71,19 +75,19 @@ fn test_viewer_default_template_validates() {
     );
 }
 
-/// An old config that still says `require_auth = true` (a key that never did
-/// anything) must not turn on PIN pairing after an upgrade.
+/// PIN pairing is on unless the config turns it off by its own name. The old
+/// `require_auth` key never did anything, so it must not turn pairing off.
 #[test]
-fn test_legacy_require_auth_does_not_turn_on_pairing() {
+fn test_pairing_is_on_unless_require_pairing_is_false() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("old.toml");
-    std::fs::write(&path, "[crypto]\nrequire_auth = true\n").unwrap();
-    let config = ConfigBuilder::new().add_file(&path).build().unwrap();
-    assert!(!config.crypto.require_pairing);
-
-    std::fs::write(&path, "[crypto]\nrequire_pairing = true\n").unwrap();
+    std::fs::write(&path, "[crypto]\nrequire_auth = false\n").unwrap();
     let config = ConfigBuilder::new().add_file(&path).build().unwrap();
     assert!(config.crypto.require_pairing);
+
+    std::fs::write(&path, "[crypto]\nrequire_pairing = false\n").unwrap();
+    let config = ConfigBuilder::new().add_file(&path).build().unwrap();
+    assert!(!config.crypto.require_pairing);
 }
 
 /// A config written before rendezvous existed still loads, with rendezvous

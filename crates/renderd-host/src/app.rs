@@ -1226,9 +1226,16 @@ mod tests {
         }
     }
 
+    /// A config whose owner turned PIN pairing off.
+    fn without_pairing() -> RenderdConfig {
+        let mut config = RenderdConfig::default();
+        config.crypto.require_pairing = false;
+        config
+    }
+
     #[test]
     fn test_remote_input_forces_pin_pairing() {
-        let mut config = RenderdConfig::default();
+        let mut config = without_pairing();
         assert!(!enforce_pairing_for_peer_features(&mut config));
         assert!(!config.crypto.require_pairing);
 
@@ -1245,7 +1252,7 @@ mod tests {
             |h| h.audio = true,
         ];
         for turn_on in switches {
-            let mut config = RenderdConfig::default();
+            let mut config = without_pairing();
             turn_on(&mut config.host);
             assert!(enforce_pairing_for_peer_features(&mut config));
             assert!(config.crypto.require_pairing);
@@ -1254,7 +1261,7 @@ mod tests {
 
     #[test]
     fn test_rendezvous_forces_pin_pairing() {
-        let mut config = RenderdConfig::default();
+        let mut config = without_pairing();
         assert!(!enforce_pairing_for_rendezvous(&mut config));
         assert!(!config.crypto.require_pairing);
 

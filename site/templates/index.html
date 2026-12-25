@@ -207,7 +207,7 @@
         <div><dt><span class="code">3A</span>A real display, not a mirror</dt><dd>macOS sees a new display called Renderd Display. Arrange it, pick its resolution, drag windows onto it. If macOS will not make one, Renderd mirrors your main screen instead.<sup><a href="#n1" id="r1">1</a></sup></dd></div>
         <div><dt><span class="code">3B</span>Hardware video at both ends</dt><dd>Encoded on the Mac's media engine, decoded on the PC's GPU, at 60 frames a second by default.<sup><a href="#n2" id="r2">2</a></sup></dd></div>
         <div><dt><span class="code">3C</span>Peer to peer</dt><dd>Frames go straight from your Mac to your PC. There is no account and nothing to sign in to. On different networks, a connection code brings the two together.</dd></div>
-        <div><dt><span class="code">3D</span>One desk, two computers</dt><dd>Turn on what you need: the PC's mouse and keyboard on the Mac, a shared clipboard, files and sound. Each is off until you switch it on, and each asks for a PIN once.</dd></div>
+        <div><dt><span class="code">3D</span>One desk, two computers</dt><dd>Turn on what you need: the PC's mouse and keyboard on the Mac, a shared clipboard, files and sound. Each is off until you switch it on.</dd></div>
         <div><dt><span class="code">3E</span>Holds up on poor Wi-Fi</dt><dd>The bitrate backs off when queues build, lost pieces are sent again, and the picture drops to 896, 720 or 544 lines only while the link is unstable. Sharp by default; <code>--smooth</code> if you would rather keep motion fluid.<sup><a href="#n3" id="r3">3</a></sup></dd></div>
         <div><dt><span class="code">3F</span>Free, and you can read it</dt><dd>MIT licence. Written in Rust. Every part of the pipeline is in the repository.</dd></div>
       </dl>
@@ -238,7 +238,7 @@
     <div>
       <h2 id="h-sec" class="h2 h2-big">Between your two computers.</h2>
       <p class="sec-text">Every session is encrypted with TLS&nbsp;1.3 inside QUIC, and there is no Renderd server for your screen to pass through. Pairing uses SPAKE2+ (RFC&nbsp;9382), so a PIN proves both computers are yours without the PIN crossing the network.<sup><a href="#n5" id="r5">5</a></sup></p>
-      <p class="sec-text"><b>Know this first.</b> Pairing turns on by itself with control, clipboard, files, sound or a connection code. For the picture alone it is off by default, so anyone on the same network who runs Renderd can open it. On a network you share, <a href="/download/#pin">turn pairing on</a>.</p>
+      <p class="sec-text"><b>Know this first.</b> Version 1.4 asks each new PC for a PIN. Version 1.3 and earlier did not when you shared the picture alone, so anyone on the same network could open it. If you have one of those on the Mac, <a href="/download/">update it</a>.</p>
     </div>
     <figure class="pin" aria-labelledby="fig3">
       <div class="pin-digits" aria-hidden="true"><span>4</span><span>0</span><span>9</span><span>1</span><span>7</span><span>3</span></div>
@@ -291,7 +291,7 @@
     <details><summary>Which Macs and PCs does it support?</summary><p>Macs with Apple Silicon (M1 or later) on macOS 13 Ventura or later. PCs with Windows 10 or 11, on x64 or ARM64. Intel Macs are not supported. Linux works at both ends too.</p></details>
     <details><summary>Is it an extended display, or a mirror?</summary><p>Extended. macOS gets a new display called Renderd Display that you can arrange like any monitor. If macOS will not create it, Renderd falls back to mirroring your main screen.</p></details>
     <details><summary>How much delay is there?</summary><p>We have not published a measured number yet, and we will not guess one. The test tool is in the repository (<code>tools/latency-bench</code>), and results go on this page once they are measured on real hardware.</p></details>
-    <details><summary>Can I use the PC's mouse and keyboard?</summary><p>Yes, if you turn it on. It is off by default. Turn on Allow control from the PC in the app, allow Renderd under Accessibility on the Mac, and type the PIN the Mac shows. Use Mirror to control the Mac's own screen.</p></details>
+    <details><summary>Can I use the PC's mouse and keyboard?</summary><p>Yes, if you turn it on. It is off by default. Turn on Allow control from the PC in the app, and allow Renderd under Accessibility on the Mac. Use Mirror to control the Mac's own screen.</p></details>
     <details><summary>Does it cost anything?</summary><p>No. Renderd is free and open source under the MIT licence, with no account and no subscription.</p></details>
   </div>
 </section>
