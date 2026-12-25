@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+#[cfg(target_os = "macos")]
+mod menubar;
 mod platform;
 mod state;
 mod updater;
@@ -48,6 +50,10 @@ fn note_streaming(app: &AppHandle, update: &Update) {
 /// Passes a supervisor update on to the window.
 fn forward(app: &AppHandle, update: Update) {
     note_streaming(app, &update);
+    #[cfg(target_os = "macos")]
+    if let Update::Status(status) = &update {
+        menubar::update(app, status);
+    }
     // Emitting only fails while the app is shutting down, when nobody listens.
     let _ = match update {
         Update::Status(status) => app.emit("status", status),
@@ -63,6 +69,9 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let supervisor = Supervisor::new(settings.role, move |update| forward(&handle, update));
     app.manage(AppState::new(supervisor, settings, settings_path));
+
+    #[cfg(target_os = "macos")]
+    menubar::setup(app.handle(), &app.state::<AppState>().supervisor.status())?;
 
     // `renderd --start` goes straight to sharing (or viewing), for login
     // items and shortcuts. A failure shows in the window like any other.

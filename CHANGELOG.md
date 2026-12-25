@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Switch the shared display from the Mac menu bar.** The Mac app now has a menu bar item. It says
+  what the session is doing and lists the displays, and choosing one moves the running stream to it.
+  The picture takes the new display's shape, and the viewer stays connected.
+
 ### Fixed
 - **A failed connection no longer stops the host from accepting others.** A viewer that gave up
   halfway, for example while the host was restarting, held up every viewer after it, and then the

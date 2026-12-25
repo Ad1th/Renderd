@@ -72,8 +72,12 @@ connecting again. CI covers that part by freezing a real host during a stream
 2. Start the host with `--mode mirror --display-id <ID>` for each display in turn.
 3. Pass: the viewer shows the chosen display with its own aspect ratio and no stretching.
 
-Known gap: switching displays from the menu bar while streaming is not built yet. Today the
-display is chosen when the host starts.
+4. Share from the desktop app, connect a viewer, and choose each display from Renderd's menu bar
+   item in turn. In extend mode the added display is in the list too, so one real display is enough.
+5. Pass: within a second or two the viewer shows the chosen display with its own aspect ratio, the
+   tick in the menu follows, and the viewer log has no second handshake.
+
+The viewer's window keeps its size, and a picture of another shape gets bars at its sides.
 
 ### #133 Network faults
 

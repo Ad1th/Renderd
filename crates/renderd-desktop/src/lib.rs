@@ -35,7 +35,7 @@ pub use renderd_update as update;
 
 pub use address::normalize_host;
 pub use command::{host_args, viewer_args};
-pub use event::{host_event, viewer_event, Event, Metrics, StreamInfo};
+pub use event::{host_event, viewer_event, Display, Event, Metrics, StreamInfo};
 pub use found::FoundHost;
 pub use launch::{plan, Launch};
 pub use logline::{Level, LogLine};

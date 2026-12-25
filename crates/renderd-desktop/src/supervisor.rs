@@ -229,7 +229,7 @@ fn piped_command(program: &Path, args: &[String], env: &[(String, String)]) -> C
         .args(args)
         .envs(env.iter().map(|(key, value)| (key, value)))
         .env("NO_COLOR", "1")
-        // Nothing is written to this pipe. It exists so the child can tell
+        // Carries reply codes and display choices. It also tells the child
         // when the app is gone: the pipe closes with the app, however it ends.
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -353,7 +353,7 @@ impl Supervisor {
                 |stdin| {
                     writeln!(stdin, "{line}")
                         .and_then(|()| stdin.flush())
-                        .map_err(|error| format!("Could not pass the code on: {error}"))
+                        .map_err(|error| format!("Could not reach the running session: {error}"))
                 },
             );
         drop(shared);
