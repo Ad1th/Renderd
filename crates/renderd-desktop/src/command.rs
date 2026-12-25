@@ -221,12 +221,12 @@ mod tests {
     fn test_host_passes_the_rendezvous_server_only_when_set() {
         assert!(!host_args(&HostSettings::default()).contains(&"--rendezvous".to_string()));
         let settings = HostSettings {
-            rendezvous: Some(" renderd.xyz:7300 ".to_string()),
+            rendezvous: Some(" relay.example.com:7300 ".to_string()),
             ..HostSettings::default()
         };
         assert!(host_args(&settings)
             .windows(2)
-            .any(|w| w == ["--rendezvous", "renderd.xyz:7300"]));
+            .any(|w| w == ["--rendezvous", "relay.example.com:7300"]));
         let blank = HostSettings {
             rendezvous: Some("  ".to_string()),
             ..HostSettings::default()

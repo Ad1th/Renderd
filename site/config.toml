@@ -1,5 +1,5 @@
-# Zola site for renderd.xyz. Build: `zola build` in this folder.
-base_url = "https://renderd.xyz"
+# Zola site for renderd.adith.xyz. Build: `zola build` in this folder.
+base_url = "https://renderd.adith.xyz"
 title = "Renderd"
 description = "Renderd is a free, open-source app that turns a Windows PC into a second monitor for a Mac, peer to peer on your local network."
 default_language = "en"

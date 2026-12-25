@@ -359,11 +359,11 @@ mod tests {
         let cli = ViewerCli::parse_from([
             "renderd-viewer",
             "--rendezvous",
-            "renderd.xyz:7300",
+            "relay.example.com:7300",
             "--code",
             "abcd-efgh",
         ]);
-        assert_eq!(cli.rendezvous.as_deref(), Some("renderd.xyz:7300"));
+        assert_eq!(cli.rendezvous.as_deref(), Some("relay.example.com:7300"));
         assert_eq!(cli.code.as_deref(), Some("abcd-efgh"));
     }
 

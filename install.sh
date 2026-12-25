@@ -1,9 +1,9 @@
 #!/bin/sh
 # Renderd installer for Linux and macOS.
 #
-#   curl -fsSL https://renderd.xyz/install.sh | sh
-#   curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
-#   curl -fsSL https://renderd.xyz/install.sh | sh -s -- --system
+#   curl -fsSL https://renderd.adith.xyz/install.sh | sh
+#   curl -fsSL https://renderd.adith.xyz/install.sh | sh -s -- --version v1.1.0
+#   curl -fsSL https://renderd.adith.xyz/install.sh | sh -s -- --system
 #   sh install.sh --uninstall
 #
 # It downloads the release archive for this machine, checks it against the
@@ -47,9 +47,9 @@ usage() {
   cat << 'EOF2'
 Renderd installer for Linux and macOS.
 
-  curl -fsSL https://renderd.xyz/install.sh | sh
-  curl -fsSL https://renderd.xyz/install.sh | sh -s -- --version v1.1.0
-  curl -fsSL https://renderd.xyz/install.sh | sh -s -- --system
+  curl -fsSL https://renderd.adith.xyz/install.sh | sh
+  curl -fsSL https://renderd.adith.xyz/install.sh | sh -s -- --version v1.1.0
+  curl -fsSL https://renderd.adith.xyz/install.sh | sh -s -- --system
   sh install.sh --uninstall
 
 Options:

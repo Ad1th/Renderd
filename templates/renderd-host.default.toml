@@ -85,7 +85,7 @@ connect_timeout_ms = 5000
 # this host by its code, with no VPN. Leave it out to use the LAN only. When it
 # is set, PIN pairing is always on (crypto.require_pairing), so the code alone
 # is not enough to connect. See "Connect over the internet" in the README.
-# rendezvous = "renderd.xyz:7300"
+# rendezvous = "relay.example.com:7300"
 
 # SHA-256 of the rendezvous server's certificate, as 64 hex digits. Leave it
 # out to accept any certificate; PIN pairing still protects the session.

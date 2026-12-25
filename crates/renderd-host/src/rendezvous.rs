@@ -172,10 +172,10 @@ mod tests {
         let mut network = renderd_config::NetworkConfig::default();
         assert!(RendezvousSettings::from_config(&network).is_none());
 
-        network.rendezvous = Some("renderd.xyz:7300".to_string());
+        network.rendezvous = Some("relay.example.com:7300".to_string());
         network.relay_allowed = false;
         let settings = RendezvousSettings::from_config(&network).unwrap();
-        assert_eq!(settings.server, "renderd.xyz:7300");
+        assert_eq!(settings.server, "relay.example.com:7300");
         assert!(settings.pin_sha256.is_none());
         assert!(!settings.relay_allowed);
     }
@@ -184,8 +184,8 @@ mod tests {
     fn test_viewer_command_names_server_and_code() {
         let code = HostCode::parse("ABCD-EFGH").unwrap();
         assert_eq!(
-            viewer_command("renderd.xyz:7300", code),
-            "renderd-viewer --rendezvous renderd.xyz:7300 --code ABCD-EFGH"
+            viewer_command("relay.example.com:7300", code),
+            "renderd-viewer --rendezvous relay.example.com:7300 --code ABCD-EFGH"
         );
     }
 }

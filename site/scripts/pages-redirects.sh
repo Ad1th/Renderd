@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Writes redirect pages for the old GitHub Pages site (ad1th.github.io/Renderd),
-# so its links and search ranking move to renderd.xyz. GitHub Pages cannot send
+# so its links and search ranking move to renderd.adith.xyz. GitHub Pages cannot send
 # a 301, so each page has a canonical link and a meta refresh.
 # Usage: site/scripts/pages-redirects.sh <out-dir>
 set -euo pipefail
 out=${1:?out dir}
 mkdir -p "$out"
-site=https://renderd.xyz
+site=https://renderd.adith.xyz
 repo=https://github.com/Ad1th/Renderd
 
 page() { # page <file> <new url>
   cat > "$out/$1" <<HTML
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Renderd has moved to renderd.xyz</title>
+<title>Renderd has moved to renderd.adith.xyz</title>
 <link rel="canonical" href="$2">
 <meta http-equiv="refresh" content="0; url=$2">
 </head><body><p>Renderd has moved. Go to <a href="$2">$2</a>.</p></body></html>

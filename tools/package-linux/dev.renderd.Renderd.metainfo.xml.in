@@ -19,7 +19,7 @@
     </p>
   </description>
   <launchable type="desktop-id">dev.renderd.Renderd.desktop</launchable>
-  <url type="homepage">https://renderd.xyz</url>
+  <url type="homepage">https://renderd.adith.xyz</url>
   <url type="bugtracker">https://github.com/Ad1th/Renderd/issues</url>
   <url type="vcs-browser">https://github.com/Ad1th/Renderd</url>
   <provides>

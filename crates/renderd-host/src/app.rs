@@ -1258,7 +1258,7 @@ mod tests {
         assert!(!enforce_pairing_for_rendezvous(&mut config));
         assert!(!config.crypto.require_pairing);
 
-        config.network.rendezvous = Some("renderd.xyz:7300".to_string());
+        config.network.rendezvous = Some("relay.example.com:7300".to_string());
         assert!(enforce_pairing_for_rendezvous(&mut config));
         assert!(config.crypto.require_pairing);
     }
