@@ -156,10 +156,10 @@ mod tests {
         cfg.host_code = Some(renderd_rendezvous::HostCode::parse("ABCD-EFGH").unwrap());
         assert!(cfg.remote_route().is_none(), "no server yet");
 
-        cfg.config.network.rendezvous = Some("renderd.xyz:7300".to_string());
+        cfg.config.network.rendezvous = Some("relay.example.com:7300".to_string());
         cfg.config.network.relay_allowed = false;
         let route = cfg.remote_route().unwrap();
-        assert_eq!(route.server, "renderd.xyz:7300");
+        assert_eq!(route.server, "relay.example.com:7300");
         assert_eq!(route.code.to_string(), "ABCD-EFGH");
         assert!(!route.relay_allowed);
     }

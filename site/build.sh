@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds renderd.xyz into site/public. Vercel runs this (see vercel.json);
+# Builds renderd.adith.xyz into site/public. Vercel runs this (see vercel.json);
 # it works the same on a Linux laptop or in CI.
 #   1. Get Zola 0.23.6 (static musl build, checked against a pinned SHA-256).
 #   2. Write data/release.json from the latest GitHub release.
@@ -27,12 +27,15 @@ fi
 node scripts/release.mjs
 
 # Pages link to CSS, fonts and images with root-relative paths, so they load on
-# any host. base_url (renderd.xyz) is only for canonical, og and sitemap URLs.
+# any host. base_url (renderd.adith.xyz) is only for canonical, og and sitemap URLs.
 if [ -n "${RENDERD_BASE_URL:-}" ]; then
   "$zola" build --base-url "$RENDERD_BASE_URL"
 else
   "$zola" build
 fi
+
+# The install command in the README fetches this from the site.
+cp ../install.sh public/install.sh
 
 if [ "${RENDERD_SKIP_API:-0}" != "1" ]; then
   # set -e does not work inside an if condition, so each step is chained with &&.

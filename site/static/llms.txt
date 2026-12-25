@@ -6,8 +6,8 @@ The Mac (Apple Silicon, macOS 13 or later) runs the host, which makes a real ext
 
 ## Pages
 
-- [Home](https://renderd.xyz/): what Renderd does, how a frame travels, limits, security, other tools compared, FAQ
-- [Download](https://renderd.xyz/download/): files, checksums, requirements and the first run, step by step
+- [Home](https://renderd.adith.xyz/): what Renderd does, how a frame travels, limits, security, other tools compared, FAQ
+- [Download](https://renderd.adith.xyz/download/): files, checksums, requirements and the first run, step by step
 
 ## Source
 

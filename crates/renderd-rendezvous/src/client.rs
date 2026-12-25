@@ -60,7 +60,7 @@ impl RendezvousTarget {
         self
     }
 
-    /// Resolves `host:port` (for example `renderd.xyz:4433`), preferring an
+    /// Resolves `host:port` (for example `relay.example.com:4433`), preferring an
     /// IPv4 address. The host part becomes the TLS server name.
     ///
     /// # Errors

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Site and install address.** The site and `install.sh` are at `https://renderd.adith.xyz`; the
+  old address did not resolve. The site build now publishes `install.sh`.
+
 ## [1.3.0] - 2026-12-11
 
 ### Added
@@ -88,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `renderd`) for x86_64 and aarch64, built on Ubuntu 22.04 so they run on glibc
   2.35 or newer. The host and viewer link FFmpeg statically, so no FFmpeg package is needed.
   The checksums join `SHA256SUMS.txt`. (`tools/package-linux`)
-- **`install.sh`.** `curl -fsSL https://renderd.xyz/install.sh | sh` installs the latest
+- **`install.sh`.** `curl -fsSL https://renderd.adith.xyz/install.sh | sh` installs the latest
   Linux release under `~/.local` (or `/usr/local` with `--system`) after checking its
   SHA-256, and `--uninstall` removes exactly the files it wrote. It prints the package
   manager command for any missing library and never installs packages itself.

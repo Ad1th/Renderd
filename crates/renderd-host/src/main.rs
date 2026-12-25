@@ -256,8 +256,9 @@ mod tests {
             assert!(cli.rendezvous.is_none());
         }
         let cli =
-            HostCli::try_parse_from(["renderd-host", "--rendezvous", "renderd.xyz:7300"]).unwrap();
-        assert_eq!(cli.rendezvous.as_deref(), Some("renderd.xyz:7300"));
+            HostCli::try_parse_from(["renderd-host", "--rendezvous", "relay.example.com:7300"])
+                .unwrap();
+        assert_eq!(cli.rendezvous.as_deref(), Some("relay.example.com:7300"));
     }
 
     #[test]

@@ -173,7 +173,7 @@ fn validate_rendezvous(network: &crate::schema::NetworkConfig) -> Result<(), Con
             return Err(ConfigError::ValidationError {
                 field: "network.rendezvous",
                 reason: format!(
-                    "rendezvous must be host:port, for example renderd.xyz:7300, got '{server}'"
+                    "rendezvous must be host:port, for example relay.example.com:7300, got '{server}'"
                 ),
             });
         }
@@ -261,11 +261,20 @@ mod tests {
     #[test]
     fn test_rendezvous_settings_are_checked() {
         let mut config = RenderdConfig::default();
-        for ok in ["renderd.xyz:7300", "203.0.113.7:7300", "[2001:db8::1]:7300"] {
+        for ok in [
+            "relay.example.com:7300",
+            "203.0.113.7:7300",
+            "[2001:db8::1]:7300",
+        ] {
             config.network.rendezvous = Some(ok.to_string());
             assert!(config.validate().is_ok(), "{ok} should be accepted");
         }
-        for bad in ["renderd.xyz", ":7300", "renderd.xyz:0", "renderd.xyz:port"] {
+        for bad in [
+            "relay.example.com",
+            ":7300",
+            "relay.example.com:0",
+            "relay.example.com:port",
+        ] {
             config.network.rendezvous = Some(bad.to_string());
             assert!(config.validate().is_err(), "{bad} should be rejected");
         }

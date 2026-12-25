@@ -17,7 +17,7 @@ The release builds are made on Ubuntu 22.04, so they run on anything with glibc 
 The quickest way is the install script. It puts Renderd under `~/.local` and does not touch system packages:
 
 ```bash
-curl -fsSL https://renderd.xyz/install.sh | sh
+curl -fsSL https://renderd.adith.xyz/install.sh | sh
 ```
 
 Add `--system` to install under `/usr/local` for every user (it uses `sudo`), `--version v1.1.0` to pick a release, and run it again with `--uninstall` to remove everything it installed. If a library is missing the script prints the install command for your distribution and carries on.

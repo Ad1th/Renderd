@@ -225,7 +225,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Rebuild renderd.xyz with the new release
+      - name: Rebuild renderd.adith.xyz with the new release
         # The site reads the latest release at build time. VERCEL_DEPLOY_HOOK is a
         # Vercel deploy hook URL (Project Settings, Git, Deploy Hooks); skipped if unset.
         if: needs.prepare-release-notes.outputs.is_prerelease != 'true'

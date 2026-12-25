@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 # The site itself deploys on Vercel (vercel.json). This workflow checks it,
-# and on main it replaces the old GitHub Pages site with redirects to renderd.xyz.
+# and on main it replaces the old GitHub Pages site with redirects to renderd.adith.xyz.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -28,7 +28,7 @@ jobs:
           tar -xzf /tmp/lychee.tgz -C /tmp lychee
           /tmp/lychee --offline --no-progress --include-fragments --index-files index.html \
             --root-dir "$PWD/site/public" \
-            --remap "https://renderd\.xyz/(.*) file://$PWD/site/public/\$1" \
+            --remap "https://renderd\.adith\.xyz/(.*) file://$PWD/site/public/\$1" \
             'site/public/**/*.html'
       - name: Lighthouse (mobile budgets)
         run: |

@@ -292,7 +292,7 @@ pub struct NetworkConfig {
     /// Peer connection timeout in milliseconds.
     pub connect_timeout_ms: u64,
 
-    /// Rendezvous server as `host:port` (for example `renderd.xyz:7300`), so
+    /// Rendezvous server as `host:port` (for example `relay.example.com:7300`), so
     /// a host and a viewer on different networks can find each other. `None`
     /// (the default) uses the LAN only. A host with this set always requires
     /// PIN pairing.

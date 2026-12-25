@@ -109,14 +109,14 @@ fn test_rendezvous_settings_parse() {
     let path = dir.path().join("rendezvous.toml");
     std::fs::write(
         &path,
-        "[network]\nrendezvous = \"renderd.xyz:7300\"\nrelay_allowed = false\n",
+        "[network]\nrendezvous = \"relay.example.com:7300\"\nrelay_allowed = false\n",
     )
     .unwrap();
     let config = ConfigBuilder::new().add_file(&path).build().unwrap();
     config.validate().unwrap();
     assert_eq!(
         config.network.rendezvous.as_deref(),
-        Some("renderd.xyz:7300")
+        Some("relay.example.com:7300")
     );
     assert!(!config.network.relay_allowed);
     assert_eq!(config.network.listen_port, 4433, "other keys keep defaults");
