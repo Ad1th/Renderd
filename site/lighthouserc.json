@@ -5,7 +5,8 @@
       "startServerReadyPattern": "Accepting connections",
       "url": [
         "http://127.0.0.1:8090/",
-        "http://127.0.0.1:8090/download/"
+        "http://127.0.0.1:8090/download/",
+        "http://127.0.0.1:8090/two-laptops-dual-monitor/"
       ],
       "numberOfRuns": 3,
       "settings": {

@@ -2,12 +2,15 @@
 
 > Renderd is a free, open-source app that turns a Windows PC into a second monitor for a Mac, peer to peer on your local network.
 
-The Mac (Apple Silicon, macOS 13 or later) runs the host, which makes a real extra display and streams it as hardware-encoded HEVC or H.264 over QUIC. The Windows 10 or 11 PC (x64 or ARM64) runs the viewer, which decodes it on the GPU and shows it. Pairing uses a six-digit PIN and SPAKE2+. There is no account, no cloud and no relay server. MIT licence, written in Rust.
+The Mac (Apple Silicon, macOS 13 or later) makes a real extra display and streams it as hardware-encoded HEVC or H.264 over QUIC. The Windows 10 or 11 PC (x64 or ARM64) decodes it on the GPU and shows it. Linux works at both ends, and a Windows PC can share its screen too. Control from the PC, clipboard, files and sound are optional. Connection codes link two networks. There is no account and no subscription. MIT licence, written in Rust. It is not related to renderd, the OpenStreetMap tile server.
 
 ## Pages
 
 - [Home](https://renderd.adith.xyz/): what Renderd does, how a frame travels, limits, security, other tools compared, FAQ
 - [Download](https://renderd.adith.xyz/download/): files, checksums, requirements and the first run, step by step
+- [Windows laptop as a second monitor for a Mac](https://renderd.adith.xyz/windows-laptop-second-monitor-mac/): setup and alternatives
+- [Sidecar for a Windows PC](https://renderd.adith.xyz/sidecar-for-windows/): how Renderd and Sidecar differ
+- [Two laptops as dual monitors](https://renderd.adith.xyz/two-laptops-dual-monitor/): which tool fits each mix of Mac, Windows and Linux
 
 ## Source
 

@@ -3,50 +3,79 @@
 </p>
 
 <p align="center">
-  <strong>High-performance, peer-to-peer display streaming for macOS, Windows 10+ and Linux, built in Rust.</strong>
+  <strong>Use your Windows PC as a second monitor for your Mac. Free and open source.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ad1th/renderd/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-passing-00E5FF.svg" alt="CI"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-4CAF50.svg" alt="License: MIT"></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.90%2B-FF6B35.svg" alt="Rust: 1.90+"></a>
-  <a href="assets/brand/BRAND.md"><img src="https://img.shields.io/badge/Brand-Identity-8888FF.svg" alt="Brand Identity"></a>
+  <a href="https://renderd.adith.xyz">Website</a> ·
+  <a href="https://renderd.adith.xyz/download/">Download</a> ·
+  <a href="https://renderd.adith.xyz/two-laptops-dual-monitor/">Which setup do I have?</a>
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/Ad1th/Renderd/actions/workflows/ci.yml"><img src="https://github.com/Ad1th/Renderd/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Ad1th/Renderd/releases/latest"><img src="https://img.shields.io/github/v/release/Ad1th/Renderd" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4CAF50.svg" alt="License: MIT"></a>
+</p>
 
-`Renderd` is an open-source, ultra-low-latency peer-to-peer display streaming system designed specifically for using a Windows PC (Windows 10 or later) as a secondary high-refresh-rate desktop display for a macOS host workstation. Operating directly over QUIC/UDP with hardware-accelerated video pipelines (`ScreenCaptureKit` and `VideoToolbox` on macOS; `Direct3D11` and `MediaFoundation` on Windows), `Renderd` delivers sub-16ms latency display mirroring without cloud relays. On a LAN the stream goes straight from host to viewer; across networks it can use a rendezvous server you run yourself ([Connect over the internet](#connect-over-the-internet)).
+<p align="center">
+  <img src="site/static/img/social-home.png" alt="A MacBook and a Windows PC side by side, with one window dragged across both screens" width="720">
+</p>
 
-Linux (x86_64 and aarch64) is supported as both a viewer and a host. See [Linux](#linux) below and [docs/LINUX.md](docs/LINUX.md).
+You work on a Mac, and a Windows laptop or PC sits next to it. Renderd adds a real extra
+display to the Mac and shows it on the PC, over your own network. Drag windows across like on
+any monitor. There is no account, no subscription and no cable to buy.
 
-> [!NOTE]
-> `Renderd` streams a macOS desktop to a Windows viewer end to end: zero-copy `ScreenCaptureKit` capture, `VideoToolbox` hardware HEVC/H.264 encoding, QUIC datagram transport with BBR congestion control, in-order reassembly with retransmit-based loss recovery, delay- and loss-aware adaptive bitrate and resolution, and DXVA hardware decode with a zero-copy `Direct3D11` presenter on Windows. Latest release: **`v1.2.0`**. Next release, `v1.3.0` (on `main`, not tagged yet): signed updates inside the app, one click start, Windows PCs that share their screen (with extend through the free Virtual Display Driver), and connection codes that cross networks with no server.
+## Install
 
----
+**Mac** (Apple Silicon, macOS 13 or later), in Terminal:
 
-## Why Renderd Exists
+```bash
+curl -fsSL https://renderd.adith.xyz/install.sh | sh
+```
 
-Software display extensions between macOS and Windows endpoints have historically suffered from fundamental latency, image quality, and architecture compromises:
+**Windows 10 or 11:** run `renderd-setup-…-x86_64-pc-windows-msvc.exe` from the
+[latest release](https://github.com/Ad1th/Renderd/releases/latest) (`aarch64` for an ARM PC). It
+is not code signed yet, so SmartScreen may ask: click More info, then Run anyway.
 
-1. **Proprietary Relays & Subscription Paywalls:** Most commercial cross-platform display applications route video frames through remote cloud servers or require subscription services.
-2. **High Latency & Frame Stutter:** Protocols built on top of WebRTC or TCP struggle with jitter control and frame pacing on high-refresh-rate displays (120Hz/144Hz).
-3. **Lack of macOS Host → Windows Viewer Synergy:** Existing open-source tools (like Sunshine/Moonlight) are optimized primarily for Windows hosts streaming to client devices. There is no dedicated, lightweight daemon for a macOS host streaming to a Windows 10 or later viewer.
+**Linux:** the same command as on the Mac, or a `.deb` or `.rpm`. See [Linux](#linux).
 
-`Renderd` solves this by pairing Apple's zero-copy `ScreenCaptureKit` and `VideoToolbox` hardware encoder directly with Windows' low-overhead `Direct3D12` / `MediaFoundation` decoder over a custom QUIC transport layer.
+Then open Renderd on both. Press **Start sharing** on the Mac and **Find my Mac** on the PC.
+macOS asks for Screen Recording permission the first time.
 
----
+> [!IMPORTANT]
+> PIN pairing is off by default for plain screen sharing: anyone on the same network who runs
+> Renderd can open the screen you share. On a network you share with others, turn on **Allow
+> control from the PC**, which makes each new PC type a PIN, or set `require_pairing = true` under
+> `[crypto]` in the host config.
 
-## Comparison Matrix
+## What it does
 
-| Feature / Metric | Apple Sidecar | Luna Display | Sunshine / Moonlight | DeskIn / Duet | **Renderd** |
-|---|---|---|---|---|---|
-| **Host Support** | macOS | macOS / Windows | Windows / Linux | macOS / Windows | **macOS 13+ (Apple Silicon), Windows 10 2004+ (x86_64 / ARM64), Linux (x86_64 / ARM64)** |
-| **Viewer Support** | iPadOS only | iPadOS / Mac / Win | Multi-platform | Multi-platform | **Windows 10+ (x86_64 / ARM64), Linux (x86_64 / ARM64)** |
-| **Protocol Transport** | Proprietary AWDL | Proprietary Wi-Fi/USB | WebRTC / Custom UDP | Cloud Relay / TCP | **QUIC Datagrams / UDP** |
-| **Hardware Video Pipeline** | AVFoundation | Custom Dongle | NVENC / AMF / VAAPI | Software / HW hybrid | **ScreenCaptureKit → D3D12** |
-| **Vsync Phase Sync** | ❌ No | ❌ No | ❌ No | ❌ No | **✅ Yes (~16.7ms phase alignment)** |
-| **Cloud Dependency** | iCloud Auth | None | None | Cloud Account | **Zero (100% Peer-to-Peer)** |
-| **Open Source** | ❌ No | ❌ No | ✅ Yes | ❌ No | **✅ Yes (MIT License)** |
+- **Extends or mirrors** the Mac's desktop, with hardware video encoding and decoding.
+- **Works the other way too.** Windows and Linux can share their screens. On Windows, an extra
+  display needs the free [Virtual Display Driver](docs/WINDOWS-HOST.md).
+- **Adapts to the network.** Bitrate and resolution drop when the link is poor and come back after.
+- **Optional extras,** each off until you turn it on: [mouse and keyboard control](#control-the-mac-from-the-pc),
+  [clipboard, files and audio](#clipboard-files-and-audio).
+- **Crosses networks** with a [connection code](#connect-with-a-connection-code-no-server), with no server or account.
+- **Updates itself** from signed releases.
+
+There is no published delay figure yet. The [measuring tool](docs/TESTING-0001-acceptance.md) is in
+the repository, and results will go here once they come from real hardware.
+
+## Is it the right tool for you?
+
+| You have | Consider |
+|---|---|
+| A Mac and a Windows or Linux computer | **Renderd** |
+| A Mac and an iPad | Sidecar, built into macOS |
+| Two Windows laptops | Wireless Display (Miracast), built into Windows, or spacedesk |
+| Games streamed from a Windows PC | [Sunshine](https://github.com/LizardByte/Sunshine) and [Moonlight](https://github.com/moonlight-stream/moonlight-qt) |
+| A second device with only a web browser | [Deskreen](https://github.com/pavlobu/deskreen) |
+
+Not to be confused with [renderd](https://github.com/openstreetmap/mod_tile), the OpenStreetMap tile server.
+
+The rest of this file is the technical reference.
 
 ---
 
@@ -64,7 +93,7 @@ flowchart LR
 
     subgraph Transport ["Network Layer (Peer-to-Peer UDP)"]
         QUIC_H <== "Control Envelopes (Proto3)" ==> QUIC_V["QUIC Engine (quinn)"]
-        QUIC_H -. "Sub-16ms Video Datagrams" .-> QUIC_V
+        QUIC_H -. "Video Datagrams" .-> QUIC_V
     end
 
     subgraph Windows Viewer ["Windows 10+ Viewer (Renderd Viewer Client)"]
@@ -102,7 +131,7 @@ On Linux the same transport and protocol sit on a different media pipeline. The 
 - **`renderd-keychain`:** Platform-agnostic `KeychainStore` interface with macOS Keychain Services (`kSecClassGenericPassword`), Windows Credential Manager (`CredWriteW`/`CredReadW`), and headless mock stores.
 - **`renderd-discovery`:** mDNS peer discovery with macOS Bonjour (`dns_sd.h`), Windows Win32 mDNS (`DnsServiceRegister`/`DnsServiceBrowse`), and static IP resolution fallbacks.
 - **`renderd-host`:** host daemon for macOS, Linux and (from v1.3) Windows, orchestrating all subsystems via `HostApp::run()`: `CapturePipeline` (zero-copy ScreenCaptureKit frames), `EncodePipeline` (VideoToolbox HEVC hardware encoder with SPSC ring buffer), `ClockController` (vsync pacing from `VsyncReport`), `AbrManager` (dual-timescale bitrate decisions), `HostSession` (`IDLE → PAIRING → CONNECTED → STREAMING` state machine), `NetworkManager`, and `UiManager` (macOS menu bar and user notifications). Runs persistently via SIGINT/SIGTERM signal handler.
-- **`renderd-viewer`:** Windows viewer display application featuring native `winit` event loop management, Per-Monitor v2 DPI awareness, DXVA hardware decode through Media Foundation (HEVC offered first when the GPU decodes it) with a zero-copy `D3d11Presenter` (software renderer fallback), in-order `ReceiveWindow` that recovers lost fragments via `Nack` retransmit, one-way queuing-delay and jitter estimation, DWM vsync phase reporter (`VsyncReport` via QUIC Stream 0), dual-timescale ABR feedback exporter (`ReactiveStats` at 100 ms / `PeriodicStats` at 500 ms), SPAKE2+ prover pairing UI with PIN entry, reconnect watchdog with mDNS re-discovery, semi-transparent "Reconnecting" status overlay, Windows system tray icon via `Shell_NotifyIcon`, and CI release packaging workflow.
+- **`renderd-viewer`:** Windows viewer display application featuring native `winit` event loop management, Per-Monitor v2 DPI awareness, DXVA hardware decode through Media Foundation (HEVC offered first when the GPU decodes it) with a zero-copy `D3d11Presenter` (software renderer fallback), in-order `ReceiveWindow` that recovers lost fragments via `Nack` retransmit, one-way queuing-delay and jitter estimation, DWM vsync phase reporter (`VsyncReport` via QUIC Stream 0), dual-timescale ABR feedback exporter (`ReactiveStats` at 100 ms / `PeriodicStats` at 500 ms), SPAKE2+ prover pairing UI with PIN entry, reconnect watchdog with mDNS re-discovery, Windows system tray icon via `Shell_NotifyIcon`, and CI release packaging workflow.
 
 ---
 
