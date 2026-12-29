@@ -12,7 +12,7 @@ Any computer can share and any can be the second screen: Mac (Apple Silicon, mac
 - [MacBook as a second monitor for another Mac](https://renderd.adith.xyz/macbook-second-monitor-for-mac/): AirPlay first, then Renderd
 - [Sidecar for a Windows PC](https://renderd.adith.xyz/sidecar-for-windows/): how Renderd and Sidecar differ
 - [Two laptops as dual monitors](https://renderd.adith.xyz/two-laptops-dual-monitor/): which tool fits each mix of Mac, Windows and Linux
-- [Second monitor apps compared](https://renderd.adith.xyz/second-monitor-apps-compared/): Renderd, OpenDisplay, BetterCast, Deskreen, spacedesk, DeskIn, Duet Display, Luna Display and the built-in options
+- [Second monitor apps compared](https://renderd.adith.xyz/second-monitor-apps-compared/): Renderd, OpenDisplay, BetterCast, Deskreen, spacedesk, DeskIn, Duet Display, Luna Display, Spantop, Mirror Hall and the built-in options
 
 ## Source
 

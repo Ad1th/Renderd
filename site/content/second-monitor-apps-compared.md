@@ -1,11 +1,11 @@
 +++
 title = "Second monitor apps compared: spacedesk, Deskreen, DeskIn, Duet"
-description = "Which app turns a laptop, tablet or phone into a second monitor? Eight apps and three built-in options compared by price, by the computers they work from and by what can be the second screen."
+description = "Which app turns a laptop, tablet or phone into a second monitor? Ten apps and three built-in options compared by price, by the computers they work from and by what can be the second screen."
 date = 2026-12-30
 template = "guide.html"
 
 [extra]
-rail = "Eleven ways to do it"
+rail = "Thirteen ways to do it"
 heading = "Second monitor apps, compared."
 lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on it. Where another app suits you better, the page says so."
 +++
@@ -20,7 +20,7 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 | Another Mac as a second screen for a Mac | AirPlay to Mac, or OpenDisplay if one of them is older |
 | A phone or tablet as a second screen for a Windows PC | spacedesk |
 | A second Windows laptop for a Windows PC | Wireless Display, built into Windows, then spacedesk or Renderd |
-| Any laptop as a second screen for Linux | Renderd on GNOME or KDE Plasma, OpenDisplay on Hyprland |
+| Any laptop as a second screen for Linux | Renderd on GNOME or KDE Plasma, OpenDisplay on Hyprland, or Mirror Hall between two Linux computers |
 | Your screen in a web browser on another device | Deskreen |
 | Games from another computer | Sunshine with Moonlight |
 
@@ -36,6 +36,8 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 | [DeskIn](https://deskin.io/pricing/deskin-personal) | $9.9 a month or $49.9 a year to extend or mirror | Windows, Mac | Windows, Mac, Android, iPhone, iPad |
 | [Duet Display](https://www.duetdisplay.com) | Paid plans | Mac, Windows | iPhone, iPad, Android, Mac, Windows |
 | [Luna Display](https://astropad.com/product/lunadisplay/) | $89.99 adapter | Mac, Windows | iPad, Mac |
+| [Spantop](https://apps.apple.com/us/app/spantop-display-extender/id6767212376) | $39.99 once, after a 7-day trial | Mac | Mac, Android tablet |
+| [Mirror Hall](https://flathub.org/apps/eu.nokun.MirrorHall) | Free, open source | Linux with GNOME | Linux |
 | [Sidecar](https://support.apple.com/en-us/102597) | Comes with macOS | Mac | iPad |
 | [AirPlay to Mac](https://support.apple.com/en-us/108046) | Comes with macOS | Mac, iPhone, iPad | Most Macs from 2018 or later |
 | [Wireless Display](https://support.microsoft.com/en-us/windows/hardware/display-graphics/screen-mirroring-and-projecting-to-your-pc-or-wireless-display) | Comes with Windows | Windows with Miracast | Windows with Miracast |
@@ -57,6 +59,10 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 **Duet Display** has apps for Mac, Windows, Android, iPhone and iPad, with an account and paid plans.
 
 **Luna Display** is a small adapter for the main computer. The second screen can be an iPad or another Mac, not a Windows or Linux computer.
+
+**Spantop** is made for two Macs, or a Mac and an Android tablet, over a USB-C cable or Wi-Fi, and needs macOS 14 or later. The price is from its App Store page; its own site says it is free.
+
+**Mirror Hall** turns one Linux computer into a second screen for another. Its makers call it experimental, and it needs GNOME.
 
 **The built-in ones** need no install, so try them first. Sidecar wants the same Apple Account on the Mac and the iPad. AirPlay to Mac needs macOS 12 or later on the Mac that shows the picture. Wireless Display needs Miracast on both PCs.
 
