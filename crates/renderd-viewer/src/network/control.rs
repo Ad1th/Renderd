@@ -316,6 +316,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_a_later_config_turns_nothing_on() {
+        let (mut host, viewer) = tokio::io::duplex(4096);
+        let config = Envelope {
+            payload: Some(Payload::Config(SessionConfig {
+                selected_codec: "h264".to_string(),
+                width: 1920,
+                height: 1080,
+                frame_rate: 60.0,
+                initial_bitrate_kbps: 10_000,
+                input_enabled: true,
+                clipboard_enabled: true,
+                files_enabled: true,
+                audio_enabled: true,
+                ..SessionConfig::default()
+            })),
+        };
+        for env in [config, clipboard(), file_result()] {
+            send_control(&mut host, &env).await.unwrap();
+        }
+        drop(host);
+        let drops = run_host_control_reader(viewer, SessionFeatures::default(), None).await;
+        assert_eq!(
+            drops,
+            HostControlDrops {
+                clipboard: 1,
+                file_results: 1
+            }
+        );
+    }
+
+    #[tokio::test]
     async fn test_reader_drops_feature_messages_when_off() {
         let (mut host, viewer) = tokio::io::duplex(4096);
         for env in [clipboard(), file_result(), clipboard()] {
