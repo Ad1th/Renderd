@@ -44,6 +44,7 @@ objc2            = { workspace = true }
 objc2-foundation = { workspace = true }
 renderd-vt-sys   = { workspace = true }
 renderd-sc-sys   = { workspace = true }
+serde_json       = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 renderd-ffmpeg = { workspace = true }

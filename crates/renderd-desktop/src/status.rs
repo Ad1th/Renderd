@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::event::{Event, Metrics, StreamInfo};
+use crate::event::{Display, Event, Metrics, StreamInfo};
 use crate::problem::{diagnose, diagnose_capture, pairing_kind, Problem, ProblemKind};
 use crate::role::Role;
 
@@ -63,6 +63,8 @@ pub struct Status {
     /// Host: the connection code for a viewer on another network. Viewer:
     /// the reply code for the host. Kept while the child runs.
     pub code: Option<String>,
+    /// Host on a Mac: the displays it can share during this session.
+    pub displays: Vec<Display>,
 }
 
 impl Status {
@@ -79,6 +81,7 @@ impl Status {
             problem: None,
             pin: None,
             code: None,
+            displays: Vec::new(),
         }
     }
 }
@@ -102,6 +105,7 @@ impl Status {
         self.peer = None;
         self.stream = None;
         self.metrics = Metrics::default();
+        self.displays.clear();
     }
 }
 
@@ -146,6 +150,7 @@ impl Status {
                     stream.height = *height;
                 }
             }
+            Event::Displays(displays) => self.displays.clone_from(displays),
             Event::PeerLost => self.peer_lost(),
             Event::ConnectFailed(detail) => {
                 self.problem = Some(Problem::new(ProblemKind::HostUnreachable, detail.clone()));
@@ -246,6 +251,23 @@ mod tests {
             }
         }
         phases
+    }
+
+    #[test]
+    fn the_displays_go_with_the_session() {
+        let mut status = Status::new(Role::Host);
+        status.begin();
+        status.apply(&Event::Streaming);
+        status.apply(&Event::Displays(vec![Display {
+            id: 1,
+            name: "Main display".to_string(),
+            width: 1512,
+            height: 982,
+            current: true,
+        }]));
+        assert_eq!(status.displays.len(), 1);
+        status.apply(&Event::PeerLost);
+        assert!(status.displays.is_empty());
     }
 
     #[test]

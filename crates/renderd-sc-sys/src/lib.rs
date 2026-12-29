@@ -12,6 +12,9 @@ pub mod interval;
 pub mod audio;
 
 #[cfg(target_os = "macos")]
+pub mod displays;
+
+#[cfg(target_os = "macos")]
 pub mod filter;
 
 #[cfg(target_os = "macos")]
@@ -28,6 +31,9 @@ pub use interval::FrameInterval;
 
 #[cfg(target_os = "macos")]
 pub use audio::AudioStream;
+
+#[cfg(target_os = "macos")]
+pub use displays::{active_displays, main_display_id, ActiveDisplay};
 
 #[cfg(target_os = "macos")]
 pub use filter::ContentFilter;

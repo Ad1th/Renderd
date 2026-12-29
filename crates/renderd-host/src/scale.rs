@@ -89,6 +89,18 @@ fn scaled(display_w: u32, display_h: u32, height: u32) -> (u32, u32) {
     (even(width), even(height))
 }
 
+/// `native` made to fit in `bounds` without changing its shape or making it
+/// larger, rounded to even dimensions.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn fitted(native: (u32, u32), bounds: (u32, u32)) -> (u32, u32) {
+    let (w, h) = (native.0.max(2), native.1.max(2));
+    let height_for_width = u64::from(h) * u64::from(bounds.0) / u64::from(w);
+    let height = u32::try_from(height_for_width)
+        .unwrap_or(u32::MAX)
+        .min(bounds.1);
+    scaled(w, h, height)
+}
+
 const fn even(v: u32) -> u32 {
     let v = if v < 2 { 2 } else { v };
     v & !1
@@ -798,7 +810,7 @@ mod tests {
 /// never exceeds the display.
 #[cfg(test)]
 mod display_geometry {
-    use super::SizePolicy;
+    use super::{fitted, SizePolicy};
 
     /// Retina laptop, 4K, 1440p, ultrawide, portrait, odd-sized and tiny displays.
     const DISPLAYS: [(u32, u32); 9] = [
@@ -845,6 +857,23 @@ mod display_geometry {
         // And to a portrait display: taller than wide.
         let portrait = SizePolicy::Smooth.stream_size(1080, 1920, 60, "hevc", 50_000, 0);
         assert!(portrait.1 > portrait.0);
+    }
+
+    #[test]
+    fn test_fitted_keeps_the_shape_within_the_bounds() {
+        // The same shape fills the bounds, and a smaller display is not enlarged.
+        assert_eq!(fitted((3840, 2160), (1920, 1080)), (1920, 1080));
+        assert_eq!(fitted((1920, 1080), (3840, 2160)), (1920, 1080));
+        // Portrait is limited by the height, ultrawide by the width.
+        assert_eq!(fitted((1080, 1920), (1920, 1080)), (606, 1080));
+        assert_eq!(fitted((3440, 1440), (1920, 1080)), (1918, 802));
+        for (w, h) in DISPLAYS {
+            for bounds in [(1280, 720), (1920, 1200), (3420, 2224)] {
+                let (fw, fh) = fitted((w, h), bounds);
+                assert!(fw <= bounds.0.max(2) && fh <= bounds.1.max(2), "{w}x{h}");
+                assert!(fw % 2 == 0 && fh % 2 == 0, "{w}x{h}");
+            }
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! The daemons already log every step of a session. This module picks out the
 //! handful of lines that change what the window should show.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::logline::LogLine;
 
@@ -55,6 +55,21 @@ impl Metrics {
     }
 }
 
+/// A display of this computer that the host can share.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Display {
+    /// What the host calls it.
+    pub id: u32,
+    /// Name for the menu.
+    pub name: String,
+    /// Desktop width.
+    pub width: u32,
+    /// Desktop height.
+    pub height: u32,
+    /// Whether it is the one being shared.
+    pub current: bool,
+}
+
 /// Something that happened in the child process that the window should react to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -90,6 +105,8 @@ pub enum Event {
         /// New picture height.
         height: u32,
     },
+    /// The displays the host can share, with the one it is sharing.
+    Displays(Vec<Display>),
     /// The other side went away.
     PeerLost,
     /// A connection attempt failed and will be retried.
@@ -167,11 +184,16 @@ pub fn host_event(line: &LogLine) -> Option<Event> {
         }
         "HostSession state transition to IDLE" => return Some(Event::PeerLost),
         "Viewer authenticated" => return Some(Event::Authenticated),
-        "Resizing the stream to fit the link" => {
+        "Resizing the stream to fit the link" | "Sharing display" => {
             return Some(Event::Resized {
                 width: line.integer("width")?,
                 height: line.integer("height")?,
             });
+        }
+        "Displays that can be shared" => {
+            return serde_json::from_str(line.text("displays")?)
+                .ok()
+                .map(Event::Displays);
         }
         "HOST METRICS: transmit throughput" => {
             return Some(Event::Metrics(Metrics {
@@ -306,6 +328,37 @@ mod tests {
             r#"{"level":"INFO","fields":{"message":"Reply code for the host: RD-2. If...","reply":"RD-2"}}"#,
         );
         assert_eq!(viewer_event(&viewer), Some(Event::Code("RD-2".to_string())));
+    }
+
+    #[test]
+    fn the_displays_are_read_from_the_host() {
+        let line = LogLine::parse(
+            r#"{"level":"INFO","fields":{"message":"Displays that can be shared","displays":"[{\"id\":3,\"name\":\"Main display\",\"width\":1512,\"height\":982,\"current\":true}]"}}"#,
+        );
+        assert_eq!(
+            host_event(&line),
+            Some(Event::Displays(vec![Display {
+                id: 3,
+                name: "Main display".to_string(),
+                width: 1512,
+                height: 982,
+                current: true,
+            }]))
+        );
+    }
+
+    #[test]
+    fn another_display_brings_its_own_size() {
+        let line = LogLine::parse(
+            r#"{"level":"INFO","fields":{"message":"Sharing display","display_id":3,"width":1080,"height":1920}}"#,
+        );
+        assert_eq!(
+            host_event(&line),
+            Some(Event::Resized {
+                width: 1080,
+                height: 1920
+            })
+        );
     }
 
     #[test]
