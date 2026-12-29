@@ -1,5 +1,5 @@
 +++
-title = "Use a Windows laptop as a second monitor for a Mac"
+title = "Use a Windows laptop as a second monitor for a Mac, free"
 description = "How to use a Windows 10 or 11 laptop as a second monitor for a Mac: the free way with Renderd, step by step, and the other tools that can do it."
 date = 2026-12-25
 template = "guide.html"
@@ -7,7 +7,7 @@ template = "guide.html"
 [extra]
 rail = "Mac and Windows laptop"
 heading = "Use a Windows laptop as a second monitor for your Mac."
-lede = "A laptop has no video input, so a cable from the Mac to its HDMI port shows nothing. The picture has to travel over the network, and an app on each side does that."
+lede = "Renderd is a free app that turns the laptop into a real extra display for the Mac, over your own network. A cable from the Mac to the laptop's HDMI port shows nothing, because that port only sends a picture out."
 +++
 
 ## What you need
@@ -41,7 +41,7 @@ You can now drag windows from the Mac onto the laptop. It is an extra display, n
 
 [All of them side by side](/second-monitor-apps-compared/), or in short:
 
-- **BetterCast** and **OpenDisplay** are free and open source too. OpenDisplay's Windows app is a beta.
+- **BetterCast**, **OpenDisplay** and **Osplay** are free and open source too. OpenDisplay's Windows app is a beta.
 - **Duet Display** is a paid app with an account. It suits you if you want one product across phones, tablets and computers.
 - **Deskreen** shows the Mac in a web browser, so the laptop needs no app. A true extra display needs a dummy display plug.
 - **AirPlay receiver apps** for Windows can mirror or extend a Mac. Many are paid.
