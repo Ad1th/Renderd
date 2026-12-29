@@ -2,21 +2,43 @@
 
 ## Security Overview
 
-`Renderd` is a high-performance, peer-to-peer macOS host to Windows viewer display streaming system. Security and cryptographic integrity are primary design requirements. Renderd employs Noise Protocol Framework handshakes, AES-256-GCM authenticated payload encryption, and strictly validated control-plane Protobuf schemas.
+Renderd sends one computer's screen to another. The host is the computer that shares its screen,
+and the viewer is the one that shows it. This is what the released version does:
 
-We take security vulnerabilities seriously and appreciate the open-source community's help in disclosing issues responsibly.
+- **Encryption.** Every session runs over QUIC with TLS 1.3. There is no unencrypted mode.
+  ([`renderd-net`](crates/renderd-net/src/tls.rs))
+- **Pairing.** The two computers check the 6-digit PIN with SPAKE2, a password-authenticated key
+  exchange, and confirm the result in both directions with HMAC-SHA256. The PIN never crosses the
+  network, and a recording of the exchange cannot be used to test guesses. The code uses the
+  [`spake2`](https://crates.io/crates/spake2) crate with its Ed25519 group.
+  ([`renderd-crypto`](crates/renderd-crypto/src/auth.rs))
+- **After pairing.** Both computers keep a 32-byte secret. The host checks it on every connection
+  and refuses a viewer that does not have it.
+- **Interception.** The host makes a new self-signed certificate each time it starts, so the
+  certificate alone proves nothing. The PIN and secret checks are tied to the TLS session instead,
+  so the host refuses a connection that someone in the middle passes on. With
+  `require_pairing = false` there is no such check.
+- **Guessing the PIN.** A PIN expires after 60 seconds. After 5 failed attempts pairing locks for
+  30 seconds, and each further failure doubles the wait, up to an hour.
+- **Stored secrets.** They are in the macOS Keychain, Windows Credential Manager or the Linux
+  Secret Service. A Linux computer without a Secret Service keeps them in a file that only its
+  user can read.
+- **Servers.** Renderd runs none. A connection code asks a public STUN server (Google or
+  Cloudflare) for your public address. The [relay](docs/RELAY.md) is one you run yourself; it
+  forwards encrypted packets and does not hold the keys.
+- **Updates.** The desktop app installs an update only when the update manifest is signed with the
+  project's key. ([`updater.rs`](crates/renderd-desktop/src/updater.rs))
 
 ---
 
 ## Supported Versions
 
-Only the latest minor release and active pre-release branches receive security updates.
+Only the latest minor release receives security updates.
 
-| Version | Supported | Security Maintenance |
-| ------- | --------- | -------------------- |
-| `0.3.x` | ✅ Yes    | Active development   |
-| `0.2.x` | ✅ Yes    | Critical fixes only  |
-| `0.1.x` | ❌ No     | Unsupported          |
+| Version         | Supported |
+| --------------- | --------- |
+| `1.4.x`         | ✅ Yes    |
+| `1.3` and older | ❌ No     |
 
 ---
 
@@ -32,10 +54,10 @@ same network could open it. Update the host, or set `require_pairing = true` und
 ## Remote Input
 
 Remote mouse and keyboard control (`host.remote_input`, `renderd-host --remote-input`, or
-**Allow control from the PC** in the desktop app) gives the viewer full control of the Mac:
+**Allow control from the PC** in the desktop app) gives the viewer full control of the host:
 it can click, type and run anything the signed-in user can.
 
-- It is **off by default**. Nothing is replayed on the Mac unless it is turned on.
+- It is **off by default**. Nothing is replayed on the host unless it is turned on.
 - It **always needs PIN pairing**, even with `require_pairing = false`. A viewer must pair with the 6-digit PIN the host
   shows, which expires after 60 seconds, before it gets a session. Repeated wrong PINs lock
   pairing out for a growing time.
@@ -44,8 +66,8 @@ it can click, type and run anything the signed-in user can.
 - On macOS the host also needs the Accessibility permission, which the user grants by hand.
 - On Linux the host replays input only through the desktop's Remote Desktop portal, whose
   dialog the user answers; it has no other way to post input.
-- Renderd has no relay. Do not expose UDP port 4433 to the internet; use a VPN such as
-  Tailscale between networks.
+- Do not open UDP port 4433 to the internet. To connect across networks, use a connection code,
+  your own [relay](docs/RELAY.md) or a VPN such as Tailscale.
 
 ---
 
@@ -53,13 +75,8 @@ it can click, type and run anything the signed-in user can.
 
 **Please do NOT report security vulnerabilities through public GitHub issues.**
 
-Instead, please report security issues using one of the following methods:
-
-1. **GitHub Private Vulnerability Reporting (Preferred):**  
-   Navigate to the [Security tab](https://github.com/Ad1th/renderd/security) of the repository and click **"Report a vulnerability"**.
-
-2. **Security Email:**  
-   Send an encrypted email detailing the vulnerability to `security@renderd.dev`.
+Instead, [open a private report](https://github.com/Ad1th/Renderd/security/advisories/new) on
+GitHub. Only you and the maintainers can read it.
 
 ### What to Include in Your Report
 
@@ -68,15 +85,15 @@ To help us investigate and resolve the issue quickly, please include:
 - The specific crate or subsystem affected (e.g., `renderd-crypto`, `renderd-net`, `renderd-proto`).
 - Step-by-step reproduction instructions or a minimal Proof of Concept (PoC).
 - Any proposed remediation or patch, if available.
-- Environment details (macOS host version, Windows viewer version, Rust compiler version).
+- The Renderd version and the operating system on both computers.
 
 ---
 
 ## Response & Disclosure Process
 
 1. **Acknowledgement:** We will acknowledge receipt of your vulnerability report within **48 hours**.
-2. **Triage:** The Renderd maintainers and security team will assess the severity and impact within **7 days**.
-3. **Remediation:** We will develop and test a fix. If necessary, we will coordinate a backport to supported release branches.
+2. **Triage:** We will assess the severity and impact within **7 days**.
+3. **Remediation:** We will develop and test a fix.
 4. **Fix & Release:** A patch release will be published along with a Security Advisory (GHSA).
 5. **Public Credit:** Reporter(s) will be credited in the release notes and security advisory, unless anonymity is requested.
 
@@ -84,9 +101,12 @@ We follow a **90-day coordinated disclosure policy**.
 
 ---
 
-## Automated Security Audits
+## Audits and Dependency Checks
 
-Renderd continuously validates dependency security through automated CI pipelines:
-- **`cargo-deny`:** Audits dependency licenses, banned crates, and security advisories on every PR.
-- **`cargo-audit`:** Scans `Cargo.lock` against the RustSec Advisory Database weekly.
-- **Cryptographic Audit:** Formal audits are documented in [`docs/CRYPTO-AUDIT.md`](docs/CRYPTO-AUDIT.md).
+No independent security audit of Renderd has been published. The `spake2` crate's
+[own page](https://docs.rs/spake2/0.4.0/spake2/) says that it has never had one either, and that it
+is probably not constant-time. [`docs/CRYPTO-AUDIT.md`](docs/CRYPTO-AUDIT.md) is a design review
+from before pairing was built, not an audit of the code that ships.
+
+`cargo-deny` checks every pull request for known vulnerabilities, licenses and banned crates, and
+checks `main` again every week.
