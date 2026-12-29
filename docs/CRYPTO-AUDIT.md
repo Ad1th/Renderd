@@ -1,5 +1,9 @@
 # Cryptographic and Security Audit Report — Renderd v0.3.0
 
+> **Historical.** This is a design review from August 2026, written before pairing was built. It is
+> not an audit of the code that ships, and it names no auditor. It describes SPAKE2+ (RFC 9382);
+> Renderd uses SPAKE2 instead. See [SECURITY.md](../SECURITY.md) for what the released version does.
+
 **Audit Date:** August 5, 2026  
 **Target Specifications:** `RFC-0002`, `REPO-0001`, `README.md`  
 **Target Codebase:** Workspace crates (`renderd-crypto`, `renderd-proto`, `renderd-config`, `renderd-net`)  

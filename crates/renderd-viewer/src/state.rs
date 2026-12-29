@@ -12,7 +12,7 @@ pub enum ConnectionState {
     Disconnected,
     /// Discovering or resolving host peer address via mDNS or manual IP.
     Discovering,
-    /// Performing SPAKE2+ handshake and TLS 1.3 certificate setup.
+    /// Performing the SPAKE2 pairing handshake.
     Handshaking,
     /// Connected and actively receiving video datagram stream.
     Connected,

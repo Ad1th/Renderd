@@ -1,10 +1,10 @@
-//! Host SPAKE2+ pairing handler: PIN generation, lockout policy, and keychain credential storage.
+//! Host SPAKE2 pairing handler: PIN generation, lockout policy, and keychain credential storage.
 //!
 //! The pairing ceremony follows RFC-0002 §9:
 //!
 //! 1. Host generates a cryptographically random 6-digit PIN and displays it in the UI.
-//! 2. The viewer connects over QUIC and sends its half of the SPAKE2+ key exchange.
-//! 3. The host verifies the SPAKE2+ MAC; on success the derived `PairToken` is saved to
+//! 2. The viewer connects over QUIC and sends its half of the SPAKE2 key exchange.
+//! 3. The host verifies the SPAKE2 MAC; on success the derived `PairToken` is saved to
 //!    the platform Keychain and the session transitions to `CONNECTED`.
 //! 4. Repeated failures are subject to exponential lockout starting after 5 attempts.
 
@@ -80,14 +80,14 @@ impl PairingState {
     }
 }
 
-/// Host SPAKE2+ pairing handler.
+/// Host SPAKE2 pairing handler.
 ///
 /// Manages the full pairing ceremony state: PIN lifecycle, failure counting,
 /// exponential lockout, and keychain credential persistence.
 ///
 /// This type is cheap to clone (the inner state is `Arc`-wrapped) and is
 /// designed to be shared between the UI layer (which shows the PIN) and the
-/// network control task (which runs the SPAKE2+ exchange).
+/// network control task (which runs the SPAKE2 exchange).
 #[derive(Clone)]
 pub struct PairingHandler {
     state: Arc<Mutex<PairingState>>,
@@ -186,7 +186,7 @@ impl PairingHandler {
         Self::check_lockout_inner(&guard).is_err()
     }
 
-    /// Verifies a PIN submitted by the viewer during the SPAKE2+ handshake.
+    /// Verifies a PIN submitted by the viewer during the SPAKE2 handshake.
     ///
     /// On success, a `PairingEntry` built from the provided token bytes is written to
     /// the platform Keychain and `Ok(())` is returned.  The active PIN is cleared so

@@ -1,6 +1,6 @@
-//! Viewer SPAKE2+ pairing prover client (`renderd-viewer/src/pairing/prover.rs`).
+//! Viewer SPAKE2 pairing prover client (`renderd-viewer/src/pairing/prover.rs`).
 //!
-//! Manages PIN entry, SPAKE2+ key derivation via `renderd-crypto`, and persisting derived `PairToken`
+//! Manages PIN entry, SPAKE2 key derivation via `renderd-crypto`, and persisting derived `PairToken`
 //! to platform credential manager (`renderd-keychain`) (RFC-0002 §9.2).
 
 use renderd_crypto::{derive_pair_token, PairToken};
@@ -15,8 +15,8 @@ pub enum ViewerPairingError {
     #[error("invalid PIN format: must be 6 digits")]
     InvalidPinFormat,
 
-    /// SPAKE2+ pairing verification failed.
-    #[error("SPAKE2+ pairing verification failed: {0}")]
+    /// SPAKE2 pairing verification failed.
+    #[error("SPAKE2 pairing verification failed: {0}")]
     VerificationFailed(String),
 
     /// Credential store save failed.
@@ -61,7 +61,7 @@ impl ViewerPairingClient {
         }
     }
 
-    /// Derives the SPAKE2+ pair token for the provided PIN and host ID.
+    /// Derives the SPAKE2 pair token for the provided PIN and host ID.
     ///
     /// # Errors
     /// Returns [`ViewerPairingError::InvalidPinFormat`] if PIN is invalid.

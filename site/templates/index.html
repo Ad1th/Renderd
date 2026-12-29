@@ -240,7 +240,7 @@
   <div class="sec-grid">
     <div>
       <h2 id="h-sec" class="h2 h2-big">Between your two computers.</h2>
-      <p class="sec-text">Every session is encrypted with TLS&nbsp;1.3 inside QUIC, and there is no Renderd server for your screen to pass through. Pairing uses SPAKE2+ (RFC&nbsp;9382), so a PIN proves both computers are yours without the PIN crossing the network.<sup><a href="#n5" id="r5">5</a></sup></p>
+      <p class="sec-text">Every session is encrypted with TLS&nbsp;1.3 inside QUIC, and there is no Renderd server for your screen to pass through. Pairing uses SPAKE2, so a PIN proves both computers are yours without the PIN crossing the network.<sup><a href="#n5" id="r5">5</a></sup></p>
       <p class="sec-text"><b>Know this first.</b> Version 1.4 asks each new computer for a PIN. Version 1.3 and earlier did not when you shared the picture alone, so anyone on the same network could open it. If you share your screen with one of those, <a href="/download/">update it</a>.</p>
     </div>
     <figure class="pin" aria-labelledby="fig3">
@@ -307,7 +307,7 @@
     <li id="n2">Default frame rate: <code>target_fps = 60</code> in <a href="{{ repo }}/blob/main/templates/renderd-host.default.toml">renderd-host.default.toml</a>. <a href="#r2" aria-label="Back to the text">&#8617;</a></li>
     <li id="n3">Adaptive bitrate, resend and resolution steps: <a href="{{ repo }}/blob/main/CHANGELOG.md">CHANGELOG.md</a>, version 1.0.0. <a href="#r3" aria-label="Back to the text">&#8617;</a></li>
     <li id="n4">Roadmap: <a href="{{ repo }}#project-feature-roadmap">README, Project Feature Roadmap</a>. <a href="#r4" aria-label="Back to the text">&#8617;</a></li>
-    <li id="n5">Pairing and keys: <a href="{{ repo }}/blob/main/crates/renderd-crypto/src/lib.rs">renderd-crypto</a>, <a href="{{ repo }}/blob/main/SECURITY.md">SECURITY.md</a>, <a href="{{ repo }}/blob/main/docs/CRYPTO-AUDIT.md">CRYPTO-AUDIT.md</a>. <a href="#r5" aria-label="Back to the text">&#8617;</a></li>
+    <li id="n5">Pairing and keys: <a href="{{ repo }}/blob/main/crates/renderd-crypto/src/auth.rs">renderd-crypto/src/auth.rs</a>, <a href="{{ repo }}/blob/main/SECURITY.md">SECURITY.md</a>. <a href="#r5" aria-label="Back to the text">&#8617;</a></li>
   </ol>
 </section>
 {% endblock content %}

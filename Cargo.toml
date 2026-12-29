@@ -32,7 +32,7 @@ rust-version = "1.90"
 license      = "MIT"
 authors      = ["Renderd Contributors"]
 repository   = "https://github.com/Ad1th/renderd"
-homepage     = "https://renderd.dev"
+homepage     = "https://renderd.adith.xyz"
 
 [workspace.dependencies]
 # Internal crates

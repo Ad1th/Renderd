@@ -55,7 +55,7 @@
 
 - name: "crate: renderd-crypto"
   color: "0052cc"
-  description: "Affects Noise Protocol and AES-256-GCM crypto crate"
+  description: "Affects SPAKE2 pairing and key derivation"
 
 - name: "crate: renderd-vt-sys"
   color: "b60205"

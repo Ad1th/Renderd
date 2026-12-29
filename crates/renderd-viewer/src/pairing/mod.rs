@@ -1,4 +1,4 @@
-//! Viewer SPAKE2+ pairing subsystem module (`renderd-viewer/src/pairing/`).
+//! Viewer SPAKE2 pairing subsystem module (`renderd-viewer/src/pairing/`).
 
 pub mod credentials;
 pub mod prover;

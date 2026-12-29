@@ -425,6 +425,10 @@ The `mdns-sd` pure-Rust crate is **not used on macOS**. On macOS, mDNSResponder 
 
 ### 8.2 Secure Pairing (SPAKE2+, RFC 9382)
 
+> **As built:** Renderd uses SPAKE2 (the `spake2` crate, Ed25519 group), bound to the TLS session,
+> and certificates are not derived from the pair token. [SECURITY.md](../SECURITY.md) describes what
+> ships. The rest of this section is the original design.
+
 Pairing is a one-time ceremony that establishes mutual authentication between a specific host and a specific viewer. The result is a long-lived Pair Token stored in the system keychain on both sides.
 
 **Protocol:** SPAKE2+ as specified in **RFC 9382** (published August 2023). SPAKE2+ provides:
