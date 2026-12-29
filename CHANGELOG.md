@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Update the computer that shows the picture.** From 1.2 to 1.4, someone on your network could pose
+as the computer you connect to and skip the PIN. They could then receive what you typed in the
+viewer window, and your clipboard or files if you had turned those on. A screen you share was not
+exposed.
+
+### Security
+- **The viewer refuses a host that skips pairing.** A real host asks for a PIN or checks the saved
+  pairing before it turns on control, clipboard, files or sound. The viewer took those from a host
+  that did neither.
+
 ### Fixed
 - **A failed connection no longer stops the host from accepting others.** A viewer that gave up
   halfway, for example while the host was restarting, held up every viewer after it, and then the

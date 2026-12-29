@@ -137,6 +137,7 @@ impl ViewerControlClient {
             .await
             .map_err(|e| ViewerError::Network(format!("Failed to read SessionConfig: {e}")))?;
 
+        let mut paired = false;
         if let Some(Payload::AuthChallenge(challenge)) = &config_env.payload {
             let Some(auth) = &self.auth else {
                 return Err(ViewerError::Network(
@@ -155,6 +156,7 @@ impl ViewerControlClient {
             )
             .await
             .map_err(|e| ViewerError::Network(e.to_string()))?;
+            paired = true;
             config_env = recv_control(&mut recv_stream)
                 .await
                 .map_err(|e| ViewerError::Network(format!("Failed to read SessionConfig: {e}")))?;
@@ -180,6 +182,16 @@ impl ViewerControlClient {
             .validate()
             .map_err(|e| ViewerError::Network(format!("Received invalid SessionConfig: {e}")))?;
 
+        // A real host pairs before it turns any of these on. One that skips
+        // that is not the host the user meant, and would get what they type.
+        if !paired && shares_more_than_picture(&config) {
+            return Err(ViewerError::Network(
+                "the host turned on control, clipboard, files or audio without pairing; \
+                 the connection may be intercepted"
+                    .to_string(),
+            ));
+        }
+
         tracing::info!(
             codec = %config.selected_codec,
             width = config.width,
@@ -191,6 +203,11 @@ impl ViewerControlClient {
 
         Ok((hello, config, send_stream, recv_stream))
     }
+}
+
+/// Whether the host turned on anything besides showing its screen.
+const fn shares_more_than_picture(config: &SessionConfig) -> bool {
+    config.input_enabled || config.clipboard_enabled || config.files_enabled || config.audio_enabled
 }
 
 /// What the host control reader dropped, for logs and tests.
