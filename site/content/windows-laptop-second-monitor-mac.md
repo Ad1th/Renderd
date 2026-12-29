@@ -42,4 +42,4 @@ You can now drag windows from the Mac onto the laptop. It is an extra display, n
 - **Duet Display** is a paid app with an account. It suits you if you want one product across phones, tablets and computers.
 - **Deskreen** shows the Mac in a web browser, so the laptop needs no app. A true extra display needs a dummy display plug.
 - **AirPlay receiver apps** for Windows can mirror or extend a Mac. Many are paid.
-- **spacedesk** does not fit here. Its main computer has to run Windows.
+- **spacedesk** has a Mac version in beta, for macOS 14.4 or later.
