@@ -722,7 +722,7 @@ rust-version = "1.80"        # MSRV; updated each release cycle
 license     = "MIT"
 authors     = ["Renderd Contributors"]
 repository  = "https://github.com/Ad1th/renderd"
-homepage    = "https://renderd.dev"
+homepage    = "https://renderd.adith.xyz"
 
 # All internal dependency versions are declared here once.
 # Crates reference them as: renderd-proto = { workspace = true }
@@ -1583,9 +1583,8 @@ The `docs/` folder contains RFC documents and this engineering spec. All documen
 
 ### 16.5 Documentation Deployment
 
-`docs.yml` workflow builds rustdoc for all crates and deploys to GitHub Pages at
-`https://renderd.dev/docs/`. Coverage report is included. The workflow runs on every
-push to `main`.
+The site build (`site/build.sh`) adds rustdoc to the site at `/api/`. If the rustdoc step fails,
+the site ships without it. Vercel runs the build on every push to `main`.
 
 ---
 
@@ -2173,16 +2172,15 @@ The following contributions will not be accepted:
 Do **not** open a public GitHub issue for security vulnerabilities. Follow the process
 in `SECURITY.md`:
 
-1. Email `security@renderd.dev` with subject: `[SECURITY] <brief description>`.
-2. Use the PGP key published at `https://renderd.dev/security.asc`.
-3. Include: affected version(s), reproduction steps, and your assessment of severity.
-4. Maintainers will respond within 48 hours with a remediation timeline.
-5. CVE assignment and public disclosure occur after the patch is released.
+1. Open a [private report](https://github.com/Ad1th/Renderd/security/advisories/new) on GitHub.
+2. Include: affected version(s), reproduction steps, and your assessment of severity.
+3. Maintainers will respond within 48 hours with a remediation timeline.
+4. CVE assignment and public disclosure occur after the patch is released.
 
 ### 21.8 Code of Conduct
 
 Renderd adopts the Contributor Covenant v2.1. All contributors are expected to abide
-by it. Reports of violations go to `conduct@renderd.dev`.
+by it. Reports of violations go to the maintainers.
 
 ---
 
