@@ -9,7 +9,7 @@ pub const FLAG_FIRST_FRAG: u8 = 0b0000_0010;
 /// Bit 2: Fragment is the last fragment of a frame.
 pub const FLAG_LAST_FRAG: u8 = 0b0000_0100;
 
-/// Bit 3: Payload is encrypted with AES-256-GCM.
+/// Bit 3: Reserved for payload encryption. Nothing sets it: QUIC encrypts every datagram.
 pub const FLAG_ENCRYPTED: u8 = 0b0000_1000;
 
 /// Type-safe wrapper over raw 8-bit fragment header flags.

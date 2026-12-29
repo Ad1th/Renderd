@@ -1,4 +1,4 @@
-//! `SPAKE2+` pairing, `HKDF` key derivation, `TLS` cert generation, and CSPRNG helpers.
+//! `SPAKE2` pairing, `HKDF` key derivation, and CSPRNG helpers.
 
 pub mod auth;
 
@@ -97,7 +97,7 @@ impl PartialEq for SessionKey {
 /// 6-digit PIN carries roughly 20 bits of entropy, so this token must never be exposed
 /// to an offline guessing attack — it is only safe as an input to an online ceremony
 /// that is rate-limited and locked out after a handful of failures, and to a balanced
-/// PAKE (SPAKE2+) that never reveals a PIN-derived value to the network.
+/// PAKE (SPAKE2) that never reveals a PIN-derived value to the network.
 ///
 /// # Panics
 ///

@@ -21,7 +21,7 @@ pub struct PairingEntry {
     /// Viewer UUID.
     pub viewer_id: Uuid,
 
-    /// 32-byte secret Pair Token derived during SPAKE2+ pairing.
+    /// 32-byte secret Pair Token derived during SPAKE2 pairing.
     pub pair_token: Vec<u8>,
 
     /// UNIX timestamp (seconds) when pairing ceremony was completed.

@@ -25,7 +25,7 @@ pub enum SessionState {
     /// No viewer is connected; host is listening for incoming connections.
     #[default]
     Idle,
-    /// A viewer has connected and SPAKE2+ pairing is in progress.
+    /// A viewer has connected and SPAKE2 pairing is in progress.
     Pairing,
     /// Pairing completed; viewer is authenticated and the control channel is established.
     Connected {
@@ -169,7 +169,7 @@ impl HostSession {
 
     /// Transitions from [`SessionState::Idle`] or [`SessionState::Pairing`] to [`SessionState::Connected`].
     ///
-    /// Called once Stream 0 negotiation or SPAKE2+ pairing succeeds and viewer identity is established.
+    /// Called once Stream 0 negotiation or SPAKE2 pairing succeeds and viewer identity is established.
     ///
     /// # Errors
     /// Returns [`SessionError::InvalidTransition`] if session is not in `Idle` or `Pairing`.

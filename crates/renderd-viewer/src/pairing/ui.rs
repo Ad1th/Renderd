@@ -1,6 +1,6 @@
 //! Viewer pairing UI controller (`renderd-viewer/src/pairing/ui.rs`).
 //!
-//! Coordinates user PIN entry, SPAKE2+ prover execution via [`ViewerPairingClient`],
+//! Coordinates user PIN entry, SPAKE2 prover execution via [`ViewerPairingClient`],
 //! and state representation (`Prompting`, `Verifying`, `Success`, `Failed`).
 
 use std::sync::{Arc, Mutex};
