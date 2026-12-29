@@ -1,11 +1,11 @@
 +++
 title = "Second monitor apps compared: spacedesk, Deskreen, DeskIn, Duet"
-description = "Which app turns a laptop, tablet or phone into a second monitor? Thirteen apps and three built-in options compared by price, by the computers they work from and by what can be the second screen."
+description = "Which app turns a laptop, tablet or phone into a second monitor? Fifteen apps and three built-in options compared by price, by the computers they work from and by what can be the second screen."
 date = 2026-12-30
 template = "guide.html"
 
 [extra]
-rail = "Sixteen ways to do it"
+rail = "Eighteen ways to do it"
 heading = "Second monitor apps, compared."
 lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on it. Where another app suits you better, the page says so."
 +++
@@ -16,12 +16,12 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 |---|---|
 | An iPad as a second screen for a Mac | Sidecar, built into macOS |
 | An iPhone, an older iPad or an Android tablet for a Mac | OpenDisplay or BetterCast |
-| A Windows laptop as a second screen for a Mac | Renderd ([how](/windows-laptop-second-monitor-mac/)), Osplay or BetterCast |
-| A Mac as a second screen for a Windows PC | Osplay or Renderd |
+| A Windows laptop as a second screen for a Mac | Renderd ([how](/windows-laptop-second-monitor-mac/)), Osplay, BetterCast or DeskJoin Screen |
+| A Mac as a second screen for a Windows PC | Osplay, DeskJoin Screen or Renderd |
 | Another Mac as a second screen for a Mac | AirPlay to Mac, or OpenDisplay if one of them is older |
 | A phone or tablet as a second screen for a Windows PC | spacedesk, or EternalMonitor for an iPad or iPhone |
 | A second Windows laptop for a Windows PC | Wireless Display, built into Windows, then spacedesk, Osplay or Renderd |
-| Any laptop as a second screen for Linux | Renderd on GNOME or KDE Plasma, OpenDisplay on Hyprland, or Mirror Hall between two Linux computers |
+| Any laptop as a second screen for Linux | Remio, Renderd on GNOME or KDE Plasma (new), OpenDisplay on Hyprland, or Mirror Hall between two Linux computers |
 | An Android tablet as a second screen for Linux | Orbiscreen |
 | Your screen in a web browser on another device | Deskreen |
 | Games from another computer | Sunshine with Moonlight |
@@ -34,6 +34,8 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 | [OpenDisplay](https://github.com/peetzweg/opendisplay) | Free, open source | Mac, Linux, Windows (beta) | iPhone, iPad, Android, Mac, Linux, Windows (beta) |
 | [BetterCast](https://github.com/StephenLovino/BetterCast) | Free, open source | Mac, Windows (beta) | iPhone, iPad, Android, Mac, Windows, Linux |
 | [Osplay](https://github.com/akinalpfdn/osplay) | Free, open source | Mac, Windows | Mac, Windows, iPad, Android |
+| [DeskJoin Screen](https://deskjoin.app/screen/) | Free | Mac, Windows | Mac, Windows, iPad, Android |
+| [Remio](https://remio.net/second-display) | Free for one extra screen, then from $1.99 a month | Mac with Apple Silicon, Windows, Linux | iPhone, iPad, Android, Mac, Windows, Linux |
 | [EternalMonitor](https://github.com/sidebandstudio/EternalMonitor) | Free, open source | Windows, Mac with Apple Silicon | iPad, iPhone |
 | [Orbiscreen](https://github.com/shadow-x78/orbiscreen) | Free, open source | Linux | Android, web browser |
 | [Deskreen](https://deskreen.com) | Free, open source, with a paid Pro version | Mac, Windows, Linux | Anything with a web browser |
@@ -49,13 +51,17 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 
 ## What to know about each
 
-**Renderd** gives a Mac a real extra display with nothing else to install. To extend Windows you add the free Virtual Display Driver, and Linux needs a recent GNOME or KDE Plasma; otherwise it mirrors. Every session is encrypted, and a new computer has to enter a PIN. Mouse and keyboard control, the clipboard, files and sound are optional. It is not for you if the spare screen is a phone or tablet, if a Mac has an Intel chip, or if you want touch, a pen or two extra screens. It is also new: Apple and Microsoft have not signed it, so [the first start takes an extra step](/download/#first-run), and there is no measured delay figure yet.
+**Renderd** gives a Mac a real extra display with nothing else to install. To extend Windows you add the free Virtual Display Driver, and Linux needs a recent GNOME or KDE Plasma; otherwise it mirrors. Every session is encrypted, and a new computer has to enter a PIN. Mouse and keyboard control, the clipboard, files and sound are optional. It is not for you if the spare screen is a phone or tablet, if a Mac has an Intel chip, or if you want touch, a pen or two extra screens. It is also new: Apple and Microsoft have not signed it, so [the first start takes an extra step](/download/#first-run), and there is no measured delay figure yet. Sharing from Linux is the least proven part. The automatic tests send a test picture, not a real desktop.
 
 **OpenDisplay** is strongest on Apple devices, and has about 7,200 stars on GitHub. It works over a USB cable as well as Wi-Fi and takes touch input. It has no sound, and [its makers say](https://peetzweg.github.io/opendisplay/privacy.html) that the picture is not encrypted over Wi-Fi yet. Its Windows apps are betas.
 
 **BetterCast** sends a Mac's screen to almost any device, to several at once, with sound. A Linux computer can be the second screen but not the main one.
 
 **Osplay** goes from Mac to Windows and back, with sound, and can use every monitor the other computer has. On Windows its installer adds the display driver for you. It has no Linux version, and leaves out mouse and keyboard input on purpose. It needs macOS 14 or later.
+
+**DeskJoin Screen** goes both ways between Mac and Windows, and to an iPad or an Android tablet, without an account. It also runs on Intel Macs, and brings its own display driver for Windows. It has no Linux version, and the second screen sends no mouse or keyboard input back.
+
+**Remio** is a remote desktop app with a second display built in. One extra screen for each computer is free, and the paid version allows three. It works from Linux on GNOME, KDE Plasma 6.8 or later, Sway and Hyprland. On a Mac it needs macOS 15 or later.
 
 **EternalMonitor** is for an iPad or iPhone, over Wi-Fi or USB. Its Windows installer is signed.
 
@@ -81,11 +87,11 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 
 ### Is there a free alternative to DeskIn for a second screen?
 
-Yes. DeskIn's free plan does not extend or mirror a screen. From a Mac, Renderd, OpenDisplay, BetterCast and Osplay do it for free. From a Windows PC, try Wireless Display first, then spacedesk or Osplay. From Linux, try Renderd on GNOME or KDE Plasma.
+Yes. DeskIn's free plan does not extend or mirror a screen. From a Mac, Renderd, OpenDisplay, BetterCast, Osplay and DeskJoin Screen do it for free. From a Windows PC, try Wireless Display first, then spacedesk, Osplay or DeskJoin Screen. From Linux, try Remio, or Renderd on GNOME or KDE Plasma.
 
 ### Can Deskreen extend the screen without a dummy plug?
 
-Not on its own. It shows a screen you already have, so the extra one has to come from somewhere else. On a Mac the free app [DeskPad](https://github.com/Stengo/DeskPad) adds a virtual screen that Deskreen can show, and on Windows the free [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) does the same. Renderd, OpenDisplay, BetterCast and Osplay make their own extra display on a Mac.
+Not on its own. It shows a screen you already have, so the extra one has to come from somewhere else. On a Mac the free app [DeskPad](https://github.com/Stengo/DeskPad) adds a virtual screen that Deskreen can show, and on Windows the free [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) does the same. Renderd, OpenDisplay, BetterCast, Osplay and DeskJoin Screen make their own extra display on a Mac.
 
 ### Can I join two laptops with an HDMI cable?
 
@@ -93,7 +99,7 @@ No. The HDMI port on a laptop only sends a picture out, so two of them have noth
 
 ### Which of these work with Linux?
 
-Renderd, OpenDisplay, Mirror Hall, Orbiscreen and Deskreen can start from a Linux computer. A Linux computer can also be the second screen in Renderd, OpenDisplay, BetterCast, Mirror Hall and, through its browser, Deskreen.
+Remio, Renderd, OpenDisplay, Mirror Hall, Orbiscreen and Deskreen can start from a Linux computer. GNOME can also add a screen for a Remote Desktop connection without another app: set `screen-share-mode` to `extend` under `org.gnome.desktop.remote-desktop.rdp`. A Linux computer can be the second screen in Remio, Renderd, OpenDisplay, BetterCast, Mirror Hall and, through its browser, Deskreen.
 
 ## How this was checked
 

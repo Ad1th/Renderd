@@ -42,6 +42,7 @@ You can now drag windows from the Mac onto the laptop. It is an extra display, n
 [All of them side by side](/second-monitor-apps-compared/), or in short:
 
 - **BetterCast**, **OpenDisplay** and **Osplay** are free and open source too. OpenDisplay's Windows app is a beta.
+- **DeskJoin Screen** is free too, and also runs on Intel Macs.
 - **Duet Display** is a paid app with an account. It suits you if you want one product across phones, tablets and computers.
 - **Deskreen** shows the Mac in a web browser, so the laptop needs no app. A true extra display needs a dummy display plug.
 - **AirPlay receiver apps** for Windows can mirror or extend a Mac. Many are paid.
