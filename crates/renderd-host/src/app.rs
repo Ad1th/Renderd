@@ -675,7 +675,7 @@ impl HostApp {
                             // Tear the session down when the viewer goes away. Without this
                             // the sender task outlives the connection forever and the host
                             // stays in STREAMING, refusing every later viewer.
-                            let reason = conn.closed().await;
+                            let reason = renderd_net::closed_or_silent(&conn).await;
                             shutdown_flag.store(true, std::sync::atomic::Ordering::Relaxed);
                             drop(control_tx);
                             // Stopping capture joins its thread.

@@ -9,10 +9,14 @@
 #
 # Usage: tools/e2e-linux/run.sh [--bin-dir DIR] [--codec h264|hevc|auto]
 #                               [--renderer auto|soft] [--seconds N]
-#                               [--restart-host]
+#                               [--restart-host | --pause-host]
 #
 # --restart-host stops the host during the stream and starts it again at the
 # same address. The viewer must then come back on its own.
+#
+# --pause-host freezes the host for 4 s, which looks like a pulled cable: no
+# packet and no goodbye. The viewer must notice within 3 s, say so over the
+# picture, and come back on its own.
 #
 # Needs: xvfb-run (package xvfb). For the GPU presenter without a GPU, a
 # software Vulkan or OpenGL driver (package mesa-vulkan-drivers).
@@ -23,6 +27,7 @@ codec="h264"
 renderer="soft"
 seconds=12
 restart_host=0
+pause_host=0
 port="${RENDERD_E2E_PORT:-47533}"
 
 while [ $# -gt 0 ]; do
@@ -32,7 +37,8 @@ while [ $# -gt 0 ]; do
     --renderer) renderer="$2"; shift 2 ;;
     --seconds) seconds="$2"; shift 2 ;;
     --restart-host) restart_host=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --pause-host) pause_host=1; shift ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -123,7 +129,25 @@ if [ "$started" -eq 1 ] && [ "$restart_host" -eq 1 ]; then
   wait "$host_pid" 2>/dev/null || true
   sleep 3
   start_host
-  # The viewer notices a silent host after the 10 s idle timeout.
+  # The viewer notices a silent host after 2 s.
+  for _ in $(seq 1 300); do
+    [ "$(grep -c "Stream 0 handshake completed" "$viewer_log")" -ge 2 ] && break
+    sleep 0.1
+  done
+fi
+if [ "$started" -eq 1 ] && [ "$pause_host" -eq 1 ]; then
+  sleep 3
+  echo "Freezing the host for 4 s"
+  kill -STOP "$host_pid"
+  sleep 3
+  if ! grep "Reconnecting message changed" "$viewer_log" | tail -n 1 | grep -q '"visible":true'; then
+    kill -CONT "$host_pid"
+    echo "FAIL: 3 s after the link went silent, the viewer had not said so"
+    tail -n 40 "$viewer_log"
+    exit 1
+  fi
+  sleep 1
+  kill -CONT "$host_pid"
   for _ in $(seq 1 300); do
     [ "$(grep -c "Stream 0 handshake completed" "$viewer_log")" -ge 2 ] && break
     sleep 0.1
@@ -139,10 +163,10 @@ kill -TERM "$viewer_pid" 2>/dev/null || true
 wait "$viewer_pid" 2>/dev/null || true
 
 status=0
-python3 - "$host_log" "$viewer_log" "$codec" "$restart_host" <<'PY' || status=$?
+python3 - "$host_log" "$viewer_log" "$codec" "$((restart_host + pause_host))" <<'PY' || status=$?
 import json, sys
 
-host_log, viewer_log, codec, restart_host = sys.argv[1:5]
+host_log, viewer_log, codec, dropped = sys.argv[1:5]
 
 def records(path):
     out = []
@@ -175,11 +199,14 @@ def as_float(value):
         return 0.0
 
 problems = []
-if restart_host == "1":
+if dropped != "0":
     # Only what happens after the second handshake counts.
     starts = [i for i, r in enumerate(viewer) if "Stream 0 handshake completed" in r["message"]]
     if len(starts) < 2:
-        problems.append("the viewer did not reconnect after the host restarted")
+        problems.append("the viewer did not reconnect after the link dropped")
+    message = [r for r in viewer if "Reconnecting message changed" in r["message"]]
+    if not message or str(message[-1].get("visible")).lower() != "false":
+        problems.append("the reconnecting message did not go up and come down again")
     viewer = viewer[starts[-1]:] if starts else viewer
 handshake = first(viewer, "Stream 0 handshake completed")
 if handshake is None:

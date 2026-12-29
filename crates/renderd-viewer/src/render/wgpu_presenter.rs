@@ -550,12 +550,51 @@ impl FramePipeline {
 
     /// Records a pass that clears `target` to black and draws the current
     /// frame into its aspect-fit rectangle.
-    #[allow(clippy::cast_precision_loss)]
     pub fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         target_size: (u32, u32),
+    ) {
+        let placed = self
+            .source
+            .as_ref()
+            .map(|source| frame_viewport((source.width, source.height), target_size));
+        self.record(
+            encoder,
+            target,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            placed,
+        );
+    }
+
+    /// Records a pass that draws the current picture at its own size over the
+    /// middle of what `target` already holds, if it fits.
+    pub fn encode_over(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        target_size: (u32, u32),
+    ) {
+        let placed = self.source.as_ref().and_then(|source| {
+            let size = (source.width, source.height);
+            let (x, y) = crate::ui::overlay::centred(size, target_size)?;
+            Some(((x, y, size.0, size.1), true))
+        });
+        if placed.is_some() {
+            self.record(encoder, target, wgpu::LoadOp::Load, placed);
+        }
+    }
+
+    /// Records a pass that draws the current picture into the rectangle in
+    /// `placed`, sampled exactly when the flag beside it says it is unscaled.
+    #[allow(clippy::cast_precision_loss)]
+    fn record(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+        placed: Option<((u32, u32, u32, u32), bool)>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("renderd present"),
@@ -564,7 +603,7 @@ impl FramePipeline {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -573,10 +612,9 @@ impl FramePipeline {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let Some(source) = self.source.as_ref() else {
+        let (Some(source), Some(((x, y, w, h), unscaled))) = (self.source.as_ref(), placed) else {
             return;
         };
-        let ((x, y, w, h), unscaled) = frame_viewport((source.width, source.height), target_size);
         let bind_group = if unscaled {
             &source.nearest
         } else {
@@ -601,6 +639,8 @@ struct Gpu {
     /// The format the presenter renders through (see [`choose_surface_format`]).
     view_format: wgpu::TextureFormat,
     pipeline: FramePipeline,
+    /// Holds the overlay picture while there is one.
+    overlay: Option<FramePipeline>,
 }
 
 /// A frame recorded by `render_frame`, waiting for `present`.
@@ -771,8 +811,11 @@ impl WgpuPresenter {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("renderd present"),
             });
-        gpu.pipeline
-            .encode(&mut encoder, &view, (gpu.config.width, gpu.config.height));
+        let target = (gpu.config.width, gpu.config.height);
+        gpu.pipeline.encode(&mut encoder, &view, target);
+        if let Some(overlay) = &gpu.overlay {
+            overlay.encode_over(&mut encoder, &view, target);
+        }
         self.pending = Some(Pending {
             texture,
             commands: encoder.finish(),
@@ -859,6 +902,7 @@ impl Renderer for WgpuPresenter {
             config,
             view_format,
             pipeline,
+            overlay: None,
         });
         self.size = initial_size;
         self.configure();
@@ -905,6 +949,22 @@ impl Renderer for WgpuPresenter {
         };
         gpu.pipeline.upload(&gpu.device, &gpu.queue, frame)?;
         self.draw()
+    }
+
+    fn set_overlay(&mut self, picture: Option<DecodedFrame>) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        gpu.overlay = picture.and_then(|picture| {
+            let mut overlay = FramePipeline::new(&gpu.device, gpu.view_format);
+            match overlay.upload(&gpu.device, &gpu.queue, &picture) {
+                Ok(()) => Some(overlay),
+                Err(e) => {
+                    tracing::warn!("Overlay not shown: {e}");
+                    None
+                }
+            }
+        });
     }
 
     fn present(&mut self) -> Result<(), ViewerError> {
@@ -1129,6 +1189,18 @@ mod tests {
         width: u32,
         height: u32,
     ) -> Vec<u32> {
+        render_with_overlay(device, queue, pipeline, frame, None, (width, height))
+    }
+
+    /// [`render_offscreen`], with `overlay`'s picture drawn over the middle.
+    fn render_with_overlay(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipeline: &mut FramePipeline,
+        frame: &DecodedFrame,
+        overlay: Option<&FramePipeline>,
+        (width, height): (u32, u32),
+    ) -> Vec<u32> {
         pipeline.upload(device, queue, frame).expect("upload");
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("renderd test target"),
@@ -1155,6 +1227,9 @@ mod tests {
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         pipeline.encode(&mut encoder, &view, (width, height));
+        if let Some(overlay) = overlay {
+            overlay.encode_over(&mut encoder, &view, (width, height));
+        }
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target,
@@ -1358,6 +1433,38 @@ mod tests {
         let coords = (0..8).flat_map(|y| (0..8).map(move |x| (x, y)));
         for (got, (x, y)) in pixels.iter().zip(coords) {
             assert_close(*got, soft_pixel(&frame, x, y), 1, "nv12 after bgra");
+        }
+    }
+
+    /// The reconnecting message covers the middle and leaves the rest alone.
+    #[test]
+    #[ignore = "needs a wgpu adapter (for example Mesa lavapipe)"]
+    fn test_gpu_overlay_covers_only_the_middle() {
+        let (device, queue) = headless_device();
+        let solid = |width: u32, height: u32, pixel: [u8; 4]| DecodedFrame {
+            format: PixelFormat::Bgra8,
+            ..nv12_frame(width, height, pixel.repeat((width * height) as usize))
+        };
+        let new_pipeline = || FramePipeline::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let mut overlay = new_pipeline();
+        overlay
+            .upload(&device, &queue, &solid(4, 2, [9, 8, 7, 255]))
+            .expect("upload");
+        let mut picture = new_pipeline();
+        let below = solid(10, 6, [1, 2, 3, 255]);
+        let pixels = render_with_overlay(
+            &device,
+            &queue,
+            &mut picture,
+            &below,
+            Some(&overlay),
+            (10, 6),
+        );
+        for (i, got) in pixels.iter().enumerate() {
+            let (x, y) = (i % 10, i / 10);
+            let covered = (3..7).contains(&x) && (2..4).contains(&y);
+            let want = if covered { 0xFF07_0809 } else { 0xFF03_0201 };
+            assert_eq!(*got, want, "pixel {x},{y}");
         }
     }
 

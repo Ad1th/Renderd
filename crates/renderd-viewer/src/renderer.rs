@@ -50,6 +50,10 @@ pub trait Renderer: Send + Sync {
     /// Returns [`ViewerError::Renderer`] if presentation fails.
     fn present(&mut self) -> Result<(), ViewerError>;
 
+    /// Sets a small BGRA picture to draw over the middle of every frame from
+    /// the next [`Self::render_frame`] on, or removes it.
+    fn set_overlay(&mut self, _picture: Option<DecodedFrame>) {}
+
     /// Shuts down the graphics renderer and releases GPU resources.
     ///
     /// # Errors
@@ -58,6 +62,21 @@ pub trait Renderer: Send + Sync {
 }
 
 static SOFT_RENDER_LOG_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Copies the overlay picture over the middle of a `width` x `height` buffer,
+/// or does nothing when it does not fit.
+fn blit_overlay(overlay: &DecodedFrame, dest: &mut [u32], width: u32, height: u32) {
+    let size = (overlay.width, overlay.height);
+    let Some((x, y)) = crate::ui::overlay::centred(size, (width, height)) else {
+        return;
+    };
+    let rows = overlay.buffer.chunks_exact(size.0 as usize * 4);
+    for (row, dest_row) in rows.zip(dest.chunks_exact_mut(width as usize).skip(y as usize)) {
+        for (d, s) in dest_row[x as usize..].iter_mut().zip(row.chunks_exact(4)) {
+            *d = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+        }
+    }
+}
 
 /// Nearest-neighbour scale of a BGRA frame into a sub-rectangle of `dest`.
 ///
@@ -303,6 +322,7 @@ pub struct SoftRenderer {
     >,
     initialized: bool,
     size: ViewportSize,
+    overlay: Option<DecodedFrame>,
 }
 
 impl Debug for SoftRenderer {
@@ -331,6 +351,7 @@ impl SoftRenderer {
                 width: 0,
                 height: 0,
             },
+            overlay: None,
         }
     }
 }
@@ -485,6 +506,10 @@ impl Renderer for SoftRenderer {
             }
         }
 
+        if let Some(overlay) = &self.overlay {
+            blit_overlay(overlay, &mut dest[..total_dest_pixels], target_w, target_h);
+        }
+
         let count = SOFT_RENDER_LOG_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         if count <= 3 || count % 600 == 0 {
             tracing::info!(
@@ -499,6 +524,10 @@ impl Renderer for SoftRenderer {
 
         let _ = buffer.present();
         Ok(())
+    }
+
+    fn set_overlay(&mut self, picture: Option<DecodedFrame>) {
+        self.overlay = picture;
     }
 
     fn present(&mut self) -> Result<(), ViewerError> {
@@ -591,6 +620,30 @@ impl Renderer for NullRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_overlay_covers_only_the_middle() {
+        let overlay = DecodedFrame {
+            frame_id: 0,
+            pts_ns: 0,
+            width: 2,
+            height: 1,
+            format: PixelFormat::Bgra8,
+            buffer: vec![1, 2, 3, 0xFF, 4, 5, 6, 0xFF],
+            decode_duration: std::time::Duration::ZERO,
+            gpu: None,
+        };
+        let mut dest = vec![0u32; 4 * 3];
+        blit_overlay(&overlay, &mut dest, 4, 3);
+        let mut expected = vec![0u32; 4 * 3];
+        expected[5] = 0xFF03_0201;
+        expected[6] = 0xFF06_0504;
+        assert_eq!(dest, expected);
+
+        let mut narrow = vec![0u32; 3];
+        blit_overlay(&overlay, &mut narrow, 1, 3);
+        assert_eq!(narrow, vec![0u32; 3]);
+    }
 
     #[test]
     fn test_null_renderer_lifecycle() {

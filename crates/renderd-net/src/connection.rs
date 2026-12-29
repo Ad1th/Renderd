@@ -15,6 +15,42 @@ impl QuicConnectionExt for Connection {
     }
 }
 
+/// How often [`closed_or_silent`] looks, and how many looks in a row must find
+/// nothing new: two seconds of silence. Looks are counted rather than timed, so
+/// a stall of this process is not taken for a stall of the link.
+const SILENCE_POLL: Duration = Duration::from_millis(100);
+const SILENT_POLLS: u32 = 20;
+
+/// Waits until `conn` closes, and closes it once nothing arrives for two
+/// seconds.
+///
+/// A pulled cable or a changed address sends no goodbye, and the QUIC idle
+/// timeout has to stay long enough to set up a connection through a router.
+/// Only a running session uses this. Its keep-alive makes any peer, also one
+/// of an older version, answer every [`crate::transport::KEEP_ALIVE`].
+pub async fn closed_or_silent(conn: &Connection) -> quinn::ConnectionError {
+    let silent = async {
+        let mut poll = tokio::time::interval(SILENCE_POLL);
+        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut seen = conn.stats().udp_rx.datagrams;
+        let mut quiet = 0;
+        while quiet < SILENT_POLLS {
+            poll.tick().await;
+            let now = conn.stats().udp_rx.datagrams;
+            quiet = if now == seen { quiet + 1 } else { 0 };
+            seen = now;
+        }
+    };
+    tokio::select! {
+        reason = conn.closed() => reason,
+        () = silent => {
+            tracing::warn!(peer = %conn.remote_address(), "Nothing heard for 2 s; the link is down");
+            conn.close(quinn::VarInt::from_u32(0), b"silent");
+            conn.closed().await
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

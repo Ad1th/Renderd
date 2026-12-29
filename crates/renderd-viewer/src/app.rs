@@ -32,7 +32,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 use crate::config::ViewerAppConfig;
-use crate::decoder::{Decoder, NullDecoder};
+use crate::decoder::{DecodedFrame, Decoder, NullDecoder};
 use crate::discovery::DiscoveryManager;
 use crate::error::ViewerError;
 use crate::frame_queue::FrameQueue;
@@ -44,7 +44,7 @@ use crate::platform::init_platform;
 use crate::reconnect::ReconnectWatchdog;
 use crate::renderer::{Renderer, SoftRenderer, ViewportSize};
 use crate::state::AppState;
-use crate::ui::SystemTrayManager;
+use crate::ui::{StatusOverlay, SystemTrayManager};
 use crate::window::WindowSystem;
 
 /// Delay before the first reconnect attempt after a host stream ends.
@@ -139,6 +139,10 @@ pub struct App {
     frame_queue: Arc<FrameQueue>,
     discovery: DiscoveryManager,
     tray: SystemTrayManager,
+    /// The message shown while reconnecting.
+    overlay: StatusOverlay,
+    /// The newest picture shown, to draw the overlay over.
+    last_frame: Option<DecodedFrame>,
     /// The D3D11 device shared by the hardware decoder and the GPU presenter.
     #[cfg(target_os = "windows")]
     gpu: Option<std::sync::Arc<crate::gpu::D3d11Context>>,
@@ -226,6 +230,8 @@ impl App {
             frame_queue: Arc::new(FrameQueue::new(3)),
             discovery: DiscoveryManager::new(),
             tray: SystemTrayManager::new(),
+            overlay: StatusOverlay::new(),
+            last_frame: None,
             #[cfg(target_os = "windows")]
             gpu,
             #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -947,6 +953,10 @@ impl App {
                         state_conn.set_connection_state(crate::state::ConnectionState::Connected);
                         let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
 
+                        // Closing the connection ends the receive loop below.
+                        let watched = conn.clone();
+                        tokio::spawn(async move { renderd_net::closed_or_silent(&watched).await });
+
                         let mut receiver = DatagramReceiver::new();
 
                         // The host's audio, only when it turned audio on for
@@ -1118,6 +1128,11 @@ impl App {
             std::sync::Mutex::new(None);
 
         let (Some(frame), _stale) = self.frame_queue.pop_latest() else {
+            // No new picture will come to carry the overlay, so a redraw has
+            // to show the old one.
+            if self.overlay.is_visible() {
+                self.show_last_frame_again();
+            }
             return;
         };
 
@@ -1157,6 +1172,22 @@ impl App {
                 );
                 *guard = Some(std::time::Instant::now());
             }
+        }
+        self.last_frame = Some(frame);
+    }
+
+    /// Draws the newest picture once more, to add or remove the overlay.
+    fn show_last_frame_again(&mut self) {
+        let Some(frame) = self.last_frame.take() else {
+            return;
+        };
+        match self
+            .renderer
+            .render_frame(&frame)
+            .and_then(|()| self.renderer.present())
+        {
+            Ok(()) => self.last_frame = Some(frame),
+            Err(e) => self.on_render_error(&e),
         }
     }
 }
@@ -1228,14 +1259,27 @@ impl ApplicationHandler<WakeReason> for App {
                 let state = self.state.connection_state();
                 tracing::debug!(?state, "connection state changed");
                 if let Some(ref ws) = self.window_system {
+                    let was_up = self.overlay.is_visible();
+                    self.overlay.update_from_state(state);
                     let title = &self.config.window_title;
-                    if state == crate::state::ConnectionState::Reconnecting {
+                    if self.overlay.is_visible() {
                         ws.window()
-                            .set_title(&format!("{title} - Reconnecting to host..."));
+                            .set_title(&format!("{title} - {}", crate::ui::overlay::RECONNECTING));
                     } else {
                         ws.window().set_title(title);
                     }
-                    ws.window().request_redraw();
+                    if self.overlay.is_visible() != was_up {
+                        tracing::info!(
+                            visible = self.overlay.is_visible(),
+                            "Reconnecting message changed"
+                        );
+                        let picture = self.overlay.picture(ws.window().scale_factor());
+                        self.renderer.set_overlay(picture);
+                        self.show_last_frame_again();
+                    }
+                    if let Some(ref ws) = self.window_system {
+                        ws.window().request_redraw();
+                    }
                 }
             }
             WakeReason::InputChanged => self.sync_session_input(),

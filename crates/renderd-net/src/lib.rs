@@ -20,7 +20,7 @@ pub mod transport;
 
 pub use burst::FragmentBurst;
 pub use client::QuicClient;
-pub use connection::QuicConnectionExt;
+pub use connection::{closed_or_silent, QuicConnectionExt};
 pub use error::NetError;
 pub use file_names::sanitize_file_name;
 pub use file_stream::{read_file_header, write_file_header, MAX_FILE_HEADER_SIZE};

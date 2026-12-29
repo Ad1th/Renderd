@@ -138,6 +138,8 @@ jobs:
         run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 15
       - name: End-to-end, the host restarts during the stream
         run: tools/e2e-linux/run.sh --codec h264 --renderer soft --seconds 10 --restart-host
+      - name: End-to-end, the link goes silent during the stream
+        run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 10 --pause-host
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

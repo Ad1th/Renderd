@@ -33,13 +33,14 @@ use windows::Win32::Foundation::{FALSE, HWND, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Texture2D, ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator,
     ID3D11VideoProcessorInputView, ID3D11VideoProcessorOutputView, D3D11_BIND_SHADER_RESOURCE,
-    D3D11_CPU_ACCESS_WRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_WRITE_DISCARD, D3D11_TEX2D_VPIV,
-    D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DYNAMIC, D3D11_VIDEO_COLOR,
-    D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
-    D3D11_VIDEO_PROCESSOR_COLOR_SPACE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0,
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0,
-    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_OPTIMAL_SPEED, D3D11_VPIV_DIMENSION_TEXTURE2D,
+    D3D11_BOX, D3D11_CPU_ACCESS_WRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_WRITE_DISCARD,
+    D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DYNAMIC,
+    D3D11_VIDEO_COLOR, D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA,
+    D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_COLOR_SPACE,
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC,
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_STREAM,
+    D3D11_VIDEO_USAGE_OPTIMAL_SPEED, D3D11_VPIV_DIMENSION_TEXTURE2D,
     D3D11_VPOV_DIMENSION_TEXTURE2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
@@ -111,6 +112,8 @@ pub struct D3d11Presenter {
     input_views: Vec<(usize, u32, ID3D11VideoProcessorInputView)>,
     upload: Option<Upload>,
     shown: Option<Shown>,
+    /// Drawn over the middle of every frame while set.
+    overlay: Option<DecodedFrame>,
     dirty: bool,
 }
 
@@ -153,6 +156,7 @@ impl D3d11Presenter {
             input_views: Vec::new(),
             upload: None,
             shown: None,
+            overlay: None,
             dirty: false,
         }
     }
@@ -551,9 +555,42 @@ impl D3d11Presenter {
             );
             std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
             result.map_err(|e| renderer_err("VideoProcessorBlt", &e))?;
+            self.draw_overlay(&back_buffer, output);
         }
         self.dirty = true;
         Ok(())
+    }
+
+    /// Copies the overlay picture over the middle of the back buffer, which is
+    /// `output` pixels large, if there is one and it fits.
+    fn draw_overlay(&self, back_buffer: &ID3D11Texture2D, output: (u32, u32)) {
+        let Some(overlay) = &self.overlay else {
+            return;
+        };
+        let (width, height) = (overlay.width, overlay.height);
+        let Some((left, top)) = crate::ui::overlay::centred((width, height), output) else {
+            return;
+        };
+        let area = D3D11_BOX {
+            left,
+            top,
+            front: 0,
+            right: left + width,
+            bottom: top + height,
+            back: 1,
+        };
+        // SAFETY: the overlay holds `height` rows of `width * 4` bytes in the
+        // back buffer's own BGRA format, and `area` lies inside the buffer.
+        unsafe {
+            self.d3d.context.UpdateSubresource(
+                back_buffer,
+                0,
+                Some(&area),
+                overlay.buffer.as_ptr().cast(),
+                width * 4,
+                0,
+            );
+        }
     }
 
     fn present_now(&mut self) -> Result<(), ViewerError> {
@@ -655,6 +692,10 @@ impl Renderer for D3d11Presenter {
         };
         self.shown = Some(shown);
         self.draw()
+    }
+
+    fn set_overlay(&mut self, picture: Option<DecodedFrame>) {
+        self.overlay = picture;
     }
 
     fn present(&mut self) -> Result<(), ViewerError> {
