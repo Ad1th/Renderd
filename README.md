@@ -2,8 +2,11 @@
   <img src="assets/brand/logo.svg" alt="Renderd Logo" width="480">
 </p>
 
+<h1 align="center">Use any laptop as a second monitor</h1>
+
 <p align="center">
-  <strong>Use any laptop as a second monitor. Mac, Windows and Linux. Free and open source.</strong>
+  Renderd turns a spare laptop into an extra display for a Mac, a Windows PC or a Linux computer.<br>
+  Free and open source, with no account. An alternative to DeskIn, spacedesk, Duet Display and Sidecar.
 </p>
 
 <p align="center">
