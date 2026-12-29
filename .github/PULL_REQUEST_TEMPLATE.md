@@ -28,7 +28,7 @@ Select affected crate(s) or component(s):
 - [ ] `renderd-proto` (Protobuf schema / envelope dispatch)
 - [ ] `renderd-config` (Layered configuration loader)
 - [ ] `renderd-frame` (Fragment codec / reassembly state machine)
-- [ ] `renderd-crypto` (Noise Protocol / AES-256-GCM)
+- [ ] `renderd-crypto` (SPAKE2 pairing / key derivation)
 - [ ] `renderd-vt-sys` / `renderd-sc-sys` (macOS hardware FFI)
 - [ ] `renderd-net` (QUIC transport / Datagram pipeline)
 - [ ] `renderd-keychain` / `renderd-discovery` (Security & mDNS)

@@ -32,7 +32,7 @@ body:
         - label: `renderd-proto` (Protobuf schemas)
         - label: `renderd-config` (Configuration settings)
         - label: `renderd-frame` (Frame fragmentation / reassembly)
-        - label: `renderd-crypto` (Noise Protocol / Encryption)
+        - label: `renderd-crypto` (SPAKE2 pairing / key derivation)
         - label: `renderd-vt-sys` / `renderd-sc-sys` (macOS FFI)
         - label: `renderd-net` (QUIC transport)
         - label: `renderd-keychain` / `renderd-discovery` (Security & mDNS)

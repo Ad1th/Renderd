@@ -15,7 +15,7 @@ MILESTONES=(
   "Milestone 2: Foundation Layer|v0.2.0-foundation|Protobuf schema, renderd-proto crate, and renderd-config crate."
   "Milestone 3: Core Data Structures & Utilities|v0.3.0-primitives|Fragment header codec, reassembly buffer, clock estimator, and ABR engine."
   "Milestone 4: macOS Host Capture Engine|v0.4.0-capture|ScreenCaptureKit zero-copy capture, VideoToolbox hardware HEVC encoder FFI."
-  "Milestone 5: Networking & Transport|v0.5.0-transport|QUIC socket transport, Noise protocol encryption, mDNS peer discovery."
+  "Milestone 5: Networking & Transport|v0.5.0-transport|QUIC transport with TLS 1.3, SPAKE2 pairing, mDNS peer discovery."
   "Milestone 6: Windows Viewer Engine|v0.6.0-viewer|Direct3D12 presentation swapchain, MediaFoundation hardware decoder."
   "Milestone 7: Integration & Daemons|v0.7.0-daemons|renderd-host daemon and renderd-viewer client binary assembly."
   "Milestone 8: Benchmarks & Tooling|v0.8.0-benchmarks|End-to-end latency benchmark suite and performance monitoring."
