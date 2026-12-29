@@ -81,9 +81,12 @@ the repository, and results will go here once they come from real hardware.
 | Two Linux laptops | **Renderd** |
 | Two Macs | AirPlay to Mac, built in on newer models, or **Renderd** ([guide](https://renderd.adith.xyz/macbook-second-monitor-for-mac/)) |
 | A Mac and an iPad | Sidecar, built into macOS |
+| A Mac and an iPhone, or an Android phone or tablet | [OpenDisplay](https://github.com/peetzweg/opendisplay) or [BetterCast](https://github.com/StephenLovino/BetterCast) |
 | Two Windows laptops | Wireless Display (Miracast), built into Windows, or **Renderd** or spacedesk |
 | Games streamed from a Windows PC | [Sunshine](https://github.com/LizardByte/Sunshine) and [Moonlight](https://github.com/moonlight-stream/moonlight-qt) |
 | A second device with only a web browser | [Deskreen](https://github.com/pavlobu/deskreen) |
+
+[All of them side by side](https://renderd.adith.xyz/second-monitor-apps-compared/), with prices and limits.
 
 Not to be confused with [renderd](https://github.com/openstreetmap/mod_tile), the OpenStreetMap tile server.
 
