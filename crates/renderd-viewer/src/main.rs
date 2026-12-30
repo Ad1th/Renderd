@@ -21,12 +21,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&cli.log_level));
+    // The desktop app reads this. If it is gone, its log is too, and
+    // reporting that where nobody reads either would end the thread that was
+    // about to close the window.
+    let log = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .log_internal_errors(false);
     match cli.log_format {
-        LogFormat::Text => tracing_subscriber::fmt().with_env_filter(filter).init(),
-        LogFormat::Json => tracing_subscriber::fmt()
-            .json()
-            .with_env_filter(filter)
-            .init(),
+        LogFormat::Text => log.init(),
+        LogFormat::Json => log.json().init(),
     }
 
     let mut config = ViewerAppConfig::load().unwrap_or_else(|e| {
