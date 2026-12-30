@@ -143,6 +143,24 @@ impl QuicClient {
         self.raw.punch(targets).await;
     }
 
+    /// Sends hole-punch packets that open this side's NAT and never arrive.
+    ///
+    /// See [`RawSender::punch_faintly`]; this takes about two seconds.
+    pub async fn punch_faintly(&self, targets: &[SocketAddr]) {
+        self.raw.punch_faintly(targets).await;
+    }
+
+    /// Whether a hole-punch packet of the other computer has arrived here.
+    #[must_use]
+    pub fn heard_punch(&self) -> bool {
+        self.stun.heard_punch()
+    }
+
+    /// Waits until a hole-punch packet of the other computer arrives here.
+    pub async fn punched(&self) {
+        self.stun.punched().await;
+    }
+
     /// Sends one raw datagram from this endpoint's UDP port, for example a
     /// relay bind packet.
     ///

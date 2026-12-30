@@ -15,6 +15,8 @@ use std::io;
 use std::net::{SocketAddr, SocketAddrV6, UdpSocket};
 use std::time::Duration;
 
+use socket2::SockRef;
+
 /// First eight bytes of every hole-punch packet.
 pub const PUNCH_MAGIC: &[u8; 8] = b"RNDPUNCH";
 
@@ -23,6 +25,10 @@ pub const PUNCH_PACKETS: u32 = 5;
 
 /// Time between two rounds of punch packets (five rounds span about 2 s).
 pub const PUNCH_INTERVAL: Duration = Duration::from_millis(400);
+
+/// How many routers a faint punch packet crosses (see [`RawSender::punch_faintly`]): enough to
+/// leave the home and the provider's own NAT, too few to reach another home.
+pub const FAINT_HOPS: u32 = 5;
 
 /// How many times a send that would block is retried.
 const SEND_RETRIES: u32 = 20;
@@ -94,6 +100,55 @@ impl RawSender {
         }
     }
 
+    /// Like [`Self::punch`], but the packets expire on the way, after [`FAINT_HOPS`] routers.
+    ///
+    /// They open this side's NAT and never arrive. Some routers remember a packet that nobody
+    /// inside asked for, and then give their own computer another port towards its sender. So the
+    /// side that sends first must not be heard before the other one has sent too.
+    pub async fn punch_faintly(&self, targets: &[SocketAddr]) {
+        for round in 0..PUNCH_PACKETS {
+            if round > 0 {
+                tokio::time::sleep(PUNCH_INTERVAL).await;
+            }
+            for &target in targets {
+                if let Err(e) = self.send_faintly(target, &punch_packet()) {
+                    tracing::debug!(%target, error = %e, "faint punch packet not sent");
+                }
+            }
+        }
+    }
+
+    /// Sends one packet with a short life. The socket is `quinn`'s too, so the limit is put back
+    /// right after the send, with no wait in between.
+    fn send_faintly(&self, target: SocketAddr, bytes: &[u8]) -> io::Result<()> {
+        let usual = self.hop_limit()?;
+        self.set_hop_limit(FAINT_HOPS)?;
+        let sent = self.socket.send_to(bytes, self.map_target(target));
+        self.set_hop_limit(usual)?;
+        sent.map(drop)
+    }
+
+    fn hop_limit(&self) -> io::Result<u32> {
+        let socket = SockRef::from(&self.socket);
+        if self.local_v6 {
+            socket.unicast_hops_v6()
+        } else {
+            socket.ttl_v4()
+        }
+    }
+
+    /// Sets how many routers a packet crosses, for IPv6 and for the IPv4 packets of a dual-stack
+    /// socket. macOS has one setting for both and refuses the second call.
+    fn set_hop_limit(&self, hops: u32) -> io::Result<()> {
+        let socket = SockRef::from(&self.socket);
+        if self.local_v6 {
+            let _ = socket.set_ttl_v4(hops);
+            socket.set_unicast_hops_v6(hops)
+        } else {
+            socket.set_ttl_v4(hops)
+        }
+    }
+
     const fn map_target(&self, addr: SocketAddr) -> SocketAddr {
         match addr {
             SocketAddr::V4(v4) if self.local_v6 => {
@@ -140,6 +195,29 @@ mod tests {
                 assert_eq!(&buf[..8], PUNCH_MAGIC);
                 assert_eq!(from, source.local_addr().unwrap());
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_faint_punch_packets_leave_the_hop_limit_as_it_was() {
+        for source in [
+            crate::transport::bind_udp("127.0.0.1:0".parse().unwrap()).unwrap(),
+            crate::transport::bind_udp_dual("0.0.0.0:0".parse().unwrap()).unwrap(),
+        ] {
+            let sender = RawSender::new(&source).unwrap();
+            let near = UdpSocket::bind("127.0.0.1:0").unwrap();
+            near.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let usual = sender.hop_limit().unwrap();
+            assert_ne!(usual, FAINT_HOPS);
+
+            sender.punch_faintly(&[near.local_addr().unwrap()]).await;
+
+            assert_eq!(sender.hop_limit().unwrap(), usual);
+            let mut buf = [0_u8; 64];
+            let (n, from) = near.recv_from(&mut buf).unwrap();
+            assert_eq!(n, 16);
+            assert_eq!(&buf[..8], PUNCH_MAGIC);
+            assert_eq!(from.port(), source.local_addr().unwrap().port());
         }
     }
 
