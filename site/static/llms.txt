@@ -9,6 +9,7 @@ Any computer can share and any can be the second screen: Mac (Apple Silicon, mac
 - [Home](https://renderd.adith.xyz/): what Renderd does, how a frame travels, limits, security, other tools compared, FAQ
 - [Download](https://renderd.adith.xyz/download/): files, checksums, requirements and the first run, step by step
 - [Windows laptop as a second monitor for a Mac](https://renderd.adith.xyz/windows-laptop-second-monitor-mac/): setup and alternatives
+- [Mac as a second monitor for a Windows PC](https://renderd.adith.xyz/mac-second-monitor-windows-pc/): setup, what to use with an Intel Mac, and why a cable does not work
 - [MacBook as a second monitor for another Mac](https://renderd.adith.xyz/macbook-second-monitor-for-mac/): AirPlay first, then Renderd
 - [Laptop as a second monitor on Linux](https://renderd.adith.xyz/laptop-second-monitor-linux/): the steps on GNOME and KDE Plasma, what both can do without an app, and what to use on Sway or Hyprland
 - [Sidecar for a Windows PC](https://renderd.adith.xyz/sidecar-for-windows/): how Renderd and Sidecar differ

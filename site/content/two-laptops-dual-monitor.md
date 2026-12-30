@@ -16,7 +16,8 @@ lede = "Renderd works between any two of Mac, Windows and Linux. For some pairs 
 | Mac | Linux laptop | Extends | Nothing |
 | Mac | Another Mac | [Extends](/macbook-second-monitor-for-mac/) | AirPlay to Mac |
 | Windows | Windows laptop | Extends with a free driver | Wireless Display |
-| Windows | Mac or Linux laptop | Extends with a free driver | Nothing |
+| Windows | Mac | [Extends](/mac-second-monitor-windows-pc/) with a free driver | Nothing |
+| Windows | Linux laptop | Extends with a free driver | Nothing |
 | Linux | Any of them | [Extends](/laptop-second-monitor-linux/) on GNOME or KDE Plasma | GNOME's Remote Desktop |
 
 Where something is built in, try that first. It needs no install. If your spare screen is an iPad and you work on a Mac, use Sidecar.

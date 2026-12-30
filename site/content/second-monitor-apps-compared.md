@@ -17,7 +17,7 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 | An iPad as a second screen for a Mac | Sidecar, built into macOS |
 | An iPhone, an older iPad or an Android tablet for a Mac | OpenDisplay or BetterCast |
 | A Windows laptop as a second screen for a Mac | Renderd ([how](/windows-laptop-second-monitor-mac/)), Osplay, BetterCast or DeskJoin Screen |
-| A Mac as a second screen for a Windows PC | Osplay, DeskJoin Screen or Renderd |
+| A Mac as a second screen for a Windows PC | Renderd ([how](/mac-second-monitor-windows-pc/)), Osplay or DeskJoin Screen |
 | Another Mac as a second screen for a Mac | AirPlay to Mac, or OpenDisplay if one of them is older |
 | A phone or tablet as a second screen for a Windows PC | spacedesk, or EternalMonitor for an iPad or iPhone |
 | A second Windows laptop for a Windows PC | Wireless Display, built into Windows, then spacedesk, Osplay or Renderd |
