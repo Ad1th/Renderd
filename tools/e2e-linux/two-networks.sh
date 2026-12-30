@@ -17,7 +17,6 @@ bin_dir="target/debug"
 [ "${1:-}" = "--bin-dir" ] && bin_dir="$2"
 bin_dir="$(cd "$bin_dir" && pwd)"
 work="$(mktemp -d)"
-codes=""
 
 # shellcheck disable=SC2317,SC2329 # called through the EXIT trap
 cleanup() {
@@ -90,7 +89,7 @@ while True:
         body = struct.pack("!HHBBHI", 0x20, 8, 0, 1, port ^ (cookie >> 16), struct.unpack("!I", socket.inet_aton(ip))[0] ^ cookie)
         sock.sendto(struct.pack("!HH", 0x0101, len(body)) + data[4:20] + body, (ip, port))
 PY
-in_ns rd-net python3 "$work/stun.py" & 
+in_ns rd-net python3 "$work/stun.py" &
 
 fail() {
   echo "FAIL: $1"
@@ -122,10 +121,10 @@ code="$(find_code "Connection code" "$work/host.log")"
 echo "PASS  the host shows a connection code, ${#code} characters"
 
 start_viewer "$work/viewer-1.log"
-codes="$(find_code "Reply code for the host" "$work/viewer-1.log")"
+reply="$(find_code "Reply code for the host" "$work/viewer-1.log")"
 if wait_for 10 "Reached the host" "$work/viewer-1.log"; then fail "the routers let a stranger in, so this proves nothing"; fi
 echo "PASS  the code alone does not get through two routers"
-echo "reply $codes" >&3
+echo "reply $reply" >&3
 wait_for 30 "Reached the host" "$work/viewer-1.log" || fail "the reply code did not open the way"
 echo "PASS  the reply code opens the way"
 wait_for 10 "needs a PIN" "$work/viewer-1.log" || fail "the host did not ask for a PIN"
@@ -136,7 +135,7 @@ sleep 20 # a person reads the PIN over the phone
 start_viewer "$work/viewer-2.log" --pin "$pin"
 again="$(find_code "Reply code for the host" "$work/viewer-2.log")"
 wait_for 25 "Reached the host" "$work/viewer-2.log" ||
-  fail "with the PIN the viewer does not connect without another reply code (same code: $([ "$again" = "$codes" ] && echo yes || echo no))"
+  fail "with the PIN the viewer does not connect without another reply code (same code: $([ "$again" = "$reply" ] && echo yes || echo no))"
 echo "PASS  the viewer connects with the PIN, without another reply code"
 wait_for 20 "decoded first frame\|receive & decode throughput" "$work/viewer-2.log" || fail "no picture arrived"
 echo "PASS  the picture arrives"
