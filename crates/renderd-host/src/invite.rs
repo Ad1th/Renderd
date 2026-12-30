@@ -26,8 +26,9 @@ const STUN_WAIT: Duration = Duration::from_secs(2);
 /// mapping after 30 seconds or more, so this stays under that.
 const REFRESH_EVERY: Duration = Duration::from_secs(25);
 
-/// How long the host keeps punching towards a viewer after its reply code.
-const PUNCH_FOR: Duration = Duration::from_secs(30);
+/// How long the host keeps punching towards a viewer after its reply code. The viewer connects
+/// a second time with the PIN, which is good for a minute.
+const PUNCH_FOR: Duration = Duration::from_secs(90);
 
 /// Gap between two rounds of punches towards a viewer.
 const PUNCH_EVERY: Duration = Duration::from_secs(2);
