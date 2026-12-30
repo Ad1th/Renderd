@@ -17,6 +17,11 @@ export function parsePin(typed) {
   return { error: "The PIN is the 6 digits shown on the other computer." };
 }
 
+/** What the PIN field says while empty: a hint, or what the host waits for. */
+export function pinPlaceholder(asked) {
+  return asked ? "6 digits" : "Only if the other computer shows one";
+}
+
 /** Whether a PIN first seen at `seenAt` is still worth showing at `now`. */
 export function pinFresh(seenAt, now) {
   return seenAt !== null && now - seenAt < PIN_LIFETIME_MS;

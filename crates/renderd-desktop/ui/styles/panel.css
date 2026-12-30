@@ -8,8 +8,7 @@
   padding: 28px var(--gutter) 0;
 }
 
-/* Whatever sits right above the button keeps its distance from it. */
-.panel > :not(.primary) {
+.panel > * {
   flex: none;
 }
 
@@ -244,8 +243,9 @@ h1 {
   text-transform: uppercase;
 }
 
-.connect label.next {
-  margin-top: 16px;
+/* The PIN step leaves the address out, and its gap with it. */
+.host-part {
+  margin-bottom: 16px;
 }
 
 .field {

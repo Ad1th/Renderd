@@ -208,23 +208,38 @@ const refused = {
   detail: "pairing failed: the PIN is wrong or has expired",
 };
 
-test("a first connection asks for the PIN and does not call it refused", () => {
-  const needed = { kind: "pin_needed", title: "The other computer asks for a PIN", detail: "this host needs a PIN" };
-  const midway = describe(status("viewer", "connecting", { problem: needed }));
-  assert.match(midway.notice.text, /The other computer shows a 6-digit PIN/);
-  assert.doesNotMatch(midway.notice.text, /did not accept/);
-  assert.match(describe(status("viewer", "failed", { problem: needed })).lede, /6-digit PIN/);
+const needed = { kind: "pin_needed", title: "The other computer asks for a PIN", detail: "this host needs a PIN" };
+
+test("a first connection asks for the PIN right there, with a way out", () => {
+  const view = describe(status("viewer", "connecting", { problem: needed }));
+  assert.equal(view.title, "Type the PIN");
+  assert.match(view.lede, /shows 6 digits/);
+  assert.doesNotMatch(view.lede, /did not accept/);
+  assert.equal(view.pinForm, true);
+  assert.deepEqual(view.primary, { label: "Connect", action: "pin", quiet: false });
+  assert.deepEqual(view.secondary, { label: "Cancel", action: "stop" });
 });
 
-test("a refused PIN while retrying says what to do", () => {
-  const view = describe(status("viewer", "connecting", { problem: refused }));
-  assert.match(view.notice.text, /did not accept the PIN/);
+test("a refused PIN says so and asks for the new one", () => {
+  for (const phase of ["connecting", "reconnecting", "failed"]) {
+    const view = describe(status("viewer", phase, { problem: refused }));
+    assert.match(view.lede, /did not accept that PIN/, phase);
+    assert.equal(view.primary.action, "pin", phase);
+  }
 });
 
-test("a refused PIN that ended the viewer says what to do", () => {
-  const view = describe(status("viewer", "failed", { problem: refused }));
-  assert.equal(view.title, "The other computer did not accept the PIN");
-  assert.match(view.lede, /6-digit PIN/);
+test("a viewer that gave up over the PIN has nothing to cancel", () => {
+  assert.equal(describe(status("viewer", "failed", { problem: needed })).secondary, null);
+});
+
+test("the PIN step is over once the viewer starts again or gets in", () => {
+  for (const phase of ["starting", "streaming", "stopping", "stopped"]) {
+    assert.equal(describe(status("viewer", phase, { problem: needed })).pinForm, undefined, phase);
+  }
+});
+
+test("a host never types a PIN", () => {
+  assert.equal(describe(status("host", "waiting", { problem: refused })).pinForm, undefined);
 });
 
 test("Enter connects only from the address and PIN fields", () => {
@@ -238,20 +253,17 @@ test("Enter connects only from the address and PIN fields", () => {
   assert.equal(enter("host-input", { key: "a" }), false);
 });
 
-test("a refused PIN names no kind of computer", () => {
-  const midway = describe(status("viewer", "connecting", { problem: refused }), "unneeded", "macos");
-  assert.doesNotMatch(midway.notice.text, /Mac|PC/);
-  assert.match(midway.notice.text, /other computer did not accept the PIN/);
-  const failed = describe(status("viewer", "failed", { problem: refused }), "unneeded", "macos");
-  assert.doesNotMatch(`${failed.title} ${failed.lede}`, /Mac|PC/);
-  assert.match(failed.lede, /PIN the other computer shows/);
+test("the PIN step names no kind of computer", () => {
+  for (const problem of [needed, refused]) {
+    const view = describe(status("viewer", "connecting", { problem }), "unneeded", "macos");
+    assert.doesNotMatch(`${view.title} ${view.lede}`, /Mac|PC/);
+  }
 });
 
 test("only a Mac that shares names the other side in the PIN fields", () => {
   assert.equal(labels("macos").pinFrom, "PIN from the other computer");
-  assert.equal(labels("macos").pinPlaceholder, "Only if the other computer shows one");
   assert.equal(labels("macos").pinFor, "PIN for the PC");
-  for (const text of [labels("linux").pinFrom, labels("linux").pinPlaceholder, labels("linux").pinFor]) {
+  for (const text of [labels("linux").pinFrom, labels("linux").pinFor]) {
     assert.doesNotMatch(text, /Mac|PC/);
   }
 });

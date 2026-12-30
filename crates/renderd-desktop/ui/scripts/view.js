@@ -62,7 +62,6 @@ export function labels(platform) {
       : "The PC shows the same picture as the Mac",
     codecHint: `Pick what this ${here} decodes best`,
     pinFrom: "PIN from the other computer",
-    pinPlaceholder: "Only if the other computer shows one",
     pinFor: wide ? "PIN for the other computer" : "PIN for the PC",
     controlTitle: wide ? "Allow control from the other computer" : "Allow control from the PC",
     controlHint: wide
@@ -110,9 +109,6 @@ function failure(status, platform) {
     missing_binary: "Reinstall Renderd. The part that does the streaming could not be started.",
     host_unreachable:
       "Check that both computers are on the same network and that Renderd is sharing on the other computer.",
-    pin_needed: "Type the 6-digit PIN the other computer shows now, then connect. You only do this once.",
-    pairing_failed:
-      "Type the 6-digit PIN the other computer shows now, then connect again. A PIN works for 60 seconds.",
     crashed: "Try again. If it keeps happening, the activity log in settings says why.",
     other: problem.detail,
   };
@@ -266,6 +262,33 @@ function streamLine(status) {
   return `${format.size(stream)} at ${Math.round(stream.fps)} fps, ${format.codec(stream.codec)}.`;
 }
 
+/** Where a viewer can type the PIN that the other computer shows. */
+const PIN_PHASES = ["connecting", "reconnecting", "failed"];
+
+/**
+ * The step in which this computer types the PIN the other one shows, or null
+ * when none is asked for. The host asks every new computer once.
+ */
+function pinStep(status) {
+  const kind = status.problem?.kind;
+  if (status.role !== "viewer" || !PIN_PHASES.includes(status.phase)) return null;
+  if (kind !== "pin_needed" && kind !== "pairing_failed") return null;
+  return {
+    eyebrow: "One more step",
+    title: "Type the PIN",
+    lede:
+      kind === "pin_needed"
+        ? "The other computer shows 6 digits. You only do this once."
+        : "The other computer did not accept that PIN. Type the 6 digits it shows now.",
+    primary: { label: "Connect", action: "pin", quiet: false },
+    // A viewer that gave up has nothing left to cancel.
+    secondary: status.phase === "failed" ? null : { label: "Cancel", action: "stop" },
+    pinForm: true,
+    pin: null,
+    code: null,
+  };
+}
+
 /** Notices for problems the session carries on through. */
 const ONGOING = {
   capture_failed: {
@@ -299,16 +322,6 @@ function ongoing(kind, platform) {
       run: null,
     };
   }
-  if (kind === "pin_needed") {
-    const text =
-      "The other computer shows a 6-digit PIN. Cancel, type it below, and connect again. You only do this once.";
-    return { text, action: null, run: null };
-  }
-  if (kind === "pairing_failed") {
-    const text =
-      "The other computer did not accept the PIN. Cancel, type the PIN it shows now, and connect again.";
-    return { text, action: null, run: null };
-  }
   return ONGOING[kind];
 }
 
@@ -324,6 +337,9 @@ function ongoing(kind, platform) {
  * permission that control needs).
  */
 export function describe(status, access = "unneeded", platform = "macos", checks = {}) {
+  const asked = pinStep(status);
+  if (asked) return asked;
+
   const view = status.role === "host" ? hostView(status, platform) : viewerView(status, platform);
 
   const grant =
