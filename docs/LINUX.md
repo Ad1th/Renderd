@@ -10,6 +10,8 @@ Renderd runs on Linux both as a viewer (it shows another computer's screen) and 
 | **CPUs** | x86_64 and aarch64 (64-bit ARM). |
 | **Desktops** | GNOME and KDE Plasma on Wayland or X11, wlroots compositors such as Sway and Hyprland (with `xdg-desktop-portal-wlr`), and plain X11 sessions. |
 
+Sharing is tested on a real GNOME 46 desktop in CI (`tools/e2e-linux/gnome.sh`): GNOME adds a virtual monitor, the viewer shows it, and a second visit needs no new answer. Sharing from KDE Plasma has no such test yet. What this guide says about it comes from KDE's own code.
+
 The release builds are made on Ubuntu 22.04, so they run on anything with glibc 2.35 or newer. FFmpeg is built into the host and viewer binaries; you do not need an FFmpeg package.
 
 ## Installing
@@ -93,7 +95,7 @@ Depending on the desktop, the dialog may offer to remember your choice. When you
 
 The host has the same two modes as on macOS, set with `--mode extend` or `--mode mirror` (or the Extend and Mirror switch in the desktop app).
 
-- **Extend** (the default) asks the portal for a virtual monitor sized to the viewer's screen, so the viewer works as an extra display. This needs a portal that offers virtual monitors, which recent GNOME and KDE Plasma do. When the portal has none, the host logs a warning and mirrors a monitor instead.
+- **Extend** (the default) asks the portal for a virtual monitor sized to the viewer's screen, so the viewer works as an extra display. This needs a portal that offers virtual monitors: GNOME 44 or later and KDE Plasma 6.5 or later do. Ubuntu 22.04 and Debian 12 come with an older GNOME. When the portal has none, the host logs a warning and mirrors a monitor instead. On Plasma 5.25 to 6.4 the dialog still lists **New Virtual Output** next to your monitors: pick it to extend.
 - **Mirror** asks the portal for a monitor, and the portal's dialog lets you pick which one. `--display-id` does not apply on Linux because of this; it is a macOS option.
 
 ## Control from the viewer (remote input)

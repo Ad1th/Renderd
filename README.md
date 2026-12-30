@@ -33,7 +33,7 @@ account, no subscription and no cable to buy.
 |---|---|---|
 | Mac (Apple Silicon) | Mac, Windows or Linux | Yes |
 | Windows 10 or 11 | Mac, Windows or Linux | With the free [Virtual Display Driver](docs/WINDOWS-HOST.md), otherwise it mirrors |
-| Linux | Mac, Windows or Linux | On recent GNOME or KDE Plasma, otherwise it mirrors |
+| Linux | Mac, Windows or Linux | On GNOME 44 or KDE Plasma 6.5 and later, otherwise it mirrors |
 
 ## Install
 
@@ -329,7 +329,7 @@ Our GitHub Actions CI pipeline validates every commit using the following jobs:
 |---|---|---|
 | `build-and-test-host` | `macos-15` | `cargo fmt`, `cargo clippy`, `cargo nextest` (host + shared crates) |
 | `build-and-test-viewer` | `windows-2025` | `cargo fmt`, `cargo clippy`, `cargo nextest` (viewer + shared crates) |
-| `build-and-test-linux` | `ubuntu-24.04`, `ubuntu-24.04-arm` | `cargo fmt`, `cargo clippy`, `cargo nextest` (every crate that builds on Linux) |
+| `build-and-test-linux` | `ubuntu-24.04`, `ubuntu-24.04-arm` | `cargo fmt`, `cargo clippy`, `cargo nextest` (every crate that builds on Linux), and end-to-end runs of a host and a viewer, one of them on a real GNOME desktop |
 | `package-linux` | `ubuntu-22.04`, `ubuntu-22.04-arm` | Builds static FFmpeg and the three binaries, packs the tarball, `.deb` and `.rpm`, installs the `.deb` and checks the binaries run and do not load FFmpeg dynamically |
 | `linux-scripts` | `ubuntu-24.04` | Shellchecks `install.sh` and the packaging scripts and runs their tests |
 | `proto-check` | `ubuntu-latest` | Regenerates `renderd.proto` and verifies no diff in generated code |
@@ -424,7 +424,7 @@ traffic.
 **On Linux**, open Renderd from the application menu (or run `renderd`). It starts as a
 viewer; switch to **Shares its screen** in settings to share instead. The desktop asks
 which screen to share when sharing starts, so there is nothing to allow beforehand. Extend
-asks the desktop for a virtual screen (recent GNOME and KDE Plasma offer one) and mirrors a
+asks the desktop for a virtual screen (GNOME 44 and KDE Plasma 6.5 or later offer one) and mirrors a
 screen when it does not; Mirror lets you pick the screen in the desktop's dialog.
 
 The two switches at the bottom cover the options most people change: Extend or Mirror,
