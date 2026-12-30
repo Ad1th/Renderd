@@ -3039,7 +3039,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "latency-bench"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytes",
  "clap",
@@ -4723,7 +4723,7 @@ dependencies = [
 
 [[package]]
 name = "proto-gen"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "prost-build",
  "protoc-bin-vendored",
@@ -5091,7 +5091,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "renderd-abr"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "criterion",
  "proptest",
@@ -5101,7 +5101,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-clipboard"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "arboard",
  "png",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-clock"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "criterion",
  "thiserror 2.0.21",
@@ -5120,7 +5120,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-config"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "figment",
  "serde",
@@ -5131,7 +5131,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-crypto"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "getrandom 0.3.4",
  "hkdf 0.12.4",
@@ -5146,7 +5146,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-desktop"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "nix",
  "renderd-sc-sys",
@@ -5160,7 +5160,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-discovery"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "core-foundation 0.10.1",
  "mdns-sd",
@@ -5174,7 +5174,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-ffmpeg"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "ffmpeg-sys-next",
  "thiserror 2.0.21",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-frame"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytes",
  "criterion",
@@ -5194,7 +5194,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-host"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -5234,7 +5234,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-keychain"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "secret-service",
  "security-framework 2.11.1",
@@ -5250,7 +5250,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-net"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytes",
  "criterion",
@@ -5273,7 +5273,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-proto"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "prost",
  "thiserror 2.0.21",
@@ -5282,7 +5282,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-relay"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -5300,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-rendezvous"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",
@@ -5320,7 +5320,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-sc-sys"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "block2 0.5.1",
  "core-foundation 0.10.1",
@@ -5337,7 +5337,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-update"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "ring",
  "serde",
@@ -5347,7 +5347,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-viewer"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "bytes",
  "clap",
@@ -5387,7 +5387,7 @@ dependencies = [
 
 [[package]]
 name = "renderd-vt-sys"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "cc",
  "core-foundation 0.10.1",
@@ -7225,7 +7225,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "update-key"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "renderd-update",
  "ring",
