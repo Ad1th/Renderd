@@ -400,8 +400,11 @@ mod tests {
             // SAFETY: the frame holds a 32x32 4:2:0 picture.
             let (rows, chroma) = unsafe {
                 let f = &*dst.as_ptr();
-                let luma = |y: usize| *f.data[0].add(y * f.linesize[0] as usize + 31);
-                let chroma = |y: usize| *f.data[1].add(y * f.linesize[1] as usize + 15);
+                let at = |plane: usize, x: isize, y: isize| {
+                    *f.data[plane].offset(y * f.linesize[plane] as isize + x)
+                };
+                let luma = |y| at(0, 31, y);
+                let chroma = |y| at(1, 15, y);
                 (
                     [0, 7, 8, 23, 24, 31].map(luma),
                     [0, 3, 4, 11, 12, 15].map(chroma),

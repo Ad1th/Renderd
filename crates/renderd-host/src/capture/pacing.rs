@@ -194,7 +194,8 @@ mod tests {
         let a = monotonic_ns();
         std::thread::sleep(ms(2));
         let b = monotonic_ns();
-        assert!(a > 0);
+        // Off Linux the clock starts at zero with the first call.
+        assert!(a >= 0);
         assert!(b - a >= 2_000_000, "{a} -> {b}");
     }
 }
