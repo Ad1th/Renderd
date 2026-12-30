@@ -12,6 +12,12 @@
   flex: none;
 }
 
+@media (max-height: 655px) {
+  .panel {
+    padding-top: 18px;
+  }
+}
+
 .eyebrow {
   display: flex;
   align-items: center;

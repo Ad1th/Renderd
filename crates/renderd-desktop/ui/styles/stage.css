@@ -8,8 +8,8 @@
   grid-template-columns: 96px 1fr 96px;
   align-items: start;
   gap: 16px;
-  height: 168px;
-  padding: 36px var(--gutter) 0;
+  height: 148px;
+  padding: 28px var(--gutter) 0;
   border-top: 1px solid var(--grid);
   border-bottom: 1px solid var(--grid);
   background-image:
@@ -17,6 +17,21 @@
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-position: -1px -1px;
   background-size: 24px 24px;
+}
+
+/* On a low screen the window is lower than its 660px. The picture gives way first, so that
+   the buttons stay in sight. */
+@media (max-height: 655px) {
+  .stage {
+    height: 130px;
+    padding-top: 18px;
+  }
+}
+
+@media (max-height: 610px) {
+  .stage {
+    display: none;
+  }
 }
 
 .device {
