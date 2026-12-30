@@ -87,7 +87,7 @@ lede = "The maker of Renderd wrote this page, and Renderd is one of the apps on 
 
 ### Is there a free alternative to DeskIn for a second screen?
 
-Yes. DeskIn's free plan does not extend or mirror a screen. From a Mac, Renderd, OpenDisplay, BetterCast, Osplay and DeskJoin Screen do it for free. From a Windows PC, try Wireless Display first, then spacedesk, Osplay or DeskJoin Screen. From Linux, try Renderd on GNOME or KDE Plasma, and Remio on Sway.
+Yes. DeskIn's free plan does not extend or mirror a screen. From a Mac, Renderd, OpenDisplay, BetterCast, Osplay and DeskJoin Screen do it for free. From a Windows PC, try Wireless Display first, then spacedesk, Osplay, DeskJoin Screen, or Renderd with its free driver. From Linux, try Renderd on GNOME or KDE Plasma, and Remio on Sway.
 
 ### Can Deskreen extend the screen without a dummy plug?
 
