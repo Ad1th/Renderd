@@ -10,6 +10,8 @@ Renderd runs on Linux both as a viewer (it shows another computer's screen) and 
 | **CPUs** | x86_64 and aarch64 (64-bit ARM). |
 | **Desktops** | GNOME and KDE Plasma on Wayland or X11, wlroots compositors such as Sway and Hyprland (with `xdg-desktop-portal-wlr`), and plain X11 sessions. |
 
+Sharing is tested on a real GNOME desktop in CI (`tools/e2e-linux/gnome.sh`): GNOME adds a virtual monitor, the viewer shows it, and a second visit needs no new answer. KDE Plasma's dialog offers a virtual monitor too, but Renderd has not been run there yet.
+
 The release builds are made on Ubuntu 22.04, so they run on anything with glibc 2.35 or newer. FFmpeg is built into the host and viewer binaries; you do not need an FFmpeg package.
 
 ## Installing

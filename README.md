@@ -329,7 +329,7 @@ Our GitHub Actions CI pipeline validates every commit using the following jobs:
 |---|---|---|
 | `build-and-test-host` | `macos-15` | `cargo fmt`, `cargo clippy`, `cargo nextest` (host + shared crates) |
 | `build-and-test-viewer` | `windows-2025` | `cargo fmt`, `cargo clippy`, `cargo nextest` (viewer + shared crates) |
-| `build-and-test-linux` | `ubuntu-24.04`, `ubuntu-24.04-arm` | `cargo fmt`, `cargo clippy`, `cargo nextest` (every crate that builds on Linux) |
+| `build-and-test-linux` | `ubuntu-24.04`, `ubuntu-24.04-arm` | `cargo fmt`, `cargo clippy`, `cargo nextest` (every crate that builds on Linux), and end-to-end runs of a host and a viewer, one of them on a real GNOME desktop |
 | `package-linux` | `ubuntu-22.04`, `ubuntu-22.04-arm` | Builds static FFmpeg and the three binaries, packs the tarball, `.deb` and `.rpm`, installs the `.deb` and checks the binaries run and do not load FFmpeg dynamically |
 | `linux-scripts` | `ubuntu-24.04` | Shellchecks `install.sh` and the packaging scripts and runs their tests |
 | `proto-check` | `ubuntu-latest` | Regenerates `renderd.proto` and verifies no diff in generated code |
