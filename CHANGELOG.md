@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.2] - 2026-12-30
+## [1.4.2] - 2026-12-31
 
 **Update every computer.** Sharing did not start on macOS 15 in any version until now, nor on a
 Windows PC since 1.3 added it. A Mac as the second screen could not connect to the computers in its
@@ -42,6 +42,9 @@ list.
   app, and with it the line that asks for the PIN. Now it opens with the first picture.
 - **The picture closes when Renderd does.** If Renderd crashed or was ended by force on the second
   screen, the window with the picture stayed open.
+- **The window stays above the taskbar on a small laptop screen.** On 1366 by 768, or on a full-HD
+  screen at 150%, the switches for Extend and Mirror were half hidden. The window now fits the
+  screen, and opens in the middle of it.
 - **A Mac as the second screen no longer calls the other computer a Mac.** It could be a Windows or
   Linux PC, so the window says "other computer" there too.
 

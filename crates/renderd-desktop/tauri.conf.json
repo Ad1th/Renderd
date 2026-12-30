@@ -13,6 +13,8 @@
         "title": "Renderd",
         "width": 420,
         "height": 660,
+        "center": true,
+        "preventOverflow": true,
         "resizable": false,
         "maximizable": false,
         "fullscreen": false,
