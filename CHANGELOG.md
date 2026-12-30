@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-31
+
+For connection codes, between two computers on different networks. Update both.
+
 ### Fixed
 - **A connection code needs one reply code, not two.** Between two networks, the second screen got a
   new reply code once you typed the PIN, and you had to send that one back as well.
@@ -725,7 +729,9 @@ not ask for a PIN, so anyone on the same network who ran Renderd could open it.
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.4.3...HEAD
+[1.4.3]: https://github.com/Ad1th/renderd/compare/v1.4.2...v1.4.3
+[1.4.2]: https://github.com/Ad1th/renderd/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/Ad1th/renderd/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/Ad1th/renderd/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Ad1th/renderd/compare/v1.2.0...v1.3.0
