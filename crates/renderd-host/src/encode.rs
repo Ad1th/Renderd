@@ -797,8 +797,10 @@ impl EncodePipeline {
     /// deep.
     ///
     /// A frame of another size than the session's, such as a mirrored
-    /// monitor at its native size, is scaled to the session's size. Its
-    /// packets go into the ring before this returns.
+    /// monitor at its native size, is scaled to fit. One of another shape
+    /// gets black bars, which the pointer allows for (see
+    /// [`crate::input::DisplayBounds::on_screen`]). The packets go into the
+    /// ring before this returns.
     ///
     /// # Errors
     ///

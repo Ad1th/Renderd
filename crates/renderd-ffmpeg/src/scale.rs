@@ -61,6 +61,49 @@ impl Image {
     }
 }
 
+/// Where a picture goes inside a larger one of another shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Placement {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+/// Fits a `src` picture into a `dst` one: its shape kept, as large as
+/// possible, in the middle. Everything is even, as 4:2:0 chroma needs.
+///
+/// A picture within 2% of `dst`'s shape fills it. The encoder's smaller sizes
+/// are rounded to multiples of 16, and a black line one or two pixels wide
+/// would be more visible than that stretch.
+fn place(src: (i32, i32), dst: (i32, i32)) -> Placement {
+    let (sw, sh) = (i64::from(src.0.max(1)), i64::from(src.1.max(1)));
+    let (dw, dh) = (i64::from(dst.0), i64::from(dst.1));
+    let (w, h) = if sw * dh > dw * sh {
+        (dw, sh * dw / sw)
+    } else {
+        (sw * dh / sh, dh)
+    };
+    if (dw - w) * 50 <= dw && (dh - h) * 50 <= dh {
+        let (width, height) = dst;
+        return Placement {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+    }
+    // Never larger than `dst`, which came in as `i32`.
+    let even = |v: i64| i32::try_from(v & !1).unwrap_or(0);
+    let (width, height) = (even(w).max(2), even(h).max(2));
+    Placement {
+        x: even((dw - i64::from(width)) / 2),
+        y: even((dh - i64::from(height)) / 2),
+        width,
+        height,
+    }
+}
+
 /// The settings a swscale context was built for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Setup {
@@ -72,6 +115,8 @@ struct Setup {
 pub struct Scaler {
     ctx: *mut ff::SwsContext,
     setup: Option<Setup>,
+    /// The size and placement the destination has black bars for.
+    bars: Option<(i32, i32, Placement)>,
 }
 
 // SAFETY: the context is owned here and used only through `&mut self`.
@@ -89,23 +134,35 @@ impl Scaler {
         Self {
             ctx: ptr::null_mut(),
             setup: None,
+            bars: None,
         }
     }
 
-    /// Converts `src` into `dst`, scaling to `dst`'s size. `dst` must
-    /// already have its format and size set and its buffers allocated.
+    /// Converts `src` into `dst`, scaling it to fit. A picture of another
+    /// shape keeps it and gets black bars (see [`place`]). `dst` must already
+    /// have its format and size set and its buffers allocated, and must keep
+    /// its contents between calls, because the bars are drawn once.
     pub fn convert(&mut self, src: &Image, dst: &mut Frame) -> Result<(), Error> {
         // SAFETY: `dst` is a live frame owned by the caller.
         let d = unsafe { &*dst.as_ptr() };
+        let format = pixel_format(d.format)?;
+        let at = place((src.width, src.height), (d.width, d.height));
         let setup = Setup {
             src: (src.width, src.height, src.format),
-            dst: (d.width, d.height, pixel_format(d.format)?),
+            dst: (at.width, at.height, format),
         };
         self.prepare(setup)?;
+        if (at.width, at.height) == (d.width, d.height) {
+            self.bars = None;
+        } else if self.bars != Some((d.width, d.height, at)) {
+            fill_black(d, format)?;
+            self.bars = Some((d.width, d.height, at));
+        }
+        let planes = planes_at(d, format, at.x, at.y)?;
         // SAFETY: the context was built for exactly these sizes and formats,
         // `src` describes readable planes of that picture (the caller's
         // contract on `Image`), and `dst`'s buffers were allocated for its
-        // own format and size.
+        // own format and size, which `at` lies inside.
         let rows = unsafe {
             ff::sws_scale(
                 self.ctx,
@@ -113,7 +170,7 @@ impl Scaler {
                 src.strides.as_ptr(),
                 0,
                 src.height,
-                d.data.as_ptr().cast(),
+                planes.as_ptr(),
                 d.linesize.as_ptr(),
             )
         };
@@ -192,6 +249,58 @@ pub fn alloc_frame(
     }
 }
 
+/// Paints all of `frame` black, in limited range.
+fn fill_black(frame: &ff::AVFrame, format: AVPixelFormat) -> Result<(), Error> {
+    let planes = [frame.data[0], frame.data[1], frame.data[2], frame.data[3]];
+    let strides = [0, 1, 2, 3].map(|i: usize| frame.linesize[i] as isize);
+    // SAFETY: the planes and strides describe the frame's own buffers, which
+    // were allocated for this format and size.
+    check("av_image_fill_black", unsafe {
+        ff::av_image_fill_black(
+            planes.as_ptr().cast(),
+            strides.as_ptr(),
+            format,
+            ff::AVColorRange::AVCOL_RANGE_MPEG,
+            frame.width,
+            frame.height,
+        )
+    })
+    .map(|_| ())
+}
+
+/// The start of each of `frame`'s planes at pixel (`x`, `y`), both even.
+fn planes_at(
+    frame: &ff::AVFrame,
+    format: AVPixelFormat,
+    x: i32,
+    y: i32,
+) -> Result<[*mut u8; 4], Error> {
+    let mut planes = [frame.data[0], frame.data[1], frame.data[2], frame.data[3]];
+    // SAFETY: av_pix_fmt_desc_get accepts any format; a non-null descriptor
+    // is static data.
+    let desc = unsafe { ff::av_pix_fmt_desc_get(format).as_ref() }
+        .ok_or_else(|| Error::InvalidInput(format!("no description of {format:?}")))?;
+    let mut moved = [false; 4];
+    let components = desc.comp.iter().take(usize::from(desc.nb_components));
+    for (i, component) in components.enumerate() {
+        let plane = usize::try_from(component.plane).unwrap_or(0);
+        if std::mem::replace(&mut moved[plane], true) {
+            continue;
+        }
+        // Components 1 and 2 are the chroma, stored at a lower resolution.
+        let (x, y) = if matches!(i, 1 | 2) {
+            (x >> desc.log2_chroma_w, y >> desc.log2_chroma_h)
+        } else {
+            (x, y)
+        };
+        let offset = y as isize * frame.linesize[plane] as isize + (x * component.step) as isize;
+        // SAFETY: (x, y) lies inside the picture, so the offset stays inside
+        // this plane's buffer.
+        planes[plane] = unsafe { planes[plane].offset(offset) };
+    }
+    Ok(planes)
+}
+
 /// The `AVPixelFormat` with value `raw` (as `AVFrame::format` stores it),
 /// if this FFmpeg has such a format.
 pub fn pixel_format(raw: i32) -> Result<AVPixelFormat, Error> {
@@ -248,6 +357,59 @@ mod tests {
         // Y 81 and Cb 90), which is what the viewer's renderer inverts.
         let (y, cb, cr) = bgrx_to_nv12([0, 0, 255, 0]);
         assert!(y.abs_diff(63) <= 1 && cb.abs_diff(102) <= 1 && cr.abs_diff(240) <= 1);
+    }
+
+    #[test]
+    fn a_picture_keeps_its_shape_in_the_middle() {
+        let at = |x, y, width, height| Placement {
+            x,
+            y,
+            width,
+            height,
+        };
+        // 16:9 on a 16:10 and on a 4:3 screen, pixel for pixel where it fits.
+        assert_eq!(place((1920, 1080), (1920, 1200)), at(0, 60, 1920, 1080));
+        assert_eq!(place((2560, 1440), (2560, 1664)), at(0, 112, 2560, 1440));
+        assert_eq!(place((1366, 768), (1024, 768)), at(0, 96, 1024, 574));
+        // 4:3 on a wide screen.
+        assert_eq!(place((1024, 768), (1920, 1080)), at(240, 0, 1440, 1080));
+        // The same shape, or nearly, fills it.
+        assert_eq!(place((3840, 2160), (1920, 1080)), at(0, 0, 1920, 1080));
+        assert_eq!(place((1366, 768), (1920, 1080)), at(0, 0, 1920, 1080));
+        assert_eq!(place((1920, 1080), (960, 544)), at(0, 0, 960, 544));
+    }
+
+    #[test]
+    fn bars_are_black_in_every_encoder_format() {
+        // White, twice as wide as high, in a square.
+        let pixels = [255_u8; 32 * 16 * 4];
+        let src = Image {
+            format: AVPixelFormat::AV_PIX_FMT_BGR0,
+            width: 32,
+            height: 16,
+            planes: [pixels.as_ptr(), ptr::null(), ptr::null(), ptr::null()],
+            strides: [32 * 4, 0, 0, 0],
+        };
+        for format in [
+            AVPixelFormat::AV_PIX_FMT_NV12,
+            AVPixelFormat::AV_PIX_FMT_YUV420P,
+        ] {
+            let mut dst = Frame::alloc().unwrap();
+            alloc_frame(&mut dst, format, 32, 32).unwrap();
+            Scaler::new().convert(&src, &mut dst).unwrap();
+            // SAFETY: the frame holds a 32x32 4:2:0 picture.
+            let (rows, chroma) = unsafe {
+                let f = &*dst.as_ptr();
+                let luma = |y: usize| *f.data[0].add(y * f.linesize[0] as usize + 31);
+                let chroma = |y: usize| *f.data[1].add(y * f.linesize[1] as usize + 15);
+                (
+                    [0, 7, 8, 23, 24, 31].map(luma),
+                    [0, 3, 4, 11, 12, 15].map(chroma),
+                )
+            };
+            assert_eq!(rows, [16, 16, 235, 235, 16, 16], "{format:?}");
+            assert_eq!(chroma, [128; 6], "{format:?}");
+        }
     }
 
     #[test]

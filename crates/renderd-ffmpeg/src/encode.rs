@@ -54,7 +54,8 @@ fn vaapi_upload(_width: i32, _height: i32) -> Result<(VaapiFrames, Frame), Error
 pub struct EncoderConfig {
     /// The codec to produce.
     pub codec: Codec,
-    /// Width of the encoded picture; input of another size is scaled.
+    /// Width of the encoded picture; input of another size is scaled to
+    /// fit, and keeps its shape.
     pub width: u32,
     /// Height of the encoded picture.
     pub height: u32,
