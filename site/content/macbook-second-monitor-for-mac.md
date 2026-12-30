@@ -37,7 +37,7 @@ curl -fsSL https://renderd.adith.xyz/install.sh | sh
 ```
 
 2. On the Mac you work on, press Start sharing. Allow Screen Recording when macOS asks, then open Renderd again.
-3. On the spare MacBook, open the settings in Renderd and choose Shows a screen under This computer. Then press Find my Mac.
+3. On the spare MacBook, open the settings in Renderd and choose Shows a screen under This computer. Then press Find a computer.
 4. The first Mac shows a six-digit PIN. Press Cancel on the MacBook, type the PIN and connect again. You do this once.
 5. On the first Mac, open System Settings, Displays, and drag Renderd Display to the side where the MacBook sits.
 

@@ -417,9 +417,9 @@ permission the first time; the app has a button that takes you to the right page
 System Settings.
 
 **On the Windows PC**, run `renderd.exe` (keep `renderd-viewer.exe` in the same folder,
-or use `tools\package-desktop\package.ps1` to zip the two together). Press **Find my
-Mac**, or type the address the Mac shows if the two machines cannot see each other's mDNS
-traffic.
+or use `tools\package-desktop\package.ps1` to zip the two together). Press **Find a
+computer**, or type the address the Mac shows if the two machines cannot see each other's
+mDNS traffic.
 
 **On Linux**, open Renderd from the application menu (or run `renderd`). It starts as a
 viewer; switch to **Shares its screen** in settings to share instead. The desktop asks
