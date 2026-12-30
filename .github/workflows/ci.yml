@@ -142,7 +142,7 @@ jobs:
         # drivers let the GPU presenter run without a GPU.
         run: |
           sudo apt-get install -y --no-install-recommends \
-            xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri libxkbcommon-x11-0
+            xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri libxkbcommon-x11-0 iptables iproute2
       - name: Build the host and viewer for the end-to-end test
         run: cargo build --package renderd-host --package renderd-viewer
       - name: End-to-end, software renderer
@@ -153,6 +153,8 @@ jobs:
         run: tools/e2e-linux/run.sh --codec h264 --renderer soft --seconds 10 --restart-host
       - name: End-to-end, the link goes silent during the stream
         run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 10 --pause-host
+      - name: End-to-end, a connection code crosses two routers
+        run: tools/e2e-linux/two-networks.sh
       - name: Install a GNOME desktop
         run: |
           sudo apt-get install -y --no-install-recommends \
@@ -199,6 +201,7 @@ jobs:
           shellcheck -s sh install.sh &&
           shellcheck tools/package-linux/package.sh tools/package-linux/test-package.sh
           tools/install-tests/run.sh tools/e2e-linux/run.sh tools/e2e-linux/gnome.sh
+          tools/e2e-linux/two-networks.sh
           tools/pipewire-headers/install.sh
       - name: Test the package script
         run: tools/package-linux/test-package.sh

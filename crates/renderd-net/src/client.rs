@@ -32,6 +32,20 @@ impl QuicClient {
         Self::from_socket(socket)
     }
 
+    /// Like [`Self::bind_ephemeral`], but on `port` when nothing else uses it.
+    ///
+    /// # Errors
+    /// Returns [`NetError`] if socket binding fails.
+    pub fn bind_preferring(port: u16) -> Result<Self, NetError> {
+        match bind_udp_dual(SocketAddr::from(([0, 0, 0, 0], port))) {
+            Ok(socket) => Self::from_socket(socket),
+            Err(e) => {
+                tracing::debug!(port, error = %e, "port is taken; using any other");
+                Self::bind_ephemeral()
+            }
+        }
+    }
+
     /// Binds a client endpoint to an ephemeral port on 127.0.0.1, for tests.
     ///
     /// # Errors

@@ -108,6 +108,20 @@ pub enum Endpoint {
     Shared(Arc<QuicClient>),
 }
 
+/// The local port to dial a connection code from: always the same one for the same code.
+///
+/// The viewer starts again once the person has typed the PIN. On another port it would get
+/// another reply code, and the first one would have to be sent back a second time.
+fn port_for(invite: &Invite) -> u16 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    const FIRST: u16 = 49_152;
+    let mut hasher = DefaultHasher::new();
+    invite.to_string().hash(&mut hasher);
+    #[allow(clippy::cast_possible_truncation)] // the remainder fits in a port
+    let offset = (hasher.finish() % u64::from(u16::MAX - FIRST)) as u16;
+    FIRST + offset
+}
+
 /// Dials a host from its connection code, with no server.
 pub struct InviteDialer {
     client: Arc<QuicClient>,
@@ -124,7 +138,7 @@ impl InviteDialer {
     /// set up.
     pub async fn start(invite: &Invite, initial_mtu: u16) -> Result<Self, ViewerError> {
         let net = |e: &dyn std::fmt::Display| ViewerError::Network(e.to_string());
-        let client = QuicClient::bind_ephemeral().map_err(|e| net(&e))?;
+        let client = QuicClient::bind_preferring(port_for(invite)).map_err(|e| net(&e))?;
         let local = client.local_addr().map_err(|e| net(&e))?;
         let servers = renderd_net::public_servers(local.is_ipv6()).await;
         let public = client.public_addrs(&servers, STUN_WAIT).await;
@@ -176,5 +190,30 @@ impl InviteDialer {
             .ok_or_else(|| {
                 ViewerError::Network("no address in the connection code answered".to_string())
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn code(addr: &str) -> Invite {
+        Invite::new(InviteKind::Host, [addr.parse().unwrap()])
+    }
+
+    #[test]
+    fn a_connection_code_always_gets_the_same_port() {
+        let port = port_for(&code("203.0.113.7:61001"));
+        assert_eq!(port, port_for(&code("203.0.113.7:61001")));
+        assert_ne!(port, port_for(&code("203.0.113.8:61001")));
+        assert!(port >= 49_152);
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_gives_way_to_another() {
+        let first = QuicClient::bind_ephemeral().unwrap();
+        let taken = first.local_addr().unwrap().port();
+        let second = QuicClient::bind_preferring(taken).unwrap();
+        assert_ne!(second.local_addr().unwrap().port(), taken);
     }
 }
