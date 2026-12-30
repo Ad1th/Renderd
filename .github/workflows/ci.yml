@@ -140,6 +140,20 @@ jobs:
         run: tools/e2e-linux/run.sh --codec h264 --renderer soft --seconds 10 --restart-host
       - name: End-to-end, the link goes silent during the stream
         run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 10 --pause-host
+      - name: Install a GNOME desktop
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            gnome-shell xdg-desktop-portal-gnome pipewire wireplumber imagemagick \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi
+      - name: End-to-end, a GNOME desktop shares an extra monitor
+        run: tools/e2e-linux/gnome.sh --out gnome-desktop
+      - name: Upload the GNOME test's pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gnome-desktop-${{ matrix.runner }}
+          path: gnome-desktop
+          if-no-files-found: ignore
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
@@ -171,7 +185,7 @@ jobs:
         run: >
           shellcheck -s sh install.sh &&
           shellcheck tools/package-linux/package.sh tools/package-linux/test-package.sh
-          tools/install-tests/run.sh tools/e2e-linux/run.sh
+          tools/install-tests/run.sh tools/e2e-linux/run.sh tools/e2e-linux/gnome.sh
           tools/pipewire-headers/install.sh
       - name: Test the package script
         run: tools/package-linux/test-package.sh
