@@ -1,7 +1,7 @@
 //! Discovery service records and event notifications.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use uuid::Uuid;
 
 /// Service discovery record describing an advertised or discovered Renderd host daemon.
@@ -74,16 +74,52 @@ pub const fn address_score(addr: &IpAddr) -> u8 {
     }
 }
 
-/// Selects the best address from a slice of candidate IP addresses according to [`address_score`].
+/// Selects the address this computer most likely reaches the other one at.
+///
+/// The kind of address decides first ([`address_score`]). Among equals, one on a network this
+/// computer is on too wins: a computer with WSL, a virtual machine or a VPN also announces
+/// addresses that nobody else can reach. The last one wins a tie.
 #[must_use]
 pub fn select_best_address(addrs: &[IpAddr]) -> Option<IpAddr> {
-    addrs.iter().copied().max_by_key(address_score)
+    best_address(addrs, source_address)
+}
+
+/// [`select_best_address`] with `source_of` telling which address of this computer packets to
+/// an address leave from.
+fn best_address(addrs: &[IpAddr], source_of: impl Fn(IpAddr) -> Option<IpAddr>) -> Option<IpAddr> {
+    addrs.iter().copied().max_by_key(|&addr| {
+        let shared = source_of(addr)
+            // This computer has that address itself, so it says nothing about the other one.
+            .filter(|&source| source != addr)
+            .map_or(0, |source| shared_prefix(source, addr));
+        (address_score(&addr), shared)
+    })
+}
+
+/// How many leading bits two addresses share, counted up to the size of a usual home network.
+fn shared_prefix(a: IpAddr, b: IpAddr) -> u32 {
+    match (a, b) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => (u32::from(a) ^ u32::from(b)).leading_zeros().min(24),
+        (IpAddr::V6(a), IpAddr::V6(b)) => (u128::from(a) ^ u128::from(b)).leading_zeros().min(64),
+        _ => 0,
+    }
+}
+
+/// The address of this computer that packets to `addr` leave from. Sends nothing: connecting
+/// a UDP socket only looks up the route.
+fn source_address(addr: IpAddr) -> Option<IpAddr> {
+    let any = match addr {
+        IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+    };
+    let socket = UdpSocket::bind((any, 0)).ok()?;
+    socket.connect((addr, 9)).ok()?;
+    Some(socket.local_addr().ok()?.ip())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv6Addr;
 
     #[test]
     fn test_address_score_ipv4_preferred_over_ipv6_link_local() {
@@ -112,6 +148,42 @@ mod tests {
 
         let addrs = vec![v6_link_local, v6_global];
         assert_eq!(select_best_address(&addrs), Some(v6_global));
+    }
+
+    /// Where packets leave from on a computer at 192.168.1.30 that also runs `VirtualBox`.
+    fn source_at_home(addr: IpAddr) -> Option<IpAddr> {
+        let source = if addr.to_string().starts_with("192.168.56.") {
+            "192.168.56.1"
+        } else {
+            "192.168.1.30"
+        };
+        source.parse().ok()
+    }
+
+    #[test]
+    fn test_best_address_is_on_a_network_both_computers_are_on() {
+        let lan: IpAddr = "192.168.1.20".parse().unwrap();
+        let wsl: IpAddr = "172.29.64.1".parse().unwrap();
+        // The other computer's VirtualBox adapter has the same address as the one here.
+        let virtualbox: IpAddr = "192.168.56.1".parse().unwrap();
+        for addrs in [
+            [lan, wsl, virtualbox],
+            [wsl, virtualbox, lan],
+            [virtualbox, lan, wsl],
+        ] {
+            assert_eq!(best_address(&addrs, source_at_home), Some(lan));
+        }
+        // With nothing else to go by, any of them is better than none.
+        assert_eq!(best_address(&[wsl], source_at_home), Some(wsl));
+        assert_eq!(best_address(&[wsl, virtualbox], |_| None), Some(virtualbox));
+    }
+
+    /// A computer that got a new address is not held to the old one.
+    #[test]
+    fn test_the_latest_of_two_addresses_on_one_network_wins() {
+        let old: IpAddr = "192.168.1.29".parse().unwrap();
+        let new: IpAddr = "192.168.1.200".parse().unwrap();
+        assert_eq!(best_address(&[old, new], source_at_home), Some(new));
     }
 
     #[test]

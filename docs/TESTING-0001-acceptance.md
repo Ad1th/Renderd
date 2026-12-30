@@ -72,7 +72,7 @@ connecting again. CI covers that part by freezing a real host during a stream
 2. Start the host with `--mode mirror --display-id <ID>` for each display in turn.
 3. Pass: the viewer shows the chosen display with its own aspect ratio and no stretching.
 
-Known gap: switching displays from the menu bar while streaming is not built yet. Today the
+Known gap: switching displays while streaming is not built yet. Today the
 display is chosen when the host starts.
 
 ### #133 Network faults
@@ -157,7 +157,7 @@ Run each step and tick it off. Any error, warning dialog or visible hitch is a f
    follows without distortion.
 7. Pull the network cable. The viewer shows "Reconnecting to host...". Plug it back in. The
    stream resumes without a click.
-8. Quit the viewer. The host menu bar goes back to "Idle".
+8. Quit the viewer. The app on the host goes back to "Waiting for the other computer".
 
 Record the date, the two machines, the build, and the result of each step in the release
 issue.

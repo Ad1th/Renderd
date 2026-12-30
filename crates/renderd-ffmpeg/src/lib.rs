@@ -8,9 +8,10 @@
 //! needs in safe types.
 //!
 //! Decoding is Linux-only. Encoding also runs on Windows, for the Windows
-//! host, where FFmpeg reaches the GPU's encoder (NVENC, AMF, Quick Sync) or
-//! Media Foundation. On macOS the crate compiles to an empty library so the
-//! workspace still builds everywhere.
+//! host, where FFmpeg reaches the GPU's encoder (NVENC, AMF, Quick Sync).
+//! Without one, Windows' own H.264 encoder is used directly. On macOS the
+//! crate compiles to an empty library so the workspace still builds
+//! everywhere.
 //!
 //! # Linking
 //!
@@ -55,6 +56,8 @@ mod hw;
 mod input;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod log;
+#[cfg(target_os = "windows")]
+mod mf;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod nv12;
 #[cfg(any(target_os = "linux", target_os = "windows"))]

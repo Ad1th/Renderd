@@ -22,9 +22,14 @@ function emptyStatus(role) {
 }
 
 const PROBLEMS = {
+  needed: {
+    kind: "pin_needed",
+    title: "The other computer asks for a PIN",
+    detail: "Stream 0 negotiation failed: Network error: this host needs a PIN",
+  },
   pin: {
     kind: "pairing_failed",
-    title: "The Mac did not accept the PIN",
+    title: "The other computer did not accept the PIN",
     detail: "Stream 0 negotiation failed: Network error: pairing failed: the PIN is wrong or has expired",
   },
   port: {
@@ -75,7 +80,8 @@ export function createMock(query) {
       stopped: emptyStatus(status.role),
       starting: { phase },
       waiting: { phase, address, pin: query.get("pin") },
-      connecting: { phase, address, peer: host ? live.peer : null },
+      // With ?problem=needed or ?problem=pin the other computer asks for a PIN.
+      connecting: { phase, address, peer: host ? live.peer : null, problem: PROBLEMS[query.get("problem")] ?? null },
       reconnecting: { phase, address: live.peer },
       streaming: { phase, ...live, address: host ? address : live.peer, metrics },
       stopping: { phase },
@@ -104,7 +110,7 @@ export function createMock(query) {
     later(1000, tick);
   }
 
-  function run() {
+  function run(pin) {
     clear();
     log("Starting (mock session)");
     jump("starting");
@@ -114,7 +120,7 @@ export function createMock(query) {
       later(5200, () => jump("streaming"));
     } else {
       later(700, () => jump("connecting"));
-      later(2600, () => jump("streaming"));
+      if (pin || !query.has("problem")) later(2600, () => jump("streaming"));
     }
   }
 
@@ -128,11 +134,11 @@ export function createMock(query) {
     },
     get_status: () => status,
     get_logs: () => [],
-    start: ({ host }) => {
+    start: ({ host, pin }) => {
       if (host && !/^rd/i.test(host.trim()) && !/^[\d.:[\]a-f]+$/i.test(host.trim())) {
         throw `"${host.trim()}" is not an address. It should look like 192.168.1.20 or 192.168.1.20:4433.`;
       }
-      run();
+      run(pin);
       return status;
     },
     send_reply: ({ code }) => {

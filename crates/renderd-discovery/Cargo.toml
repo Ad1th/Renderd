@@ -16,7 +16,9 @@ tokio         = { workspace = true }
 core-foundation = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { workspace = true }
+# SystemInformation: the name this computer answers to on the network.
+windows = { workspace = true, features = ["Win32_System_SystemInformation"] }
+tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 mdns-sd = { workspace = true }

@@ -1136,6 +1136,11 @@ impl App {
             return;
         };
 
+        // The first picture is what brings the window up.
+        if let Some(ws) = &mut self.window_system {
+            ws.reveal();
+        }
+
         // The decoded size is the picture on screen. It follows a host
         // StreamReconfigure, which changes the encoded size mid-session.
         self.input.set_picture_size(frame.width, frame.height);

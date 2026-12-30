@@ -43,6 +43,8 @@ When Miracast is missing or unstable, spacedesk and Renderd both do the job over
 
 Windows does not let an app add a display, so install the free [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases) on the laptop you work on. Then pick Extend in Renderd. Without the driver, Renderd mirrors the main screen. The spare computer needs nothing extra.
 
+Once the driver is installed, Windows has an extra screen that you cannot see. Renderd takes it away when you start sharing, and it comes back only while the spare laptop shows it.
+
 ## Extending a Linux laptop
 
 Your desktop has to offer a virtual screen. GNOME does since version 44 and KDE Plasma since 6.5, and they ask you to allow it when you start sharing. Other desktops, such as Sway, mirror a screen instead. This only matters on the laptop you work on; the spare one can run any desktop. [The Linux guide](/laptop-second-monitor-linux/) has the steps and the alternatives.

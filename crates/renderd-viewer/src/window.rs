@@ -13,10 +13,14 @@ use crate::renderer::ViewportSize;
 pub struct WindowSystem {
     window: Arc<Window>,
     fullscreen: bool,
+    /// Whether the window is on the screen yet, see [`Self::reveal`].
+    shown: bool,
 }
 
 impl WindowSystem {
     /// Creates a new [`WindowSystem`] within the given `winit` active event loop.
+    ///
+    /// The window stays hidden until [`Self::reveal`].
     ///
     /// # Errors
     /// Returns [`ViewerError::Window`] if window creation fails.
@@ -62,7 +66,8 @@ impl WindowSystem {
         let attributes = WindowAttributes::default()
             .with_title(title)
             .with_inner_size(size)
-            .with_min_inner_size(PhysicalSize::new(640, 480));
+            .with_min_inner_size(PhysicalSize::new(640, 480))
+            .with_visible(false);
 
         let window = event_loop
             .create_window(attributes)
@@ -70,9 +75,7 @@ impl WindowSystem {
 
         let window = Arc::new(window);
 
-        if fullscreen {
-            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
-        } else if let Some(ref mon) = monitor {
+        if let Some(mon) = monitor.as_ref().filter(|_| !fullscreen) {
             // Explicitly center window on the active monitor work area
             let mon_pos = mon.position();
             let mon_size = mon.size();
@@ -91,7 +94,27 @@ impl WindowSystem {
             ));
         }
 
-        Ok(Self { window, fullscreen })
+        Ok(Self {
+            window,
+            fullscreen,
+            shown: false,
+        })
+    }
+
+    /// Puts the window on the screen, in front. Only the first call does anything.
+    ///
+    /// Call it once there is a picture. An empty window would lie on top of the
+    /// app, which is where a new viewer has to type the PIN.
+    pub fn reveal(&mut self) {
+        if std::mem::replace(&mut self.shown, true) {
+            return;
+        }
+        self.window.set_visible(true);
+        if self.fullscreen {
+            self.window
+                .set_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
+        self.window.focus_window();
     }
 
     /// Returns a reference to the inner `winit` [`Window`].

@@ -54,6 +54,31 @@ impl DisplayBounds {
             && self.height > 0.0
     }
 
+    /// How much of the width and height of a stream of `stream` size this
+    /// display fills.
+    ///
+    /// The display keeps its shape in the stream, so a stream of another
+    /// shape has black bars on two sides. Within 2% of the display's shape
+    /// there are none, as in the encoder.
+    #[must_use]
+    pub fn share_of(self, stream: (u32, u32)) -> (f64, f64) {
+        let shape = self.width / self.height;
+        let stream_shape = f64::from(stream.0) / f64::from(stream.1);
+        let filled = |s: f64| if s > 0.0 && s < 0.98 { s } else { 1.0 };
+        (filled(shape / stream_shape), filled(stream_shape / shape))
+    }
+
+    /// Turns a position in a stream of `stream` size into one on this
+    /// display, both from 0 to 1. The display sits in the middle of the
+    /// stream; a position on a bar comes out below 0 or above 1.
+    #[must_use]
+    pub fn on_screen(self, nx: f32, ny: f32, stream: (u32, u32)) -> (f32, f32) {
+        let (across, down) = self.share_of(stream);
+        #[allow(clippy::cast_possible_truncation)]
+        let place = |n: f32, share: f64| ((f64::from(n) - 0.5) / share + 0.5) as f32;
+        (place(nx, across), place(ny, down))
+    }
+
     /// The global point at (`nx`, `ny`) of this display, where (0, 0) is its
     /// top-left corner and (1, 1) its bottom-right.
     ///
@@ -82,6 +107,23 @@ mod tests {
 
     fn close(a: Point, b: Point) -> bool {
         (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9
+    }
+
+    #[test]
+    fn test_positions_allow_for_the_bars_of_another_shape() {
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-4;
+        // 1920x1080 in 1920x1200 fills rows 60 to 1140.
+        let tall = (1920, 1200);
+        assert!(near(MAIN.on_screen(0.5, 0.5, tall), (0.5, 0.5)));
+        assert!(near(MAIN.on_screen(0.25, 60.0 / 1200.0, tall), (0.25, 0.0)));
+        assert!(near(MAIN.on_screen(1.0, 1140.0 / 1200.0, tall), (1.0, 1.0)));
+        assert!(MAIN.on_screen(0.5, 0.01, tall).1 < 0.0, "on the bar");
+        // 4:3 in 16:9 fills three quarters of the width.
+        let square = DisplayBounds::new(0.0, 0.0, 1024.0, 768.0);
+        assert!(near(square.on_screen(0.125, 0.3, (1920, 1080)), (0.0, 0.3)));
+        // The same shape, or a size rounded to 16 pixels, has no bars.
+        assert_eq!(MAIN.on_screen(0.2, 0.9, (1280, 720)), (0.2, 0.9));
+        assert_eq!(MAIN.on_screen(0.2, 0.9, (960, 544)), (0.2, 0.9));
     }
 
     #[test]

@@ -363,7 +363,11 @@ impl<I: InputInjector> InputController<I> {
     /// The global point for the normalized (`x`, `y`), or `None` if the
     /// position or the display is unusable.
     fn point(&self, x: f32, y: f32) -> Option<Point> {
-        self.injector.bounds()?.to_global(x, y)
+        let bounds = self.injector.bounds()?;
+        let (x, y) = self
+            .session_size
+            .map_or((x, y), |stream| bounds.on_screen(x, y, stream));
+        bounds.to_global(x, y)
     }
 
     fn pointer_move(&mut self, x: f32, y: f32) {
@@ -458,11 +462,12 @@ impl<I: InputInjector> InputController<I> {
             if let (Some((width, height)), Some(bounds)) =
                 (self.session_size, self.injector.bounds())
             {
-                // Session pixels to display points: the session covers the
-                // whole display, so the scale is display size over session
-                // size on each axis.
-                dx = (f64::from(dx) * bounds.width / f64::from(width)) as f32;
-                dy = (f64::from(dy) * bounds.height / f64::from(height)) as f32;
+                // Session pixels to display points: the scale is the
+                // display's size over the part of the session it fills, on
+                // each axis.
+                let (across, down) = bounds.share_of((width, height));
+                dx = (f64::from(dx) * bounds.width / (f64::from(width) * across)) as f32;
+                dy = (f64::from(dy) * bounds.height / (f64::from(height) * down)) as f32;
             }
         }
         if dx == 0.0 && dy == 0.0 {
@@ -881,6 +886,26 @@ mod tests {
             [
                 Call::Scroll(50.0, -20.0, true, 0),
                 Call::Scroll(0.0, 2500.0, true, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_session_of_another_shape_has_bars_beside_the_display() {
+        // The 1001 x 501 display fills the middle half of the height.
+        let mut c = controller().with_session_size(2002, 2004);
+        c.handle(&mv(0.5, 0.25));
+        c.handle(&mv(1.0, 0.75));
+        // On the bar above the display, so at its upper edge.
+        c.handle(&mv(0.0, 0.1));
+        c.handle(&scroll(100.0, -40.0, true));
+        assert_eq!(
+            calls(&c),
+            [
+                Call::Move(Point::new(600.0, 50.0), None, 0),
+                Call::Move(Point::new(1100.0, 550.0), None, 0),
+                Call::Move(Point::new(100.0, 50.0), None, 0),
+                Call::Scroll(50.0, -20.0, true, 0),
             ]
         );
     }

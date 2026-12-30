@@ -1,7 +1,9 @@
-//! macOS native menu bar user interface manager using `AppKit` `NSStatusBar` (RFC-0002 §9.3).
+//! What a menu bar item would show (RFC-0002 §9.3): the status, the pairing PIN and the
+//! number of paired devices.
 //!
-//! Manages system status bar item, menu hierarchy ("Status", "Pair New Device (PIN)",
-//! "Paired Devices...", "Quit"), and user action callbacks.
+//! There is no item yet. A real one needs an `NSApplication` and its event loop, which the
+//! host does not have: on macOS 15, creating an `NSStatusItem` without them aborts the
+//! process.
 
 use std::sync::{Arc, Mutex};
 
@@ -37,7 +39,7 @@ impl Default for MenuBarState {
     }
 }
 
-/// Native macOS status bar menu bar controller.
+/// Keeps the menu bar state.
 #[derive(Debug, Clone)]
 pub struct MenuBar {
     state: Arc<Mutex<MenuBarState>>,
@@ -53,58 +55,8 @@ impl MenuBar {
     /// Creates and initializes a new `MenuBar` controller.
     #[must_use]
     pub fn new() -> Self {
-        let menu_bar = Self {
+        Self {
             state: Arc::new(Mutex::new(MenuBarState::default())),
-        };
-
-        #[cfg(target_os = "macos")]
-        {
-            menu_bar.init_native_menu();
-        }
-
-        menu_bar
-    }
-
-    /// Initializes native macOS `NSStatusBar` and `NSMenu` hierarchy via Objective-C runtime.
-    #[cfg(target_os = "macos")]
-    #[allow(clippy::unused_self)]
-    fn init_native_menu(&self) {
-        #![allow(unsafe_code)]
-        use objc2::rc::Retained;
-        use objc2::runtime::AnyClass;
-        use objc2::{msg_send, msg_send_id};
-        use objc2_foundation::NSThread;
-
-        // AppKit NSStatusBar calls require main thread
-        if !NSThread::isMainThread_class() {
-            return;
-        }
-
-        // SAFETY: NSStatusBar is standard AppKit API available on all macOS versions.
-        unsafe {
-            let Some(status_bar_class) = AnyClass::get("NSStatusBar") else {
-                return;
-            };
-            let system_bar: Option<Retained<objc2::runtime::AnyObject>> =
-                msg_send_id![status_bar_class, systemStatusBar];
-            let Some(system_bar) = system_bar else {
-                return;
-            };
-
-            // -1.0 represents NSSquareStatusItemLength
-            let status_item: Option<Retained<objc2::runtime::AnyObject>> =
-                msg_send_id![&system_bar, statusItemWithLength: -1.0f64];
-            let Some(status_item) = status_item else {
-                return;
-            };
-
-            // Set menu bar title icon text
-            let button: Option<Retained<objc2::runtime::AnyObject>> =
-                msg_send_id![&status_item, button];
-            if let Some(button) = button {
-                let title = objc2_foundation::NSString::from_str("Renderd");
-                let _: () = msg_send![&button, setTitle: &*title];
-            }
         }
     }
 

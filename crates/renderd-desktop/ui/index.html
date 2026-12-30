@@ -123,27 +123,29 @@
         </div>
 
         <form id="connect-form" class="connect" hidden novalidate>
-          <label id="host-label" for="host-input">Address of the Mac</label>
-          <div class="field">
-            <input
-              id="host-input"
-              type="text"
-              placeholder="Empty to find it, or paste a code"
-              spellcheck="false"
-              autocomplete="off"
-              autocapitalize="off"
-            />
+          <div id="host-part" class="host-part">
+            <label id="host-label" for="host-input">Address of the other computer</label>
+            <div class="field">
+              <input
+                id="host-input"
+                type="text"
+                placeholder="Empty to find it, or paste a code"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="off"
+              />
+            </div>
+            <p id="host-error" class="field-error" role="alert" hidden></p>
+            <div id="recent" class="chips"></div>
           </div>
-          <p id="host-error" class="field-error" role="alert" hidden></p>
-          <div id="recent" class="chips"></div>
-          <label id="pin-label" class="next" for="pin-input">PIN from the Mac</label>
+          <label id="pin-label" for="pin-input">PIN from the other computer</label>
           <div class="field">
             <input
               id="pin-input"
               type="text"
               inputmode="numeric"
               maxlength="7"
-              placeholder="Only if the Mac shows one"
+              placeholder="Only if the other computer shows one"
               spellcheck="false"
               autocomplete="off"
             />
@@ -151,7 +153,10 @@
           <p id="pin-error" class="field-error" role="alert" hidden></p>
         </form>
 
-        <button id="primary" class="primary" type="button"></button>
+        <div class="actions">
+          <button id="secondary" class="primary quiet" type="button" hidden></button>
+          <button id="primary" class="primary" type="button"></button>
+        </div>
       </section>
     </main>
 

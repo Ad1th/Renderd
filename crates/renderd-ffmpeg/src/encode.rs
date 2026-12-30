@@ -12,6 +12,10 @@ use crate::annexb;
 use crate::error::check;
 #[cfg(target_os = "linux")]
 use crate::hw::VaapiFrames;
+#[cfg(target_os = "windows")]
+use crate::mf;
+#[cfg(target_os = "windows")]
+use crate::nv12::Plane;
 use crate::raw::{CodecContext, Frame, Packet};
 use crate::scale::{alloc_frame, Scaler};
 #[cfg(target_os = "linux")]
@@ -54,7 +58,8 @@ fn vaapi_upload(_width: i32, _height: i32) -> Result<(VaapiFrames, Frame), Error
 pub struct EncoderConfig {
     /// The codec to produce.
     pub codec: Codec,
-    /// Width of the encoded picture; input of another size is scaled.
+    /// Width of the encoded picture; input of another size is scaled to
+    /// fit, and keeps its shape.
     pub width: u32,
     /// Height of the encoded picture.
     pub height: u32,
@@ -92,18 +97,45 @@ pub enum BitrateChange {
 /// many more, so this is generous.
 const MAX_IN_FLIGHT: usize = 32;
 
-/// An open encoder.
-pub struct Encoder {
-    config: EncoderConfig,
-    /// FFmpeg's name for the encoder in use, such as `libx264`.
-    name: &'static str,
+/// This crate's name for Windows' own H.264 encoder.
+#[cfg(target_os = "windows")]
+const WINDOWS_H264: &str = "h264_windows";
+
+/// One picture out of an encoder.
+pub struct Output {
+    /// The Annex-B access unit.
+    pub data: Vec<u8>,
+    pub keyframe: bool,
+    /// The number the picture was handed in with.
+    pub index: i64,
+}
+
+/// What turns pictures into packets.
+enum Engine {
+    Ffmpeg(Ffmpeg),
+    /// Windows' own H.264 encoder.
+    #[cfg(target_os = "windows")]
+    Windows(mf::H264),
+}
+
+/// An encoder that FFmpeg has or wraps.
+struct Ffmpeg {
     ctx: CodecContext,
-    /// The picture in the encoder's input format, rewritten every frame.
-    frame: Frame,
-    /// For a VA-API encoder: the surface pool and the surface `frame` is
+    /// For a VA-API encoder: the surface pool and the surface a picture is
     /// copied to before it is encoded.
     upload: Option<(VaapiFrames, Frame)>,
     packet: Packet,
+}
+
+/// An open encoder.
+pub struct Encoder {
+    config: EncoderConfig,
+    /// The name of the encoder in use, such as `libx264`: FFmpeg's, where it
+    /// is one of FFmpeg's.
+    name: &'static str,
+    engine: Engine,
+    /// The picture in the encoder's input format, rewritten every frame.
+    frame: Frame,
     scaler: Scaler,
     /// The encoder's own timestamp for the next frame. Encoders run on a
     /// constant frame rate clock, whatever the capture timestamps do.
@@ -165,66 +197,14 @@ impl Encoder {
             int(config.height)?,
             int(config.frame_rate.max(1))?,
         );
-        let c_name = CString::new(name).map_err(|_| Error::Missing(name.to_string()))?;
-        // SAFETY: the name is NUL-terminated; the descriptor returned lives
-        // for the whole program.
-        let codec = unsafe { ff::avcodec_find_encoder_by_name(c_name.as_ptr()) };
-        if codec.is_null() {
-            return Err(Error::Missing(name.to_string()));
-        }
         let format = input_format(name);
-        let upload = if name.ends_with("_vaapi") {
-            Some(vaapi_upload(width, height)?)
-        } else {
-            None
-        };
-        let mut ctx = CodecContext::alloc(codec)?;
-        // SAFETY: the context is freshly allocated and not yet opened, which
-        // is when these fields may be set.
-        unsafe {
-            let c = &mut *ctx.as_ptr();
-            c.width = width;
-            c.height = height;
-            c.pix_fmt = format;
-            if let Some((frames, _)) = &upload {
-                c.pix_fmt = ff::AVPixelFormat::AV_PIX_FMT_VAAPI;
-                c.hw_frames_ctx = frames.new_ref()?;
-            }
-            c.time_base = ff::AVRational { num: 1, den: fps };
-            c.framerate = ff::AVRational { num: fps, den: 1 };
-            // No B-frames: each frame goes out as soon as it is encoded.
-            c.max_b_frames = 0;
-            // Keyframes come when the viewer asks for one; a periodic one
-            // every 20 seconds, as on macOS, bounds how long damage can last.
-            c.gop_size = fps.saturating_mul(20);
-            rate_control(config.bitrate_kbps).apply(c);
-            // Slice threads only, which encode one frame in parallel; frame
-            // threads add a frame of delay per thread.
-            c.thread_type = ff::FF_THREAD_SLICE;
-            c.thread_count = 0;
-            // Tag the stream as what it is, BT.709 limited range, which is
-            // what the viewer's renderers assume.
-            c.color_primaries = ff::AVColorPrimaries::AVCOL_PRI_BT709;
-            c.color_trc = ff::AVColorTransferCharacteristic::AVCOL_TRC_BT709;
-            c.colorspace = ff::AVColorSpace::AVCOL_SPC_BT709;
-            c.color_range = ff::AVColorRange::AVCOL_RANGE_MPEG;
-        }
-        let mut opts = Options::new();
-        for &(key, value) in options(name) {
-            opts.set(key, value);
-        }
-        ctx.open(codec, &mut opts.0)?;
-        opts.warn_unused(name);
-
         let mut frame = Frame::alloc()?;
         alloc_frame(&mut frame, format, width, height)?;
         Ok(Self {
             config,
             name,
-            ctx,
+            engine: open_engine(name, config, (width, height, fps), format)?,
             frame,
-            upload,
-            packet: Packet::alloc()?,
             scaler: Scaler::new(),
             next_pts: 0,
             in_flight: VecDeque::new(),
@@ -233,7 +213,7 @@ impl Encoder {
         })
     }
 
-    /// FFmpeg's name for the encoder in use, such as `h264_vaapi`.
+    /// The name of the encoder in use, such as `h264_vaapi`.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         self.name
@@ -253,10 +233,17 @@ impl Encoder {
             self.pending_bitrate = Some(kbps).filter(|&k| k != self.config.bitrate_kbps);
             return BitrateChange::AtNextKeyframe;
         }
-        // SAFETY: the context is open and owned here. libx264 and NVENC
-        // compare these fields with their own before every frame and
-        // reconfigure when they differ.
-        rate_control(kbps).apply(unsafe { &mut *self.ctx.as_ptr() });
+        match &mut self.engine {
+            // SAFETY: the context is open and owned here. libx264 and NVENC
+            // compare these fields with their own before every frame and
+            // reconfigure when they differ.
+            Engine::Ffmpeg(engine) => {
+                rate_control(kbps).apply(unsafe { &mut *engine.ctx.as_ptr() });
+            }
+            // Not one that `changes_bitrate_live` names.
+            #[cfg(target_os = "windows")]
+            Engine::Windows(_) => {}
+        }
         self.config.bitrate_kbps = kbps;
         self.pending_bitrate = None;
         BitrateChange::Live
@@ -333,63 +320,53 @@ impl Encoder {
         }
         self.in_flight.push_back((encoder_pts, pts));
 
-        let source = match &mut self.upload {
-            Some((frames, surface)) => {
-                frames.upload(&self.frame, surface)?;
-                surface.as_ptr()
+        let mut out = Vec::new();
+        match &mut self.engine {
+            Engine::Ffmpeg(engine) => engine.encode(&self.frame, &mut out)?,
+            #[cfg(target_os = "windows")]
+            Engine::Windows(engine) => {
+                let (luma, chroma) = nv12_planes(&self.frame)?;
+                engine.send(luma, chroma, encoder_pts, keyframe)?;
+                while let Some(output) = engine.receive()? {
+                    out.push(output);
+                }
             }
-            None => self.frame.as_ptr(),
-        };
-        let mut ret = self.send(source);
-        if ret == ff::AVERROR(ff::EAGAIN) {
-            // Output is waiting; take it and offer the frame again.
-            self.drain(&mut packets)?;
-            ret = self.send(source);
         }
-        check("avcodec_send_frame", ret)?;
-        self.drain(&mut packets)?;
+        packets.extend(self.packets(out));
         Ok(packets)
     }
 
     /// Ends the stream and returns the packets of any frames still inside
     /// the encoder, so none is lost when the encoder is replaced.
     pub fn finish(mut self) -> Result<Vec<EncodedPacket>, Error> {
-        let mut packets = Vec::new();
-        check("avcodec_send_frame", self.send(ptr::null()))?;
-        self.drain(&mut packets)?;
-        Ok(packets)
-    }
-
-    fn send(&self, frame: *const ff::AVFrame) -> i32 {
-        // SAFETY: the context is open; `frame` is null or a frame of the
-        // encoder's size and input format.
-        unsafe { ff::avcodec_send_frame(self.ctx.as_ptr(), frame) }
-    }
-
-    /// Moves every finished packet into `out`.
-    fn drain(&mut self, out: &mut Vec<EncodedPacket>) -> Result<(), Error> {
-        loop {
-            // SAFETY: the context is open and the packet is owned here.
-            let ret =
-                unsafe { ff::avcodec_receive_packet(self.ctx.as_ptr(), self.packet.as_ptr()) };
-            if ret == ff::AVERROR(ff::EAGAIN) || ret == ff::AVERROR_EOF {
-                return Ok(());
+        let mut out = Vec::new();
+        match &mut self.engine {
+            Engine::Ffmpeg(engine) => engine.finish(&mut out)?,
+            #[cfg(target_os = "windows")]
+            Engine::Windows(engine) => {
+                engine.end()?;
+                while let Some(output) = engine.receive()? {
+                    out.push(output);
+                }
             }
-            check("avcodec_receive_packet", ret)?;
-            // SAFETY: avcodec_receive_packet just filled the packet.
-            let (encoder_pts, flags) = unsafe {
-                let p = &*self.packet.as_ptr();
-                (p.pts, p.flags)
-            };
-            let mut packet = EncodedPacket {
-                data: self.packet.data().to_vec(),
-                keyframe: flags & ff::AV_PKT_FLAG_KEY != 0,
-                pts: self.caller_pts(encoder_pts),
-            };
-            self.packet.unref();
-            ensure_parameter_sets(&mut packet, self.config.codec, &mut self.parameter_sets);
-            out.push(packet);
         }
+        Ok(self.packets(out))
+    }
+
+    /// What came out of the encoder, as the caller wants it: with the
+    /// timestamp it gave, and keyframes complete.
+    fn packets(&mut self, out: Vec<Output>) -> Vec<EncodedPacket> {
+        out.into_iter()
+            .map(|output| {
+                let mut packet = EncodedPacket {
+                    data: output.data,
+                    keyframe: output.keyframe,
+                    pts: self.caller_pts(output.index),
+                };
+                ensure_parameter_sets(&mut packet, self.config.codec, &mut self.parameter_sets);
+                packet
+            })
+            .collect()
     }
 
     /// The caller's timestamp for the frame the encoder stamped
@@ -402,6 +379,159 @@ impl Encoder {
             }
         }
         encoder_pts
+    }
+}
+
+impl Ffmpeg {
+    fn open(
+        name: &'static str,
+        config: EncoderConfig,
+        (width, height, fps): (i32, i32, i32),
+        format: AVPixelFormat,
+    ) -> Result<Self, Error> {
+        let c_name = CString::new(name).map_err(|_| Error::Missing(name.to_string()))?;
+        // SAFETY: the name is NUL-terminated; the descriptor returned lives
+        // for the whole program.
+        let codec = unsafe { ff::avcodec_find_encoder_by_name(c_name.as_ptr()) };
+        if codec.is_null() {
+            return Err(Error::Missing(name.to_string()));
+        }
+        let upload = if name.ends_with("_vaapi") {
+            Some(vaapi_upload(width, height)?)
+        } else {
+            None
+        };
+        let mut ctx = CodecContext::alloc(codec)?;
+        // SAFETY: the context is freshly allocated and not yet opened, which
+        // is when these fields may be set.
+        unsafe {
+            let c = &mut *ctx.as_ptr();
+            c.width = width;
+            c.height = height;
+            c.pix_fmt = format;
+            if let Some((frames, _)) = &upload {
+                c.pix_fmt = ff::AVPixelFormat::AV_PIX_FMT_VAAPI;
+                c.hw_frames_ctx = frames.new_ref()?;
+            }
+            c.time_base = ff::AVRational { num: 1, den: fps };
+            c.framerate = ff::AVRational { num: fps, den: 1 };
+            // No B-frames: each frame goes out as soon as it is encoded.
+            c.max_b_frames = 0;
+            c.gop_size = gop_size(fps);
+            rate_control(config.bitrate_kbps).apply(c);
+            // Slice threads only, which encode one frame in parallel; frame
+            // threads add a frame of delay per thread.
+            c.thread_type = ff::FF_THREAD_SLICE;
+            c.thread_count = 0;
+            // Tag the stream as what it is, BT.709 limited range, which is
+            // what the viewer's renderers assume.
+            c.color_primaries = ff::AVColorPrimaries::AVCOL_PRI_BT709;
+            c.color_trc = ff::AVColorTransferCharacteristic::AVCOL_TRC_BT709;
+            c.colorspace = ff::AVColorSpace::AVCOL_SPC_BT709;
+            c.color_range = ff::AVColorRange::AVCOL_RANGE_MPEG;
+        }
+        let mut opts = Options::new();
+        for &(key, value) in options(name) {
+            opts.set(key, value);
+        }
+        ctx.open(codec, &mut opts.0)?;
+        opts.warn_unused(name);
+        Ok(Self {
+            ctx,
+            upload,
+            packet: Packet::alloc()?,
+        })
+    }
+
+    /// Encodes `frame`, moving every finished packet into `out`.
+    fn encode(&mut self, frame: &Frame, out: &mut Vec<Output>) -> Result<(), Error> {
+        let source = match &mut self.upload {
+            Some((frames, surface)) => {
+                frames.upload(frame, surface)?;
+                surface.as_ptr()
+            }
+            None => frame.as_ptr(),
+        };
+        let mut ret = self.send(source);
+        if ret == ff::AVERROR(ff::EAGAIN) {
+            // Output is waiting; take it and offer the frame again.
+            self.drain(out)?;
+            ret = self.send(source);
+        }
+        check("avcodec_send_frame", ret)?;
+        self.drain(out)
+    }
+
+    /// Ends the stream and moves what is left in the encoder into `out`.
+    fn finish(&mut self, out: &mut Vec<Output>) -> Result<(), Error> {
+        check("avcodec_send_frame", self.send(ptr::null()))?;
+        self.drain(out)
+    }
+
+    fn send(&self, frame: *const ff::AVFrame) -> i32 {
+        // SAFETY: the context is open; `frame` is null or a frame of the
+        // encoder's size and input format.
+        unsafe { ff::avcodec_send_frame(self.ctx.as_ptr(), frame) }
+    }
+
+    /// Moves every finished packet into `out`.
+    fn drain(&mut self, out: &mut Vec<Output>) -> Result<(), Error> {
+        loop {
+            // SAFETY: the context is open and the packet is owned here.
+            let ret =
+                unsafe { ff::avcodec_receive_packet(self.ctx.as_ptr(), self.packet.as_ptr()) };
+            if ret == ff::AVERROR(ff::EAGAIN) || ret == ff::AVERROR_EOF {
+                return Ok(());
+            }
+            check("avcodec_receive_packet", ret)?;
+            // SAFETY: avcodec_receive_packet just filled the packet.
+            let (index, flags) = unsafe {
+                let p = &*self.packet.as_ptr();
+                (p.pts, p.flags)
+            };
+            out.push(Output {
+                data: self.packet.data().to_vec(),
+                keyframe: flags & ff::AV_PKT_FLAG_KEY != 0,
+                index,
+            });
+            self.packet.unref();
+        }
+    }
+}
+
+/// Opens the encoder called `name`, for pictures in `format`.
+fn open_engine(
+    name: &'static str,
+    config: EncoderConfig,
+    size: (i32, i32, i32),
+    format: AVPixelFormat,
+) -> Result<Engine, Error> {
+    #[cfg(target_os = "windows")]
+    if name == WINDOWS_H264 {
+        return mf::H264::open(&config, rate_control(config.bitrate_kbps), gop_size(size.2))
+            .map(Engine::Windows);
+    }
+    Ffmpeg::open(name, config, size, format).map(Engine::Ffmpeg)
+}
+
+/// The NV12 picture in `frame`, as its two planes.
+#[cfg(target_os = "windows")]
+fn nv12_planes(frame: &Frame) -> Result<(Plane<'_>, Plane<'_>), Error> {
+    // SAFETY: the frame is live, and its buffers were allocated for an NV12
+    // picture of its own size: full-height luma, half-height chroma.
+    unsafe {
+        let f = &*frame.as_ptr();
+        let plane = |n: usize, rows: i32| {
+            let stride = usize::try_from(f.linesize[n]);
+            match (stride, usize::try_from(rows)) {
+                (Ok(stride), Ok(rows)) if !f.data[n].is_null() => Ok(Plane {
+                    data: std::slice::from_raw_parts(f.data[n], stride * rows),
+                    stride,
+                }),
+                _ => Err(Error::InvalidInput("a picture without pixels".to_string())),
+            }
+        };
+        Ok((plane(0, f.height)?, plane(1, (f.height + 1) / 2)?))
     }
 }
 
@@ -467,15 +597,23 @@ fn changes_bitrate_live(name: &str) -> bool {
     matches!(name, "libx264" | "h264_nvenc" | "hevc_nvenc")
 }
 
+/// Pictures from one keyframe to the next that nobody asked for.
+///
+/// Keyframes come when the viewer asks for one; a periodic one every 20
+/// seconds, as on macOS, bounds how long damage can last.
+const fn gop_size(fps: i32) -> i32 {
+    fps.saturating_mul(20)
+}
+
 /// Rate control settings for one target bitrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RateControl {
+pub struct RateControl {
     /// Average bits per second.
-    bit_rate: i64,
+    pub bit_rate: i64,
     /// Highest bits per second over the buffer's span.
-    max_rate: i64,
+    pub max_rate: i64,
     /// Size of the rate control buffer (VBV) in bits.
-    buffer_size: i32,
+    pub buffer_size: i32,
 }
 
 impl RateControl {
@@ -545,26 +683,34 @@ const fn candidates(codec: Codec) -> &'static [&'static str] {
     }
 }
 
-/// Encoders to try on Windows, best first: NVIDIA, AMD, Intel, then Media
-/// Foundation, which every Windows PC has (in hardware or software).
-#[cfg(not(target_os = "linux"))]
+/// Encoders to try on Windows, best first: NVIDIA, AMD, Intel, then Windows'
+/// own, which runs on the processor. FFmpeg's wrapper of that one holds
+/// pictures back (see [`crate::mf`]) and is only there in case the direct way
+/// fails. As on Linux, HEVC is only offered with a hardware encoder.
+#[cfg(target_os = "windows")]
 const fn candidates(codec: Codec) -> &'static [&'static str] {
     match codec {
-        Codec::H264 => &["h264_nvenc", "h264_amf", "h264_qsv", "h264_mf"],
-        Codec::Hevc => &["hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_mf"],
+        Codec::H264 => &[
+            "h264_nvenc",
+            "h264_amf",
+            "h264_qsv",
+            WINDOWS_H264,
+            "h264_mf",
+        ],
+        Codec::Hevc => &["hevc_nvenc", "hevc_amf", "hevc_qsv"],
     }
 }
 
 /// The pixel format the encoder called `name` is fed.
 fn input_format(name: &str) -> AVPixelFormat {
-    if ["_nvenc", "_vaapi", "_amf", "_qsv", "_mf"]
+    if ["_nvenc", "_vaapi", "_amf", "_qsv", "_windows", "_mf"]
         .iter()
         .any(|suffix| name.ends_with(suffix))
     {
         // NVENC takes NV12 natively; it would convert anything else on the
         // GPU with its own idea of the colour matrix. VA-API surfaces are
-        // uploaded from NV12. AMF, Quick Sync and Media Foundation all take
-        // NV12 as their native input too.
+        // uploaded from NV12. AMF, Quick Sync and Windows' own encoder all
+        // take NV12 as their native input too.
         AVPixelFormat::AV_PIX_FMT_NV12
     } else {
         // OpenH264 accepts nothing else.
@@ -619,9 +765,9 @@ fn options(name: &str) -> &'static [(&'static CStr, &'static str)] {
             (c"look_ahead", "0"),
             (c"forced_idr", "1"),
         ],
-        "h264_mf" | "hevc_mf" => &[
-            // Media Foundation's mode for screen sharing: low latency, and
-            // tuned for text and flat colours.
+        "h264_mf" => &[
+            // Media Foundation's mode for screen sharing, tuned for text and
+            // flat colours.
             (c"scenario", "display_remoting"),
             (c"rate_control", "cbr"),
         ],
@@ -919,5 +1065,57 @@ mod tests {
             assert!(background.abs_diff(71) <= 6, "background {background}");
             assert!(block.abs_diff(188) <= 6, "block {block}");
         }
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::*;
+
+    const WIDTH: u32 = 1280;
+    const HEIGHT: u32 = 1024;
+
+    /// A grey BGRx picture with a lighter block at `x`.
+    fn picture(x: usize) -> Vec<u8> {
+        let (w, h) = (WIDTH as usize, HEIGHT as usize);
+        let mut data = vec![64; w * h * 4];
+        for row in 300..500 {
+            data[(row * w + x) * 4..(row * w + x + 200) * 4].fill(200);
+        }
+        data
+    }
+
+    /// The last change on a screen that then goes still has to reach the
+    /// viewer, and no later picture comes along to push it out.
+    #[test]
+    fn windows_own_encoder_returns_each_picture_at_once() {
+        let config = EncoderConfig {
+            codec: Codec::H264,
+            width: WIDTH,
+            height: HEIGHT,
+            frame_rate: 60,
+            bitrate_kbps: 8_000,
+        };
+        let mut encoder = Encoder::open(WINDOWS_H264, config).unwrap();
+        for i in 0..12_u8 {
+            let input = Input {
+                data: &picture(40 * usize::from(i)),
+                width: WIDTH,
+                height: HEIGHT,
+                stride: WIDTH as usize * 4,
+                format: InputFormat::Bgrx,
+            };
+            let pts = 1_000 + i64::from(i);
+            let packets = encoder.encode(&input, pts, i == 6).unwrap();
+            assert_eq!(packets.len(), 1, "picture {i}");
+            let packet = &packets[0];
+            assert_eq!(packet.pts, pts);
+            assert_eq!(packet.keyframe, i == 0 || i == 6, "picture {i}");
+            assert_eq!(
+                annexb::has_parameter_sets(&packet.data, Codec::H264),
+                packet.keyframe
+            );
+        }
+        assert_eq!(encoder.finish().unwrap(), []);
     }
 }

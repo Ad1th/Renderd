@@ -19,5 +19,9 @@ ffmpeg-sys-next = { workspace = true }
 thiserror       = { workspace = true }
 tracing         = { workspace = true }
 
+# Windows' own H.264 encoder.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = ["Win32_System_LibraryLoader"] }
+
 [lints]
 workspace = true

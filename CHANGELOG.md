@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-30
+
+**Update every computer.** Sharing did not start on macOS 15 in any version until now, nor on a
+Windows PC since 1.3 added it. A Mac as the second screen could not connect to the computers in its
+list.
+
+### Changed
+- **Renderd asks for the PIN when it needs it.** The second screen now asks for the six digits as
+  soon as the other computer shows them. Before, you had to cancel, find the field and connect
+  again.
+
+### Fixed
+- **Sharing starts on macOS 15.** The host ended itself while it added a menu bar icon. The icon
+  never showed on any macOS and is gone. The PIN and the status are in the app's window.
+- **Sharing starts on Windows.** The host ended itself because Windows refused its network
+  announcement. Other computers now find the PC. If an announcement is ever refused again, sharing
+  goes on and you can type the address.
+- **A Mac connects to the computers in its list.** It listed each one it found under an address that
+  means "this Mac".
+- **A computer with several networks is listed under the right one.** WSL, a virtual machine or a
+  VPN has addresses too, and the list could pick one that nobody else can reach.
+- **Windows: the extra screen is there only while another computer shows it.** The Virtual Display
+  Driver's screen stayed on the desktop, where windows and the mouse could end up out of sight.
+  "Stop sharing" takes it away as well, and it comes back where you last put it.
+- **Windows: the last change reaches the second screen at once.** On a PC without a graphics card
+  that can encode video, the picture was always four steps behind. When the screen went still, the
+  last change was missing until something moved again.
+- **A screen keeps its shape when it is shared from Windows or Linux.** It was stretched to the
+  second screen's shape. Now it gets black bars, as it does from a Mac.
+- **The pointer lands where you point next to black bars.** With mouse control on, it was off when a
+  mirrored screen had another shape.
+- **No blank window while it connects.** The window for the picture opened at once and covered the
+  app, and with it the line that asks for the PIN. Now it opens with the first picture.
+- **The picture closes when Renderd does.** If Renderd crashed or was ended by force on the second
+  screen, the window with the picture stayed open.
+- **A Mac as the second screen no longer calls the other computer a Mac.** It could be a Windows or
+  Linux PC, so the window says "other computer" there too.
+
 ## [1.4.1] - 2026-12-30
 
 **Update the computer that shows the picture.** From 1.2 to 1.4, someone on your network could pose

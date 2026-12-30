@@ -279,16 +279,18 @@ impl HostApp {
         };
 
         let mut advertiser = Self::platform_advertiser();
-        advertiser.register(&service_record).map_err(|e| {
-            HostError::Initialization(format!("mDNS service registration failed: {e}"))
-        })?;
-
-        tracing::info!(
-            host_id = %host_id,
-            service_name = %service_record.name,
-            port = actual_addr.port(),
-            "mDNS service _renderd._udp.local. registered"
-        );
+        match advertiser.register(&service_record) {
+            Ok(()) => tracing::info!(
+                host_id = %host_id,
+                service_name = %service_record.name,
+                port = actual_addr.port(),
+                "mDNS service _renderd._udp.local. registered"
+            ),
+            // Typing the address, or a code, still works without it.
+            Err(e) => tracing::warn!(
+                "Other computers will not find this one by themselves, connect by its address: {e}"
+            ),
+        }
 
         let session = self.session.clone();
         let host_cfg = self.config.host.clone();
@@ -705,6 +707,11 @@ impl HostApp {
             }
         });
 
+        #[cfg(target_os = "windows")]
+        if self.config.host.extend_display {
+            crate::vdd::put_away();
+        }
+
         // Reflect listening state in the menu bar.
         self.ui.menu_bar.update_status("Idle — Listening");
 
@@ -727,6 +734,11 @@ impl HostApp {
             let _ = guard.stop();
         }
         self.session.reset();
+        // The process may end before a session that is still open lets go.
+        #[cfg(target_os = "windows")]
+        if self.config.host.extend_display {
+            crate::vdd::put_away();
+        }
 
         tracing::info!(addr = %actual_addr, "Closing QUIC server endpoint");
         quic_server.close(0, b"host-shutdown");
@@ -1057,8 +1069,7 @@ impl HostApp {
         Box::new(renderd_discovery::MdnsAdvertiser::new())
     }
 
-    /// The mDNS advertiser for this operating system. None is built in here
-    /// yet, so viewers must connect with `--host`.
+    /// The mDNS advertiser for this operating system.
     #[cfg(target_os = "windows")]
     fn platform_advertiser() -> Box<dyn Advertiser> {
         Box::new(renderd_discovery::WinDnsAdvertiser::new())

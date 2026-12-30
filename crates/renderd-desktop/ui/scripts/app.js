@@ -2,7 +2,7 @@
 
 import * as api from "./api.js";
 import * as spark from "./spark.js";
-import { parsePin, pinFresh, secondsLeft, spaced } from "./pin.js";
+import { parsePin, pinFresh, pinPlaceholder, secondsLeft, spaced } from "./pin.js";
 import { size } from "./format.js";
 import { availableOn, connectsOnEnter, describe, labels, stageLabels } from "./view.js";
 
@@ -22,6 +22,10 @@ const state = {
   bitrates: [],
   typedHostError: "",
   typedPinError: "",
+  // Whether the PIN step shows, and the `{ host, pin }` to start again with
+  // once the session that asked for the PIN has ended.
+  asksPin: false,
+  again: null,
   // When the host's current PIN first arrived, to stop showing it once the
   // host has moved on to a new one.
   pinSeen: { pin: null, at: null },
@@ -73,11 +77,13 @@ function renderStats(stats) {
 }
 
 function renderPanel() {
-  const view = describe(state.status, state.access, state.info.platform, {
+  // Starting again with a PIN passes through "stopped". Show one steady step.
+  const status = state.again ? { ...state.status, phase: "starting", problem: null } : state.status;
+  const view = describe(status, state.access, state.info.platform, {
     control: state.settings.host.allow_control,
     accessibility: state.accessibility,
   });
-  document.body.dataset.phase = state.status.phase;
+  document.body.dataset.phase = status.phase;
 
   $("eyebrow").textContent = view.eyebrow;
   $("title").textContent = view.title;
@@ -105,13 +111,28 @@ function renderPanel() {
   primary.dataset.action = view.primary.action ?? "";
   primary.disabled = !view.primary.action;
   primary.classList.toggle("quiet", view.primary.quiet);
+  $("secondary").hidden = !view.secondary;
+  $("secondary").textContent = view.secondary?.label ?? "";
 
-  $("connect-form").hidden = !view.connectForm;
+  $("connect-form").hidden = !view.connectForm && !view.pinForm;
+  $("host-part").hidden = Boolean(view.pinForm);
+  askPin(Boolean(view.pinForm));
   $("host-error").textContent = state.typedHostError;
   $("host-error").hidden = !state.typedHostError;
   $("pin-error").textContent = state.typedPinError;
   $("pin-error").hidden = !state.typedPinError;
   if (view.connectForm) renderRecent();
+}
+
+/** Readies the PIN field when the other computer starts asking for a PIN. */
+function askPin(asked) {
+  if (asked === state.asksPin) return;
+  state.asksPin = asked;
+  $("pin-input").placeholder = pinPlaceholder(asked);
+  if (!asked) return;
+  // Whatever is in there was refused, or belonged to another computer.
+  $("pin-input").value = "";
+  $("pin-input").focus();
 }
 
 function renderPin(pin) {
@@ -298,7 +319,13 @@ async function runUpdate(run) {
 function onStatus(status) {
   const wasStreaming = state.status?.phase === "streaming";
   state.status = status;
-  // A PIN is used once. After the Mac lets this PC in, the next connect
+  if (state.again && !running()) {
+    const { host, pin } = state.again;
+    state.again = null;
+    start(host, pin);
+    return;
+  }
+  // A PIN is used once. After the host lets this computer in, the next connect
   // needs none, so the field is emptied rather than kept around.
   if (status.role === "viewer" && status.phase === "streaming") {
     $("pin-input").value = "";
@@ -346,16 +373,22 @@ function writeSetting(path, raw) {
   });
 }
 
-async function connect(host) {
-  state.typedHostError = "";
-  state.typedPinError = "";
+/** Connects to `host`, or to whatever is found if there is none. */
+function connect(host) {
   // The PIN only matters when viewing; the field is hidden otherwise.
-  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value, state.info.platform);
+  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value);
   if (error) {
+    state.typedHostError = "";
     state.typedPinError = error;
     render();
     return;
   }
+  start(host, pin);
+}
+
+async function start(host, pin) {
+  state.typedHostError = "";
+  state.typedPinError = "";
   try {
     onStatus(await api.start(host, pin));
     state.settings = await api.getSettings();
@@ -366,6 +399,32 @@ async function connect(host) {
     else state.typedHostError = message;
   }
   render();
+}
+
+/** The address typed in, or null to look for a computer. */
+const typedHost = () => $("host-input").value.trim() || null;
+
+/** Starts again with the PIN that the other computer asked for. */
+function connectWithPin() {
+  const { pin, error } = parsePin($("pin-input").value);
+  if (!pin) {
+    state.typedPinError = error ?? "Type the 6 digits shown on the other computer.";
+    render();
+    return;
+  }
+  if (!running()) {
+    start(typedHost(), pin);
+    return;
+  }
+  state.typedPinError = "";
+  state.again = { host: typedHost(), pin };
+  render();
+  api.stop();
+}
+
+function stop() {
+  state.again = null;
+  api.stop();
 }
 
 async function refreshAccess() {
@@ -380,16 +439,15 @@ async function grantAccess() {
 }
 
 function bind() {
-  // One button does both: an empty field means "find it", a filled one "dial it".
+  // One button does it all: an empty field means "find it", a filled one "dial it".
   const go = () => {
-    const typed = $("connect-form").hidden ? "" : $("host-input").value.trim();
-    connect(typed || null);
+    const { action } = $("primary").dataset;
+    if (action === "start") connect($("connect-form").hidden ? null : typedHost());
+    if (action === "pin") connectWithPin();
+    if (action === "stop") stop();
   };
-  $("primary").addEventListener("click", (event) => {
-    const action = event.currentTarget.dataset.action;
-    if (action === "start") go();
-    if (action === "stop") api.stop();
-  });
+  $("primary").addEventListener("click", go);
+  $("secondary").addEventListener("click", stop);
   $("connect-form").addEventListener("submit", (event) => {
     event.preventDefault();
     go();
@@ -487,7 +545,6 @@ function applyLabels(platform) {
   const text = labels(platform);
   $("host-label").textContent = text.hostAddress;
   $("pin-label").textContent = text.pinFrom;
-  $("pin-input").placeholder = text.pinPlaceholder;
   $("pin-for").textContent = text.pinFor;
   $("extend-option").title = text.extendHint;
   $("mirror-option").title = text.mirrorHint;

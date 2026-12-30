@@ -8,17 +8,29 @@
 #![allow(unsafe_code)]
 
 use std::mem::size_of;
+use std::time::{Duration, Instant};
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{BOOL, LPARAM, RECT, TRUE};
+use windows::Win32::Foundation::{BOOL, LPARAM, POINTL, RECT, TRUE};
 use windows::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW,
-    GetMonitorInfoW, CDS_TYPE, DEVMODEW, DISPLAY_DEVICEW, DISP_CHANGE_SUCCESSFUL, DM_PELSHEIGHT,
-    DM_PELSWIDTH, ENUM_DISPLAY_SETTINGS_MODE, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    GetMonitorInfoW, CDS_NORESET, CDS_TYPE, CDS_UPDATEREGISTRY, DEVMODEW, DISPLAY_DEVICEW,
+    DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISP_CHANGE_SUCCESSFUL, DM_PELSHEIGHT, DM_PELSWIDTH,
+    DM_POSITION, ENUM_DISPLAY_SETTINGS_MODE, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
 };
 
 /// Words in the adapter name of a monitor the Virtual Display Driver made.
 const VIRTUAL_ADAPTER_NAMES: [&str; 3] = ["Virtual Display Driver", "IddSampleDriver", "MttVDD"];
+
+/// How long Windows gets to list a monitor it has just put on the desktop.
+const LIST_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Whether the Virtual Display Driver is behind the adapter called `adapter`.
+fn is_virtual_adapter(adapter: &str) -> bool {
+    VIRTUAL_ADAPTER_NAMES
+        .iter()
+        .any(|name| adapter.contains(name))
+}
 
 /// One monitor on the desktop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,9 +57,7 @@ impl Monitor {
     /// Whether the Virtual Display Driver made this monitor.
     #[must_use]
     pub fn is_virtual(&self) -> bool {
-        VIRTUAL_ADAPTER_NAMES
-            .iter()
-            .any(|name| self.adapter.contains(name))
+        is_virtual_adapter(&self.adapter)
     }
 
     /// The `HMONITOR` for Windows APIs.
@@ -76,22 +86,30 @@ unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, data:
     TRUE
 }
 
+/// The `index`-th display device of `parent`, or the `index`-th output of
+/// this PC when `parent` is null.
+fn display_device(parent: PCWSTR, index: u32) -> Option<DISPLAY_DEVICEW> {
+    let mut info = DISPLAY_DEVICEW {
+        cb: u32::try_from(size_of::<DISPLAY_DEVICEW>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `parent` is null or NUL-terminated, and `info` is a writable
+    // DISPLAY_DEVICEW with `cb` set.
+    unsafe { EnumDisplayDevicesW(parent, index, &mut info, 0) }
+        .as_bool()
+        .then_some(info)
+}
+
+/// Every output of this PC, on the desktop or not.
+fn outputs() -> impl Iterator<Item = DISPLAY_DEVICEW> {
+    (0..).map_while(|index| display_device(PCWSTR::null(), index))
+}
+
 /// The adapter name behind GDI device `device`.
 fn adapter_name(device: &str) -> String {
-    for index in 0.. {
-        let mut info = DISPLAY_DEVICEW {
-            cb: u32::try_from(size_of::<DISPLAY_DEVICEW>()).unwrap_or(0),
-            ..Default::default()
-        };
-        // SAFETY: `info` is a writable DISPLAY_DEVICEW with `cb` set.
-        if !unsafe { EnumDisplayDevicesW(PCWSTR::null(), index, &mut info, 0) }.as_bool() {
-            break;
-        }
-        if wide(&info.DeviceName) == device {
-            return wide(&info.DeviceString);
-        }
-    }
-    String::new()
+    outputs()
+        .find(|output| wide(&output.DeviceName) == device)
+        .map_or_else(String::new, |output| wide(&output.DeviceString))
 }
 
 fn describe(handle: isize) -> Option<Monitor> {
@@ -157,6 +175,96 @@ pub fn virtual_display_id() -> Option<u32> {
         .iter()
         .position(Monitor::is_virtual)
         .and_then(|index| u32::try_from(index + 1).ok())
+}
+
+/// Puts the virtual monitor on the desktop at about `width` x `height`, if
+/// Windows has one that is off it: at `last`, or right of the others.
+/// Returns its display id, also when it was there already.
+#[must_use]
+pub fn show_virtual(width: u32, height: u32, last: Option<(i32, i32)>) -> Option<u32> {
+    if let Some(id) = virtual_display_id() {
+        return Some(id);
+    }
+    let device = outputs()
+        .filter(|output| (output.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) == 0)
+        .filter(|output| is_virtual_adapter(&wide(&output.DeviceString)))
+        // An output without a monitor has nothing to show.
+        .find(|output| display_device(PCWSTR(output.DeviceName.as_ptr()), 0).is_some())
+        .map(|output| wide(&output.DeviceName))?;
+    let modes = modes(&device);
+    let size = best_mode(&modes, (width, height))
+        .or_else(|| modes.iter().map(|&(w, h, _)| (w, h)).min())
+        .unwrap_or((width, height));
+    let right = (right_edge(&monitors()), 0);
+    if !last.is_some_and(|last| place(&device, last, size)) && !place(&device, right, size) {
+        return None;
+    }
+    let deadline = Instant::now() + LIST_TIMEOUT;
+    loop {
+        let id = virtual_display_id();
+        if id.is_some() || Instant::now() >= deadline {
+            return id;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Takes the virtual monitor off the desktop, unless it is the main display.
+/// Returns where it was.
+pub fn hide_virtual() -> Option<(i32, i32)> {
+    let monitor = monitors()
+        .into_iter()
+        .find(|m| m.is_virtual() && !m.primary)?;
+    if !place(&monitor.device, (0, 0), (0, 0)) {
+        return None;
+    }
+    tracing::info!("Took the virtual monitor off the desktop");
+    Some((monitor.x, monitor.y))
+}
+
+/// The first free column right of every monitor.
+fn right_edge(monitors: &[Monitor]) -> i32 {
+    monitors.iter().map(|m| m.x + m.width).max().unwrap_or(0)
+}
+
+/// Puts output `device` on the desktop at this place and size, or takes it
+/// off when the size is 0. Windows remembers it, also after a restart.
+fn place(device: &str, (x, y): (i32, i32), (width, height): (u32, u32)) -> bool {
+    let name = to_wide(device);
+    let mut mode = DEVMODEW {
+        dmSize: u16::try_from(size_of::<DEVMODEW>()).unwrap_or(0),
+        dmPelsWidth: width,
+        dmPelsHeight: height,
+        dmFields: DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT,
+        ..Default::default()
+    };
+    mode.Anonymous1.Anonymous2.dmPosition = POINTL { x, y };
+    // SAFETY: `name` is NUL-terminated and `mode` is a DEVMODEW with its
+    // size and the fields it sets marked. The second call, with no device
+    // and no mode, applies what the first one wrote to the registry.
+    let results = unsafe {
+        [
+            ChangeDisplaySettingsExW(
+                PCWSTR(name.as_ptr()),
+                Some(&mode),
+                None,
+                CDS_UPDATEREGISTRY | CDS_NORESET,
+                None,
+            ),
+            ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None),
+        ]
+    };
+    let done = results.iter().all(|&r| r == DISP_CHANGE_SUCCESSFUL);
+    if !done {
+        tracing::warn!(
+            device,
+            width,
+            height,
+            ?results,
+            "Windows did not move the virtual monitor"
+        );
+    }
+    done
 }
 
 /// The modes `device` offers, as (width, height, refresh rate).
@@ -240,6 +348,23 @@ mod tests {
         assert_eq!(best_mode(&modes, (2560, 1600)), Some((2560, 1440)));
         assert_eq!(best_mode(&modes, (1920, 1080)), Some((1920, 1080)));
         assert_eq!(best_mode(&modes, (800, 600)), None);
+    }
+
+    #[test]
+    fn a_new_monitor_goes_right_of_the_others() {
+        let at = |x, width| Monitor {
+            handle: 0,
+            x,
+            y: 0,
+            width,
+            height: 1080,
+            primary: x == 0,
+            device: String::new(),
+            adapter: String::new(),
+        };
+        assert_eq!(right_edge(&[at(0, 1920), at(-2560, 2560)]), 1920);
+        assert_eq!(right_edge(&[at(1920, 1280), at(0, 1920)]), 3200);
+        assert_eq!(right_edge(&[]), 0);
     }
 
     #[test]
