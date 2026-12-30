@@ -707,6 +707,11 @@ impl HostApp {
             }
         });
 
+        #[cfg(target_os = "windows")]
+        if self.config.host.extend_display {
+            crate::vdd::put_away();
+        }
+
         // Reflect listening state in the menu bar.
         self.ui.menu_bar.update_status("Idle — Listening");
 
@@ -729,6 +734,11 @@ impl HostApp {
             let _ = guard.stop();
         }
         self.session.reset();
+        // The process may end before a session that is still open lets go.
+        #[cfg(target_os = "windows")]
+        if self.config.host.extend_display {
+            crate::vdd::put_away();
+        }
 
         tracing::info!(addr = %actual_addr, "Closing QUIC server endpoint");
         quic_server.close(0, b"host-shutdown");
