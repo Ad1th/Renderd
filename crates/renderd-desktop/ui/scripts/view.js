@@ -4,30 +4,26 @@
 import * as format from "./format.js";
 
 /**
- * What this computer is called on each platform. A Mac keeps the familiar
- * picture of a Mac that shares to a PC. On Windows and Linux the other side
- * could be any kind of computer (a PC can share to a Mac, or to another PC),
- * so the wording stays general there.
+ * What this computer is called on each platform, and what it calls the one it
+ * shares to. A Mac keeps the familiar picture of a Mac that shares to a PC. On
+ * Windows and Linux the other side could be any kind of computer (a PC can
+ * share to a Mac, or to another PC), so the wording stays general there. For a
+ * computer that shows a screen it is general on every platform.
  */
 function names(platform) {
   switch (platform) {
     case "macos":
-      return { here: "Mac", viewerPeer: "Mac", hostPeer: "PC" };
+      return { here: "Mac", hostPeer: "PC" };
     case "linux":
-      return { here: "computer", viewerPeer: "other computer", hostPeer: "other computer" };
+      return { here: "computer", hostPeer: "other computer" };
     default:
-      return { here: "PC", viewerPeer: "other computer", hostPeer: "other computer" };
+      return { here: "PC", hostPeer: "other computer" };
   }
 }
 
-/** Whether the wording on `platform` names no kind of computer for the other side. */
+/** Whether a host on `platform` names no kind of computer for the other side. */
 function general(platform) {
   return platform !== "macos";
-}
-
-/** The other side, as the sentences here call it. */
-function peer(platform) {
-  return general(platform) ? "other computer" : "Mac";
 }
 
 /** What this computer is called when it shares its screen. */
@@ -39,8 +35,7 @@ function hostHere(platform) {
 export function stageLabels(role, platform) {
   const words = names(platform);
   const near = `This ${words.here}`;
-  const far = role === "host" ? words.hostPeer : words.viewerPeer;
-  return { near, far: general(platform) ? "Other computer" : `Your ${far}` };
+  return { near, far: role === "host" && !general(platform) ? `Your ${words.hostPeer}` : "Other computer" };
 }
 
 /** How extend mode works on `platform`. */
@@ -60,14 +55,14 @@ export function labels(platform) {
   const wide = general(platform);
   const here = names(platform).here;
   return {
-    hostAddress: wide ? "Address of the other computer" : "Address of the Mac",
+    hostAddress: "Address of the other computer",
     extendHint: extendHint(platform),
     mirrorHint: wide
       ? `The other computer shows the same picture as one of this ${here}'s screens`
       : "The PC shows the same picture as the Mac",
     codecHint: `Pick what this ${here} decodes best`,
-    pinFrom: wide ? "PIN from the other computer" : "PIN from the Mac",
-    pinPlaceholder: wide ? "Only if the other computer shows one" : "Only if the Mac shows one",
+    pinFrom: "PIN from the other computer",
+    pinPlaceholder: "Only if the other computer shows one",
     pinFor: wide ? "PIN for the other computer" : "PIN for the PC",
     controlTitle: wide ? "Allow control from the other computer" : "Allow control from the PC",
     controlHint: wide
@@ -92,11 +87,6 @@ export function connectsOnEnter(event) {
   return event.key === "Enter" && !event.isComposing && ENTER_FIELDS.includes(event.target?.id);
 }
 
-/** The computer that shows the pairing PIN, as the viewer calls it. */
-function pinShownBy(platform) {
-  return peer(platform);
-}
-
 /** What to do about a refused screen share, which differs by platform. */
 function screenHint(platform) {
   switch (platform) {
@@ -118,11 +108,11 @@ function failure(status, platform) {
     capture_failed: "Try again. The activity log in settings has the details.",
     port_in_use: "Pick another port in settings, or close the app that is using this one.",
     missing_binary: "Reinstall Renderd. The part that does the streaming could not be started.",
-    host_unreachable: `Check that both computers are on the same network and that Renderd is sharing on the ${peer(
-      platform,
-    )}.`,
-    pin_needed: `Type the 6-digit PIN the ${pinShownBy(platform)} shows now, then connect. You only do this once.`,
-    pairing_failed: `Type the 6-digit PIN the ${pinShownBy(platform)} shows now, then connect again. A PIN works for 60 seconds.`,
+    host_unreachable:
+      "Check that both computers are on the same network and that Renderd is sharing on the other computer.",
+    pin_needed: "Type the 6-digit PIN the other computer shows now, then connect. You only do this once.",
+    pairing_failed:
+      "Type the 6-digit PIN the other computer shows now, then connect again. A PIN works for 60 seconds.",
     crashed: "Try again. If it keeps happening, the activity log in settings says why.",
     other: problem.detail,
   };
@@ -195,8 +185,7 @@ function hostView(status, platform) {
 }
 
 function viewerView(status, platform) {
-  const { here, viewerPeer } = names(platform);
-  const wide = general(platform);
+  const { here } = names(platform);
   const host = format.shortAddress(status.address);
   const stop = { label: "Cancel", action: "stop", quiet: true };
   switch (status.phase) {
@@ -204,36 +193,30 @@ function viewerView(status, platform) {
       return {
         eyebrow: "Ready",
         title: `Use this ${here} as a display`,
-        lede: wide
-          ? `Start sharing on the other computer first. This ${here} finds it on the network.`
-          : `Start sharing on your Mac first. This ${here} finds it on the network.`,
-        primary: { label: wide ? "Find a computer" : "Find my Mac", action: "start", quiet: false },
+        lede: `Start sharing on the other computer first. This ${here} finds it on the network.`,
+        primary: { label: "Find a computer", action: "start", quiet: false },
         connectForm: true,
       };
     case "starting":
       return { eyebrow: "Starting", title: "Getting ready", lede: "This takes a moment.", primary: stop };
     case "connecting":
       return {
-        eyebrow: host ? "Connecting" : wide ? "Looking for a computer" : "Looking for your Mac",
+        eyebrow: host ? "Connecting" : "Looking for a computer",
         title: host ? `Connecting to ${host}` : "Looking around the network",
-        lede: `Not found after a few seconds? Cancel and type the address shown on the ${wide ? "other computer" : "Mac"}.`,
+        lede: "Not found after a few seconds? Cancel and type the address shown on the other computer.",
         primary: stop,
       };
     case "reconnecting":
       return {
         eyebrow: "Reconnecting",
-        title: wide ? "Lost the connection, trying again" : "Lost the Mac, trying again",
-        lede: `The picture comes back by itself once the ${wide ? "other computer" : "Mac"} is reachable.`,
+        title: "Lost the connection, trying again",
+        lede: "The picture comes back by itself once the other computer is reachable.",
         primary: { label: "Disconnect", action: "stop", quiet: true },
       };
     case "streaming":
       return {
         eyebrow: "Live",
-        title: host
-          ? `Showing ${format.hostOnly(status.address)}`
-          : wide
-            ? "Showing the other computer"
-            : `Showing your ${viewerPeer}`,
+        title: host ? `Showing ${format.hostOnly(status.address)}` : "Showing the other computer",
         lede: streamLine(status),
         stats: [
           { label: "FPS", value: format.fps(status.metrics.fps) },
@@ -258,21 +241,20 @@ function viewerView(status, platform) {
  * The connection code (host) or reply code (viewer) and what to do with it,
  * while the session waits for the other side.
  */
-function codeView(status, platform) {
+function codeView(status) {
   if (!status.code) return null;
-  const other = peer(platform);
   if (status.role === "host") {
     return {
       text: status.code,
       label: "Connection code",
-      hint: `On another network, send this code to the ${other} and paste it there. If it does not connect, the ${other} shows a reply code: paste it below.`,
+      hint: "On another network, send this code to the other computer and paste it there. If it does not connect, the other computer shows a reply code: paste it below.",
       reply: true,
     };
   }
   return {
     text: status.code,
     label: "Reply code",
-    hint: `Not connected after a few seconds? Send this code back and paste it on the ${other}.`,
+    hint: "Not connected after a few seconds? Send this code back and paste it on the other computer.",
     reply: false,
   };
 }
@@ -318,13 +300,13 @@ function ongoing(kind, platform) {
     };
   }
   if (kind === "pin_needed") {
-    const host = pinShownBy(platform);
-    const text = `The ${host} shows a 6-digit PIN. Cancel, type it below, and connect again. You only do this once.`;
+    const text =
+      "The other computer shows a 6-digit PIN. Cancel, type it below, and connect again. You only do this once.";
     return { text, action: null, run: null };
   }
   if (kind === "pairing_failed") {
-    const host = pinShownBy(platform);
-    const text = `The ${host} did not accept the PIN. Cancel, type the PIN the ${host} shows now, and connect again.`;
+    const text =
+      "The other computer did not accept the PIN. Cancel, type the PIN it shows now, and connect again.";
     return { text, action: null, run: null };
   }
   return ONGOING[kind];
@@ -352,7 +334,7 @@ export function describe(status, access = "unneeded", platform = "macos", checks
 
   // The host asks a new viewer for this PIN, once.
   view.pin = status.role === "host" && live ? (status.pin ?? null) : null;
-  view.code = live && status.phase !== "streaming" ? codeView(status, platform) : null;
+  view.code = live && status.phase !== "streaming" ? codeView(status) : null;
 
   if (status.role === "host" && access === "denied" && status.phase !== "streaming") {
     view.notice = grant;

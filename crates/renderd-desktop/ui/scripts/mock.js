@@ -24,7 +24,7 @@ function emptyStatus(role) {
 const PROBLEMS = {
   pin: {
     kind: "pairing_failed",
-    title: "The Mac did not accept the PIN",
+    title: "The other computer did not accept the PIN",
     detail: "Stream 0 negotiation failed: Network error: pairing failed: the PIN is wrong or has expired",
   },
   port: {

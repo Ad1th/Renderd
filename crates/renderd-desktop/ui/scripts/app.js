@@ -298,7 +298,7 @@ async function runUpdate(run) {
 function onStatus(status) {
   const wasStreaming = state.status?.phase === "streaming";
   state.status = status;
-  // A PIN is used once. After the Mac lets this PC in, the next connect
+  // A PIN is used once. After the host lets this computer in, the next connect
   // needs none, so the field is emptied rather than kept around.
   if (status.role === "viewer" && status.phase === "streaming") {
     $("pin-input").value = "";
@@ -350,7 +350,7 @@ async function connect(host) {
   state.typedHostError = "";
   state.typedPinError = "";
   // The PIN only matters when viewing; the field is hidden otherwise.
-  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value, state.info.platform);
+  const { pin, error } = $("connect-form").hidden ? { pin: null } : parsePin($("pin-input").value);
   if (error) {
     state.typedPinError = error;
     render();

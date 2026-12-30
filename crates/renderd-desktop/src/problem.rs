@@ -59,9 +59,8 @@ impl ProblemKind {
         self.title_on(!cfg!(target_os = "macos"))
     }
 
-    /// The sentence shown for this kind of problem. Off macOS the other side
-    /// may be any computer, not a Mac, so with `general` the wording stays
-    /// general.
+    /// The sentence shown for this kind of problem. With `general` it does
+    /// not name macOS.
     #[must_use]
     pub const fn title_on(self, general: bool) -> &'static str {
         match self {
@@ -72,10 +71,9 @@ impl ProblemKind {
             Self::PortInUse => "Another app is already using this port",
             Self::MissingBinary => "Part of Renderd is missing",
             Self::HostUnreachable => "Could not reach that computer",
-            Self::PinNeeded if general => "The other computer asks for a PIN",
-            Self::PinNeeded => "The Mac asks for a PIN",
-            Self::PairingFailed if general => "The other computer did not accept the PIN",
-            Self::PairingFailed => "The Mac did not accept the PIN",
+            // Whatever this computer is, the one it shows could be any kind.
+            Self::PinNeeded => "The other computer asks for a PIN",
+            Self::PairingFailed => "The other computer did not accept the PIN",
             Self::Crashed => "Renderd stopped unexpectedly",
             Self::Other => "Something went wrong",
         }
@@ -161,13 +159,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_refused_pin_names_the_mac_only_on_a_mac() {
+    fn a_title_names_macos_only_on_a_mac() {
         assert_eq!(
             ProblemKind::PairingFailed.title_on(false),
-            "The Mac did not accept the PIN"
+            "The other computer did not accept the PIN"
         );
-        let general = ProblemKind::PairingFailed.title_on(true);
-        assert_eq!(general, "The other computer did not accept the PIN");
         for kind in [
             ProblemKind::ScreenRecording,
             ProblemKind::ExtendFailed,
@@ -258,7 +254,7 @@ mod tests {
         assert_eq!(diagnose(message).kind, ProblemKind::PinNeeded);
         assert_eq!(
             ProblemKind::PinNeeded.title_on(false),
-            "The Mac asks for a PIN"
+            "The other computer asks for a PIN"
         );
     }
 
