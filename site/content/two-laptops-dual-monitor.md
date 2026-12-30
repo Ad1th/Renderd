@@ -17,7 +17,7 @@ lede = "Renderd works between any two of Mac, Windows and Linux. For some pairs 
 | Mac | Another Mac | [Extends](/macbook-second-monitor-for-mac/) | AirPlay to Mac |
 | Windows | Windows laptop | Extends with a free driver | Wireless Display |
 | Windows | Mac or Linux laptop | Extends with a free driver | Nothing |
-| Linux | Any of them | Extends on recent GNOME or KDE Plasma | Depends on the desktop |
+| Linux | Any of them | [Extends](/laptop-second-monitor-linux/) on GNOME or KDE Plasma | GNOME's Remote Desktop |
 
 Where something is built in, try that first. It needs no install. If your spare screen is an iPad and you work on a Mac, use Sidecar.
 
@@ -45,7 +45,7 @@ Windows does not let an app add a display, so install the free [Virtual Display 
 
 ## Extending a Linux laptop
 
-Your desktop has to offer a virtual screen. Recent GNOME and KDE Plasma do, and they ask you to allow it when you start sharing. Other desktops, such as Sway, mirror a screen instead. This only matters on the laptop you work on; the spare one can run any desktop.
+Your desktop has to offer a virtual screen. GNOME does since version 44 and KDE Plasma since 6.5, and they ask you to allow it when you start sharing. Other desktops, such as Sway, mirror a screen instead. This only matters on the laptop you work on; the spare one can run any desktop. [The Linux guide](/laptop-second-monitor-linux/) has the steps and the alternatives.
 
 ## Can you use an HDMI cable?
 
