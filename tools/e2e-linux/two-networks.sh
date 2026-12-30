@@ -9,12 +9,22 @@
 # opens the way, the host asks for a PIN, the person takes a while to type it, and the viewer
 # connects with the PIN. It must not need a second reply code.
 #
-# Usage: tools/e2e-linux/two-networks.sh [--bin-dir DIR]
+# With --remembering-routers, a router remembers a packet that nobody asked for. It then gives its
+# own computer another port towards that packet's sender, and the two sides miss each other.
+#
+# Usage: tools/e2e-linux/two-networks.sh [--bin-dir DIR] [--remembering-routers]
 # Needs: root through sudo, iproute2, iptables, xvfb-run and python3.
 set -euo pipefail
 
 bin_dir="target/debug"
-[ "${1:-}" = "--bin-dir" ] && bin_dir="$2"
+unasked="DROP"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --bin-dir) bin_dir="$2"; shift 2 ;;
+    --remembering-routers) unasked="ACCEPT"; shift ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
 bin_dir="$(cd "$bin_dir" && pwd)"
 work="$(mktemp -d)"
 
@@ -47,7 +57,9 @@ link() { # link NS-A NAME-A ADDRESS-A NS-B NAME-B ADDRESS-B
 router() { # router NS: hides "lan" behind "wan" and lets in only answers
   in_ns "$1" sysctl -qw net.ipv4.ip_forward=1
   in_ns "$1" iptables -t nat -A POSTROUTING -o wan -j MASQUERADE
-  in_ns "$1" iptables -P INPUT DROP
+  in_ns "$1" iptables -P INPUT "$unasked"
+  # The real internet is longer than this one: a packet with a short life never gets here.
+  in_ns "$1" iptables -t raw -A PREROUTING -i wan -m ttl --ttl-lt 32 -j DROP
   in_ns "$1" iptables -P FORWARD DROP
   in_ns "$1" iptables -A FORWARD -i lan -j ACCEPT
   in_ns "$1" iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT

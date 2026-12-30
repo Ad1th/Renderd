@@ -12,16 +12,16 @@ use std::fmt;
 use std::io::{self, IoSliceMut};
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use quinn::udp::{RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 
-use crate::raw::RawSender;
+use crate::raw::{RawSender, PUNCH_MAGIC};
 use crate::stun::{self, TransactionId};
 
 /// Gap between the first Binding request to a server and the one repeat.
@@ -38,11 +38,19 @@ struct WatchInner {
     /// Number of open questions, so the receive path can skip the lock.
     open: AtomicUsize,
     waiting: Mutex<HashMap<TransactionId, oneshot::Sender<SocketAddr>>>,
+    /// Whether a hole-punch packet of the other computer has arrived.
+    punched: AtomicBool,
+    punch: Notify,
 }
 
 impl StunWatch {
     /// Looks at one received datagram and answers the question it belongs to.
     fn inspect(&self, packet: &[u8]) {
+        if packet.starts_with(PUNCH_MAGIC) {
+            self.inner.punched.store(true, Ordering::Release);
+            self.inner.punch.notify_waiters();
+            return;
+        }
         if self.inner.open.load(Ordering::Acquire) == 0 {
             return;
         }
@@ -60,6 +68,20 @@ impl StunWatch {
             if let Some(addr) = stun::mapped_address(packet) {
                 let _ = sender.send(addr);
             }
+        }
+    }
+
+    /// Whether a hole-punch packet has arrived on this socket.
+    #[must_use]
+    pub fn heard_punch(&self) -> bool {
+        self.inner.punched.load(Ordering::Acquire)
+    }
+
+    /// Waits for the first hole-punch packet; returns at once if one has arrived already.
+    pub async fn punched(&self) {
+        let arrives = self.inner.punch.notified();
+        if !self.heard_punch() {
+            arrives.await;
         }
     }
 

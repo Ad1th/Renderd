@@ -155,6 +155,8 @@ jobs:
         run: tools/e2e-linux/run.sh --codec h264 --renderer auto --seconds 10 --pause-host
       - name: End-to-end, a connection code crosses two routers
         run: tools/e2e-linux/two-networks.sh
+      - name: End-to-end, a connection code crosses two routers that remember strangers
+        run: tools/e2e-linux/two-networks.sh --remembering-routers
       - name: Install a GNOME desktop
         run: |
           sudo apt-get install -y --no-install-recommends \

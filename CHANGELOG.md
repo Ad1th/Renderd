@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **A connection code needs one reply code, not two.** Between two networks, the second screen got a
   new reply code once you typed the PIN, and you had to send that one back as well.
+- **A connection code gets through more routers.** Some routers remember a stranger's packet and then
+  send their own computer's answer from another port, so the two computers never met. The second
+  screen now waits until it hears the sharing computer.
 
 ## [1.4.2] - 2026-12-31
 

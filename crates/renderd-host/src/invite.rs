@@ -11,6 +11,7 @@
 //! NAT's mapping of the session port open, and prints a new code if the
 //! public address changed.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,14 +27,15 @@ const STUN_WAIT: Duration = Duration::from_secs(2);
 /// mapping after 30 seconds or more, so this stays under that.
 const REFRESH_EVERY: Duration = Duration::from_secs(25);
 
-/// How long the host keeps punching towards a viewer after its reply code. The viewer connects
-/// a second time with the PIN, which is good for a minute.
-const PUNCH_FOR: Duration = Duration::from_secs(90);
+/// How long the host keeps punching towards a viewer after its reply code. The viewer starts
+/// again with the PIN, which is good for a minute, and dials only once it hears the host. So this
+/// leaves time for a PIN that ran out or was mistyped.
+const PUNCH_FOR: Duration = Duration::from_secs(300);
 
 /// Gap between two rounds of punches towards a viewer.
 const PUNCH_EVERY: Duration = Duration::from_secs(2);
 
-/// Most reply codes acted on at once; more are ignored until one is done.
+/// Most reply codes acted on at once; one more takes the place of the oldest.
 const MAX_PUNCHING: usize = 4;
 
 /// Prefix the desktop app writes before a reply code on standard input.
@@ -66,7 +68,7 @@ pub fn parse_reply(line: &str) -> Option<Invite> {
 pub async fn run(server: Arc<QuicServer>, port: u16, mut replies: mpsc::Receiver<Invite>) {
     let ipv6 = server.local_addr().is_ok_and(|addr| addr.is_ipv6());
     let mut shown: Option<Invite> = None;
-    let punching = Arc::new(tokio::sync::Semaphore::new(MAX_PUNCHING));
+    let mut punching: VecDeque<tokio::task::AbortHandle> = VecDeque::new();
     let mut replies_open = true;
     loop {
         let servers = renderd_net::public_servers(ipv6).await;
@@ -95,20 +97,20 @@ pub async fn run(server: Arc<QuicServer>, port: u16, mut replies: mpsc::Receiver
                         replies_open = false;
                         continue;
                     };
-                    let Ok(permit) = Arc::clone(&punching).try_acquire_owned() else {
-                        tracing::warn!("Too many reply codes at once; ignoring this one");
-                        continue;
-                    };
                     tracing::info!(addrs = ?reply.addrs, "Reply code received; opening the way to the viewer");
+                    if punching.len() == MAX_PUNCHING {
+                        if let Some(oldest) = punching.pop_front() {
+                            oldest.abort();
+                        }
+                    }
                     let server = Arc::clone(&server);
-                    tokio::spawn(async move {
-                        let rounds = PUNCH_FOR.as_secs() / PUNCH_EVERY.as_secs();
-                        for _ in 0..rounds {
+                    let task = tokio::spawn(tokio::time::timeout(PUNCH_FOR, async move {
+                        loop {
                             server.punch(&reply.addrs).await;
                             tokio::time::sleep(PUNCH_EVERY).await;
                         }
-                        drop(permit);
-                    });
+                    }));
+                    punching.push_back(task.abort_handle());
                 }
             }
         }
