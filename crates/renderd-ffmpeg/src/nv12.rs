@@ -59,14 +59,25 @@ pub fn pack_nv12(
     height: usize,
     out: &mut Vec<u8>,
 ) -> Result<(), Error> {
-    out.clear();
-    out.reserve(packed_len(width, height));
-    for row in 0..height {
-        out.extend_from_slice(luma.row(row, width)?);
+    out.resize(packed_len(width, height), 0);
+    pack_nv12_into(luma, chroma, width, height, out)
+}
+
+/// Like [`pack_nv12`], into memory that is [`packed_len`] bytes long.
+pub fn pack_nv12_into(
+    luma: Plane<'_>,
+    chroma: Plane<'_>,
+    width: usize,
+    height: usize,
+    out: &mut [u8],
+) -> Result<(), Error> {
+    let (luma_out, chroma_out) = out.split_at_mut(width * height);
+    for (row, out) in luma_out.chunks_exact_mut(width).enumerate() {
+        out.copy_from_slice(luma.row(row, width)?);
     }
     let chroma_len = chroma_row_len(width);
-    for row in 0..chroma_rows(height) {
-        out.extend_from_slice(chroma.row(row, chroma_len)?);
+    for (row, out) in chroma_out.chunks_exact_mut(chroma_len).enumerate() {
+        out.copy_from_slice(chroma.row(row, chroma_len)?);
     }
     Ok(())
 }

@@ -31,6 +31,11 @@ pub enum Error {
     #[error("decoded picture had concealed errors and was dropped")]
     Concealed,
 
+    /// A call to Windows' own encoder failed.
+    #[cfg(target_os = "windows")]
+    #[error("Media Foundation: {0}")]
+    Windows(#[from] windows::core::Error),
+
     /// No encoder for the codec could be opened on this machine.
     #[error("no {codec} encoder could be opened (tried: {tried})")]
     NoEncoder {
