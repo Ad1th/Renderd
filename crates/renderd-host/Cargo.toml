@@ -39,6 +39,9 @@ renderd-abr        = { workspace = true }
 renderd-clock      = { workspace = true }
 renderd-clipboard  = { workspace = true }
 
+[dev-dependencies]
+tempfile = { workspace = true }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2            = { workspace = true }
 objc2-foundation = { workspace = true }
