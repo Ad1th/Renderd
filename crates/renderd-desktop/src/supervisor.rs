@@ -326,10 +326,14 @@ fn interrupt(child: &mut Child) {
     }
 }
 
-/// Windows has no SIGINT for a process without a console, so end it directly.
+/// Asks the child to shut down by closing its standard input.
+///
+/// Windows has no SIGINT for a process without a console. The host and the
+/// viewer run with `--exit-with-parent`, so they stop when their input ends,
+/// and the host can take its extra monitor off the desktop.
 #[cfg(not(unix))]
 fn interrupt(child: &mut Child) {
-    let _ = child.kill();
+    drop(child.stdin.take());
 }
 
 impl Supervisor {
@@ -392,14 +396,30 @@ impl Supervisor {
 }
 
 impl Supervisor {
-    /// Ends the child right now, without waiting. For when the app is quitting.
+    /// Ends the child and waits for it, at most [`STOP_GRACE`]. For when the
+    /// app is quitting.
     pub fn shutdown(&self) {
-        let mut shared = self.lock();
-        shared.status.begin_stop();
-        if let Some(child) = shared.child.as_mut() {
-            interrupt(child);
-            thread::sleep(Duration::from_millis(150));
-            let _ = child.kill();
+        {
+            let mut shared = self.lock();
+            shared.status.begin_stop();
+            if let Some(child) = shared.child.as_mut() {
+                interrupt(child);
+            }
+        }
+        let deadline = Instant::now() + STOP_GRACE;
+        loop {
+            if let Some(child) = self.lock().child.as_mut() {
+                if !matches!(child.try_wait(), Ok(None)) {
+                    return;
+                }
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    return;
+                }
+            } else {
+                return;
+            }
+            thread::sleep(EXIT_POLL);
         }
     }
 }
@@ -565,5 +585,45 @@ mod tests {
         wait_for(&supervisor, |s| !s.phase.is_running());
         let messages: Vec<_> = supervisor.logs().into_iter().map(|l| l.message).collect();
         assert_eq!(messages, ["second"]);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::status::Phase;
+
+    /// Runs a command that waits until its input ends, then says goodbye.
+    fn run_until_input_ends(supervisor: &Supervisor) {
+        let script = "findstr x & echo goodbye".to_string();
+        supervisor.start(Path::new("cmd.exe"), &["/C".to_string(), script]);
+    }
+
+    fn said_goodbye(supervisor: &Supervisor) -> bool {
+        let logs = supervisor.logs();
+        logs.iter().any(|line| line.message.contains("goodbye"))
+    }
+
+    #[test]
+    fn stop_lets_the_child_finish_by_itself() {
+        let supervisor = Supervisor::new(Role::Host, |_| {});
+        run_until_input_ends(&supervisor);
+        supervisor.stop();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while supervisor.status().phase.is_running() {
+            assert!(Instant::now() < deadline, "the child did not stop");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(supervisor.status().phase, Phase::Stopped);
+        assert!(said_goodbye(&supervisor), "{:?}", supervisor.logs());
+    }
+
+    #[test]
+    fn quitting_waits_for_the_child_to_finish() {
+        let supervisor = Supervisor::new(Role::Host, |_| {});
+        run_until_input_ends(&supervisor);
+        supervisor.shutdown();
+        thread::sleep(DRAIN_GRACE);
+        assert!(said_goodbye(&supervisor), "{:?}", supervisor.logs());
     }
 }
