@@ -2,7 +2,7 @@
 
 > Renderd is a free, open-source app that turns any spare laptop or PC into a second monitor. Mac, Windows and Linux, in any mix, over your own network.
 
-Any computer can share and any can be the second screen: Mac (Apple Silicon, macOS 13 or later; no Intel Macs), Windows 10 or 11 (x64 or ARM64) and Linux (x64 or ARM64, glibc 2.35 or newer). A Mac gets a real extra display with nothing else to install. Windows needs the free Virtual Display Driver to extend, and Linux a recent GNOME or KDE Plasma; without them Renderd mirrors a screen. The picture travels as HEVC or H.264 over QUIC. Each new viewer types a PIN once. Mouse and keyboard control, clipboard, files and sound are optional. Connection codes link two networks. There is no account and no subscription. MIT licence, written in Rust. It is not related to renderd, the OpenStreetMap tile server.
+Any computer can share and any can be the second screen: Mac (Apple Silicon, macOS 13 or later; no Intel Macs), Windows 10 or 11 (x64 or ARM64) and Linux (x64 or ARM64, glibc 2.35 or newer). A Mac gets a real extra display with nothing else to install. Windows needs the free Virtual Display Driver to extend, and Linux GNOME 44 or KDE Plasma 6.5, or later; without them Renderd mirrors a screen. The picture travels as HEVC or H.264 over QUIC. Each new viewer types a PIN once. Mouse and keyboard control, clipboard, files and sound are optional. Connection codes link two networks. There is no account and no subscription. MIT licence, written in Rust. It is not related to renderd, the OpenStreetMap tile server.
 
 ## Pages
 
@@ -10,6 +10,7 @@ Any computer can share and any can be the second screen: Mac (Apple Silicon, mac
 - [Download](https://renderd.adith.xyz/download/): files, checksums, requirements and the first run, step by step
 - [Windows laptop as a second monitor for a Mac](https://renderd.adith.xyz/windows-laptop-second-monitor-mac/): setup and alternatives
 - [MacBook as a second monitor for another Mac](https://renderd.adith.xyz/macbook-second-monitor-for-mac/): AirPlay first, then Renderd
+- [Laptop as a second monitor on Linux](https://renderd.adith.xyz/laptop-second-monitor-linux/): the steps on GNOME and KDE Plasma, what both can do without an app, and what to use on Sway or Hyprland
 - [Sidecar for a Windows PC](https://renderd.adith.xyz/sidecar-for-windows/): how Renderd and Sidecar differ
 - [Two laptops as dual monitors](https://renderd.adith.xyz/two-laptops-dual-monitor/): which tool fits each mix of Mac, Windows and Linux
 - [Second monitor apps compared](https://renderd.adith.xyz/second-monitor-apps-compared/): Renderd, OpenDisplay, BetterCast, Osplay, DeskJoin Screen, Remio, EternalMonitor, Orbiscreen, Deskreen, spacedesk, DeskIn, Duet Display, Luna Display, Spantop, Mirror Hall and the built-in options
