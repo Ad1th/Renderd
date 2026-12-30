@@ -6,7 +6,8 @@
       "url": [
         "http://127.0.0.1:8090/",
         "http://127.0.0.1:8090/download/",
-        "http://127.0.0.1:8090/two-laptops-dual-monitor/"
+        "http://127.0.0.1:8090/two-laptops-dual-monitor/",
+        "http://127.0.0.1:8090/laptop-second-monitor-linux/"
       ],
       "numberOfRuns": 3,
       "settings": {

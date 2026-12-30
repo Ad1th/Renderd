@@ -414,6 +414,7 @@ figcaption .label { color: var(--ink); font-size: 11px; margin-right: 0.6em; }
 .prose { max-width: 40em; line-height: 1.5; }
 .prose h2 { margin: 1.7em 0 0.4em; font-weight: 420; font-size: 1.7em; line-height: 1.1; color: var(--ink); }
 .prose pre { padding: 10px 12px; border-left: 3px solid var(--signal); background: rgba(255, 255, 255, 0.28); overflow-x: auto; }
+.prose img { height: auto; }
 .prose .btn { max-width: 330px; }
 .prose table { width: 100%; border-collapse: collapse; }
 .prose th, .prose td { text-align: left; vertical-align: top; padding: 9px 14px 9px 0; border-bottom: 1px dotted var(--ink); }

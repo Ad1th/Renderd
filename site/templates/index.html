@@ -206,7 +206,7 @@
     <div class="index-yes">
       <h2 id="h-get" class="h2">What you get</h2>
       <dl class="entries">
-        <div><dt><span class="code">3A</span>A real display, not a mirror</dt><dd>macOS sees a new display called Renderd Display. Arrange it, pick its resolution, drag windows onto it. Linux does the same on a recent GNOME or KDE Plasma, and Windows with the free Virtual Display Driver. Where no extra display is possible, Renderd mirrors a screen instead.<sup><a href="#n1" id="r1">1</a></sup></dd></div>
+        <div><dt><span class="code">3A</span>A real display, not a mirror</dt><dd>macOS sees a new display called Renderd Display. Arrange it, pick its resolution, drag windows onto it. Linux does the same on GNOME 44 or KDE Plasma 6.5 and later, and Windows with the free Virtual Display Driver. Where no extra display is possible, Renderd mirrors a screen instead.<sup><a href="#n1" id="r1">1</a></sup></dd></div>
         <div><dt><span class="code">3B</span>Hardware video at both ends</dt><dd>Encoded and decoded by the video hardware where the computers have it, at 60 frames a second by default.<sup><a href="#n2" id="r2">2</a></sup></dd></div>
         <div><dt><span class="code">3C</span>Peer to peer</dt><dd>Frames go straight from one computer to the other. There is no account and nothing to sign in to. On different networks, a connection code brings the two together.</dd></div>
         <div><dt><span class="code">3D</span>One desk, two computers</dt><dd>Turn on what you need: one mouse and keyboard for both, a shared clipboard, files and sound. Each is off until you switch it on.</dd></div>
@@ -223,7 +223,7 @@
         <li>There is no measured delay to quote yet. Try it on your own network before you rely on it.</li>
         <li>No touch or pen input from the second screen.</li>
         <li>A Mac used as the second screen draws the picture on its CPU, so very high resolutions can be less smooth.</li>
-        <li>Extending a Windows PC needs the free Virtual Display Driver. Extending Linux needs a recent GNOME or KDE Plasma.</li>
+        <li>Extending a Windows PC needs the free Virtual Display Driver. Extending Linux needs GNOME 44 or KDE Plasma 6.5, or later.</li>
       </ul>
       <p class="next"><span class="label">On the list</span>Measured delay on real hardware, full-colour text, then touch and pen input.<sup><a href="#n4" id="r4">4</a></sup></p>
     </aside>
@@ -295,7 +295,7 @@
   <div class="faq">
     <details><summary>Does it work over the internet?</summary><p>Yes, with a connection code. Turn it on in the settings of the computer that shares, and paste the code on the other one. Two strict routers can block a direct path; then you need IPv6 or a relay you run yourself. A local network gives the best picture.</p></details>
     <details><summary>Which computers does it support?</summary><p>Any mix of Mac, Windows and Linux, in both directions. Macs need Apple Silicon (M1 or later) and macOS 13 or later; Intel Macs are not supported. PCs need Windows 10 or 11, on x64 or ARM64. Linux needs glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12.</p></details>
-    <details><summary>Is it an extended display, or a mirror?</summary><p>Extended on a Mac: it gets a new display called Renderd Display that you arrange like any monitor. Linux can extend on a recent GNOME or KDE Plasma, and Windows with the free Virtual Display Driver. Otherwise Renderd mirrors a screen.</p></details>
+    <details><summary>Is it an extended display, or a mirror?</summary><p>Extended on a Mac: it gets a new display called Renderd Display that you arrange like any monitor. Linux can extend on GNOME 44 or KDE Plasma 6.5 and later, and Windows with the free Virtual Display Driver. Otherwise Renderd mirrors a screen.</p></details>
     <details><summary>How much delay is there?</summary><p>We have not published a measured number yet, and we will not guess one. The test tool is in the repository (<code>tools/latency-bench</code>), and results go on this page once they are measured on real hardware.</p></details>
     <details><summary>Can I use the second computer's mouse and keyboard?</summary><p>Yes, if you turn it on. It is off by default. Turn on Allow control in the settings of the computer that shares. A Mac also asks for the Accessibility permission. Use Mirror to control its main screen.</p></details>
     <details><summary>Does it cost anything?</summary><p>No. Renderd is free and open source under the MIT licence, with no account and no subscription.</p></details>
