@@ -10,6 +10,7 @@ pub mod macos;
 pub mod manual;
 pub mod record;
 pub mod traits;
+mod txt;
 #[cfg(target_os = "windows")]
 pub mod windows;
 
