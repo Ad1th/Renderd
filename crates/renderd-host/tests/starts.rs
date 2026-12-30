@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::net::UdpSocket;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -24,8 +25,21 @@ fn wait(host: &mut Child) -> Option<ExitStatus> {
     None
 }
 
-#[test]
-fn the_host_starts_and_stops_when_the_app_closes_its_input() {
+/// A host that has started, and what it logged so far.
+struct Started {
+    host: Child,
+    lines: mpsc::Receiver<String>,
+    log: Vec<String>,
+    reader: JoinHandle<()>,
+    _home: tempfile::TempDir,
+}
+
+/// The last line the host logs while it starts.
+const READY: &str = "entering run loop";
+
+/// Starts the host the way the app does. Its log is read for as long as it
+/// runs, or only until it has started.
+fn start(read_on: bool) -> Started {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join("renderd.toml");
     // Only this computer needs to reach it, and a firewall then stays quiet.
@@ -51,12 +65,16 @@ fn the_host_starts_and_stops_when_the_app_closes_its_input() {
     let stderr = BufReader::new(host.stderr.take().unwrap());
     let reader = std::thread::spawn(move || {
         for line in stderr.lines().map_while(Result::ok) {
+            let ready = line.contains(READY);
             let _ = tx.send(line);
+            if ready && !read_on {
+                break;
+            }
         }
     });
 
     let mut log = Vec::new();
-    while !log.iter().any(|l: &String| l.contains("entering run loop")) {
+    while !log.iter().any(|l: &String| l.contains(READY)) {
         let Ok(line) = lines.recv_timeout(START_TIMEOUT) else {
             let _ = host.kill();
             let status = host.wait().unwrap();
@@ -64,14 +82,38 @@ fn the_host_starts_and_stops_when_the_app_closes_its_input() {
         };
         log.push(line);
     }
+    Started {
+        host,
+        lines,
+        log,
+        reader,
+        _home: home,
+    }
+}
 
-    drop(host.stdin.take());
-    let status = wait(&mut host);
-    reader.join().unwrap();
-    log.extend(lines.try_iter());
+#[test]
+fn the_host_stops_when_the_app_closes_its_input() {
+    let mut started = start(true);
+    drop(started.host.stdin.take());
+    let status = wait(&mut started.host);
+    started.reader.join().unwrap();
+    started.log.extend(started.lines.try_iter());
     assert!(
         status.is_some_and(|s| s.success()),
         "the host did not stop cleanly ({status:?}):\n{}",
-        log.join("\n")
+        started.log.join("\n")
+    );
+}
+
+/// When the app crashes, nobody reads the host's log any more either.
+#[test]
+fn the_host_stops_when_the_app_is_gone() {
+    let mut started = start(false);
+    started.reader.join().unwrap();
+    drop(started.host.stdin.take());
+    let status = wait(&mut started.host);
+    assert!(
+        status.is_some_and(|s| s.success()),
+        "the host did not stop cleanly: {status:?}"
     );
 }
