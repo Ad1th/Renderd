@@ -30,6 +30,10 @@ list.
   second screen's shape. Now it gets black bars, as it does from a Mac.
 - **The pointer lands where you point next to black bars.** With mouse control on, it was off when a
   mirrored screen had another shape.
+- **The picture closes when Renderd does.** If Renderd crashed or was ended by force on the second
+  screen, the window with the picture stayed open.
+- **A Mac as the second screen no longer calls the other computer a Mac.** It could be a Windows or
+  Linux PC, so the window says "other computer" there too.
 
 ## [1.4.1] - 2026-12-30
 
