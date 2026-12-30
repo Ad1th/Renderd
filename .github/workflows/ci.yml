@@ -63,13 +63,26 @@ jobs:
           -- -D warnings
       - name: Install cargo-nextest
         uses: taiki-e/install-action@nextest
-      - name: Test (viewer crates)
+      - name: Test (viewer crates and the host)
         run: >
           cargo nextest run --package renderd-frame --package renderd-crypto
           --package renderd-abr --package renderd-clock --package renderd-net
           --package renderd-keychain --package renderd-discovery
           --package renderd-desktop --package renderd-viewer --package renderd-clipboard
+          --package renderd-host --package renderd-ffmpeg
           --profile ci -E 'not package(renderd-viewer) or binary(reconnect_flow)'
+      - name: Build the host and viewer for the end-to-end test
+        run: cargo build --package renderd-host --package renderd-viewer
+      - name: End-to-end, a Windows desktop shares an extra monitor
+        shell: pwsh
+        run: .\tools\e2e-windows\run.ps1 -Out windows-desktop
+      - name: Upload the Windows desktop test's pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-desktop
+          path: windows-desktop
+          if-no-files-found: ignore
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
