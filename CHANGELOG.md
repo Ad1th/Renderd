@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-31
+
+For connection codes, between two computers on different networks. Update both.
+
 ### Fixed
 - **A connection code needs one reply code, not two.** Between two networks, the second screen got a
   new reply code once you typed the PIN, and you had to send that one back as well.
