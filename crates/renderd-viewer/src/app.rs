@@ -599,14 +599,14 @@ impl App {
                     state_conn.set_connection_state(crate::state::ConnectionState::Handshaking);
                     let _ = frame_proxy.send_event(WakeReason::ConnectionChanged);
                     match dialer.dial().await {
-                        Ok((connection, path)) => {
+                        Ok((connection, path, client)) => {
                             tracing::info!(
                                 %path,
                                 peer = %connection.remote_address(),
                                 "Reached the host by the {path} path"
                             );
                             backoff = INITIAL_RECONNECT_BACKOFF;
-                            (connection, crate::remote::Endpoint::Shared(dialer.client()))
+                            (connection, crate::remote::Endpoint::Shared(client))
                         }
                         Err(e) => {
                             tracing::warn!("Could not reach the host from the connection code yet: {e}");

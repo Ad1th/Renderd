@@ -8,9 +8,11 @@
 //! With a connection code there is no server: the code already lists the
 //! host's addresses. The viewer learns its own public address from a free
 //! public STUN server, prints a reply code for the host, and dials every
-//! address in the code again and again until one path opens.
+//! address in the code again and again until one path opens. It dials shyly
+//! until it hears the host (see [`InviteDialer::dial`]).
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -122,11 +124,22 @@ fn port_for(invite: &Invite) -> u16 {
     FIRST + offset
 }
 
+/// Rounds the viewer dials shyly before it stops waiting to hear the host: about a minute, for
+/// networks where the host cannot be heard first.
+const SHY_ROUNDS: u32 = 15;
+
+/// A connection to a host, how it got there, and the endpoint it runs on.
+pub type Reached = (quinn::Connection, PathKind, Arc<QuicClient>);
+
 /// Dials a host from its connection code, with no server.
 pub struct InviteDialer {
+    /// The endpoint the reply code names.
     client: Arc<QuicClient>,
+    /// Tries the public addresses while `client` may not.
+    scout: Arc<QuicClient>,
     targets: Vec<(SocketAddr, PathKind)>,
     options: DialOptions,
+    rounds: AtomicU32,
 }
 
 impl InviteDialer {
@@ -168,28 +181,66 @@ impl InviteDialer {
         let tls = ClientTlsConfig::with_insecure_skip_verify().map_err(|e| net(&e))?;
         Ok(Self {
             client: Arc::new(client),
+            scout: Arc::new(QuicClient::bind_ephemeral().map_err(|e| net(&e))?),
             targets,
             options: DialOptions::new(tls, HOST_SERVER_NAME, initial_mtu),
+            rounds: AtomicU32::new(0),
         })
-    }
-
-    /// The endpoint every try runs on.
-    #[must_use]
-    pub fn client(&self) -> Arc<QuicClient> {
-        Arc::clone(&self.client)
     }
 
     /// One round: punches towards every address in the code and tries a
     /// handshake to each.
     ///
+    /// Until the host is heard, the reply code's port sends nothing that
+    /// could arrive at the host's router. Some routers remember such a packet
+    /// and then give the host another port towards this viewer, so that the
+    /// two never meet. The other port, which no code names, finds out
+    /// meanwhile whether the host can be reached without a reply code.
+    ///
     /// # Errors
     /// [`ViewerError::Network`] when no address answered this round.
-    pub async fn dial(&self) -> Result<(quinn::Connection, PathKind), ViewerError> {
-        dial_direct(&self.client, &self.targets, &self.options)
-            .await
-            .ok_or_else(|| {
-                ViewerError::Network("no address in the connection code answered".to_string())
-            })
+    pub async fn dial(&self) -> Result<Reached, ViewerError> {
+        let round = self.rounds.fetch_add(1, Ordering::Relaxed);
+        let reached = if round < SHY_ROUNDS && !self.client.heard_punch() {
+            tokio::select! {
+                reached = self.dial_shyly() => reached,
+                () = self.client.punched() => self.dial_all().await,
+            }
+        } else {
+            self.dial_all().await
+        };
+        reached.ok_or_else(|| {
+            ViewerError::Network("no address in the connection code answered".to_string())
+        })
+    }
+
+    async fn dial_all(&self) -> Option<Reached> {
+        let (connection, path) = dial_direct(&self.client, &self.targets, &self.options).await?;
+        Some((connection, path, Arc::clone(&self.client)))
+    }
+
+    async fn dial_shyly(&self) -> Option<Reached> {
+        let (near, far): (Vec<_>, Vec<_>) = self
+            .targets
+            .iter()
+            .partition(|(_, path)| *path == PathKind::DirectLan);
+        let far_addrs: Vec<SocketAddr> = far.iter().map(|(addr, _)| *addr).collect();
+        let near = dial_direct(&self.client, &near, &self.options);
+        let far = dial_direct(&self.scout, &far, &self.options);
+        let faint = self.client.punch_faintly(&far_addrs);
+        tokio::pin!(near, far, faint);
+        let (mut near_open, mut far_open, mut punching) = (true, true, true);
+        while near_open || far_open || punching {
+            let (won, client) = tokio::select! {
+                won = &mut near, if near_open => { near_open = false; (won, &self.client) }
+                won = &mut far, if far_open => { far_open = false; (won, &self.scout) }
+                () = &mut faint, if punching => { punching = false; (None, &self.client) }
+            };
+            if let Some((connection, path)) = won {
+                return Some((connection, path, Arc::clone(client)));
+            }
+        }
+        None
     }
 }
 
@@ -207,6 +258,48 @@ mod tests {
         assert_eq!(port, port_for(&code("203.0.113.7:61001")));
         assert_ne!(port, port_for(&code("203.0.113.8:61001")));
         assert!(port >= 49_152);
+    }
+
+    /// Whether a packet from `port` that is not a hole-punch packet, so the start of a session,
+    /// reaches `host` within `wait`.
+    async fn is_called_from(host: &tokio::net::UdpSocket, port: u16, wait: Duration) -> bool {
+        let mut buf = [0_u8; 2048];
+        tokio::time::timeout(wait, async {
+            loop {
+                let (n, from) = host.recv_from(&mut buf).await.unwrap();
+                if from.port() == port && !buf[..n].starts_with(b"RNDPUNCH") {
+                    return;
+                }
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    #[tokio::test]
+    async fn the_reply_codes_port_calls_only_once_it_hears_the_host() {
+        let host = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let there = host.local_addr().unwrap();
+        let tls = ClientTlsConfig::with_insecure_skip_verify().unwrap();
+        let dialer = InviteDialer {
+            client: Arc::new(QuicClient::bind_local_v4().unwrap()),
+            scout: Arc::new(QuicClient::bind_local_v4().unwrap()),
+            targets: vec![(there, PathKind::DirectPublic)],
+            options: DialOptions::new(tls, HOST_SERVER_NAME, 1200),
+            rounds: AtomicU32::new(0),
+        };
+        let named = dialer.client.local_addr().unwrap();
+        let scout = dialer.scout.local_addr().unwrap();
+        let watch = async {
+            assert!(is_called_from(&host, scout.port(), Duration::from_secs(2)).await);
+            assert!(!is_called_from(&host, named.port(), Duration::from_secs(1)).await);
+            host.send_to(b"RNDPUNCH12345678", named).await.unwrap();
+            assert!(is_called_from(&host, named.port(), Duration::from_secs(2)).await);
+        };
+        tokio::select! {
+            () = watch => {}
+            _ = dialer.dial() => panic!("nobody answers, and the round ended before the host was heard"),
+        }
     }
 
     #[tokio::test]
