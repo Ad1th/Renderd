@@ -14,6 +14,8 @@ and the viewer is the one that shows it. This is what the released version does:
   ([`renderd-crypto`](crates/renderd-crypto/src/auth.rs))
 - **After pairing.** Both computers keep a 32-byte secret. The host checks it on every connection
   and refuses a viewer that does not have it.
+- **A fake host.** The viewer refuses a host that turns on control, clipboard, files or sound
+  without pairing first, so one that skips the PIN cannot get what you type.
 - **Interception.** The host makes a new self-signed certificate each time it starts, so the
   certificate alone proves nothing. The PIN and secret checks are tied to the TLS session instead,
   so the host refuses a connection that someone in the middle passes on. With

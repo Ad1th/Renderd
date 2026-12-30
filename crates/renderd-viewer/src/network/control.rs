@@ -137,6 +137,7 @@ impl ViewerControlClient {
             .await
             .map_err(|e| ViewerError::Network(format!("Failed to read SessionConfig: {e}")))?;
 
+        let mut paired = false;
         if let Some(Payload::AuthChallenge(challenge)) = &config_env.payload {
             let Some(auth) = &self.auth else {
                 return Err(ViewerError::Network(
@@ -155,6 +156,7 @@ impl ViewerControlClient {
             )
             .await
             .map_err(|e| ViewerError::Network(e.to_string()))?;
+            paired = true;
             config_env = recv_control(&mut recv_stream)
                 .await
                 .map_err(|e| ViewerError::Network(format!("Failed to read SessionConfig: {e}")))?;
@@ -180,6 +182,16 @@ impl ViewerControlClient {
             .validate()
             .map_err(|e| ViewerError::Network(format!("Received invalid SessionConfig: {e}")))?;
 
+        // A real host pairs before it turns any of these on. One that skips
+        // that is not the host the user meant, and would get what they type.
+        if !paired && shares_more_than_picture(&config) {
+            return Err(ViewerError::Network(
+                "the host turned on control, clipboard, files or audio without pairing; \
+                 the connection may be intercepted"
+                    .to_string(),
+            ));
+        }
+
         tracing::info!(
             codec = %config.selected_codec,
             width = config.width,
@@ -191,6 +203,11 @@ impl ViewerControlClient {
 
         Ok((hello, config, send_stream, recv_stream))
     }
+}
+
+/// Whether the host turned on anything besides showing its screen.
+const fn shares_more_than_picture(config: &SessionConfig) -> bool {
+    config.input_enabled || config.clipboard_enabled || config.files_enabled || config.audio_enabled
 }
 
 /// What the host control reader dropped, for logs and tests.
@@ -296,6 +313,37 @@ mod tests {
                 },
             )),
         }
+    }
+
+    #[tokio::test]
+    async fn test_a_later_config_turns_nothing_on() {
+        let (mut host, viewer) = tokio::io::duplex(4096);
+        let config = Envelope {
+            payload: Some(Payload::Config(SessionConfig {
+                selected_codec: "h264".to_string(),
+                width: 1920,
+                height: 1080,
+                frame_rate: 60.0,
+                initial_bitrate_kbps: 10_000,
+                input_enabled: true,
+                clipboard_enabled: true,
+                files_enabled: true,
+                audio_enabled: true,
+                ..SessionConfig::default()
+            })),
+        };
+        for env in [config, clipboard(), file_result()] {
+            send_control(&mut host, &env).await.unwrap();
+        }
+        drop(host);
+        let drops = run_host_control_reader(viewer, SessionFeatures::default(), None).await;
+        assert_eq!(
+            drops,
+            HostControlDrops {
+                clipboard: 1,
+                file_results: 1
+            }
+        );
     }
 
     #[tokio::test]

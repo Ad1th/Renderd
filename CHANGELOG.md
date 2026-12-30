@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-30
+
+**Update the computer that shows the picture.** From 1.2 to 1.4, someone on your network could pose
+as the computer you connect to and skip the PIN. They could then receive what you typed in the
+viewer window, and your clipboard or files if you had turned those on. A screen you share was not
+exposed.
+
+### Security
+- **The viewer refuses a host that skips pairing.** A real host asks for a PIN or checks the saved
+  pairing before it turns on control, clipboard, files or sound. The viewer took those from a host
+  that did neither.
+- **Linux: `zbus` is up to date.** Renderd uses it for screen sharing and saved pairings. Another
+  program on the same computer could cut it off or make it use up memory.
+
 ### Fixed
 - **A failed connection no longer stops the host from accepting others.** A viewer that gave up
   halfway, for example while the host was restarting, held up every viewer after it, and then the
@@ -663,7 +677,8 @@ not ask for a PIN, so anyone on the same network who ran Renderd could open it.
 
 ---
 
-[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Ad1th/renderd/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/Ad1th/renderd/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/Ad1th/renderd/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Ad1th/renderd/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Ad1th/renderd/compare/v1.1.0...v1.2.0
