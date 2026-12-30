@@ -51,10 +51,10 @@ is not code signed yet, so SmartScreen may ask: click More info, then Run anyway
 
 Then open Renderd on both. Press **Start sharing** on the computer you work on and the **Find**
 button on the other. A Mac starts as the one that shares, Windows and Linux as the second screen;
-switch with **This computer** in the settings. macOS asks for Screen Recording permission the
-first time.
+switch with **This computer** in the settings. The first time, macOS asks for Screen Recording
+permission and may ask about devices on your local network; allow both.
 
-The computer that shares then shows a 6-digit PIN. Type it on the other one and connect again.
+The computer that shares then shows a 6-digit PIN. Type it on the other one and press **Connect**.
 Each computer does this once.
 
 > [!IMPORTANT]
@@ -461,7 +461,7 @@ cannot take remote input. See [docs/LINUX.md](docs/LINUX.md#control-from-the-vie
 
 **Pair with a PIN.** Control always needs PIN pairing. When a new PC connects, the Mac
 shows a 6-digit PIN in the app window and its log. The PIN works for 60
-seconds. Type it into the PIN field in the app on the PC, or start the viewer with it:
+seconds. Type it into the app on the PC when it asks, or start the viewer with it:
 
 ```bash
 renderd-viewer --pin 123456

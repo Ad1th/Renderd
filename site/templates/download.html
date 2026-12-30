@@ -58,7 +58,7 @@
       <ol class="steps">
         <li><span class="step-no">1</span><div><b>Install the app</b> with one line in Terminal. It downloads the latest release, checks its SHA-256 and puts Renderd in Applications.<pre><code>curl -fsSL {{ config.base_url }}/install.sh | sh</code></pre></div></li>
         <li><span class="step-no">2</span><div><b>Prefer the DMG?</b> Drag Renderd to Applications and open it. Renderd is not signed by Apple, so macOS blocks it the first time: go to System Settings, Privacy &amp; Security, and click Open Anyway.</div></li>
-        <li><span class="step-no">3</span><div><b>Press Start sharing.</b> Allow Screen Recording when macOS asks, then open Renderd again. The window shows the address of the Mac while it waits.</div></li>
+        <li><span class="step-no">3</span><div><b>Press Start sharing.</b> Allow Screen Recording when macOS asks, then open Renderd again. If macOS asks about devices on your local network, allow that too. The window shows the address of the Mac while it waits.</div></li>
       </ol>
     </div>
     <div>
@@ -66,7 +66,7 @@
       <ol class="steps" start="4">
         <li><span class="step-no">4</span><div><b>Run the installer.</b> If Windows SmartScreen stops it, click More info, then Run anyway. If Windows Firewall asks, allow it on private networks.</div></li>
         <li><span class="step-no">5</span><div><b>Press Find a computer.</b> If it finds nothing, for example across a VPN or two subnets, type the address the Mac shows.</div></li>
-        <li id="pin"><span class="step-no">6</span><div><b>Type the PIN.</b> The Mac shows six digits the first time a PC connects. Press Cancel on the PC, type them in the PIN field and connect again. A PIN lasts 60 seconds, then the Mac shows a new one. Each PC does this once.</div></li>
+        <li id="pin"><span class="step-no">6</span><div><b>Type the PIN.</b> The Mac shows six digits the first time a PC connects. Type them on the PC and press Connect. A PIN lasts 60 seconds, then the Mac shows a new one. Each PC does this once.</div></li>
       </ol>
     </div>
   </div>
