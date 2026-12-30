@@ -219,6 +219,10 @@ const FRAME_BYTES: usize = 25_000;
 /// One frame cut into datagrams of at most `max_datagram` bytes, as the host
 /// does: the path MTU can shrink mid-stream (reordering can trip QUIC's
 /// black-hole detection), so the size is read again for every frame.
+///
+/// The last one carries only what is left. `quinn` puts stream data in the room
+/// that datagrams leave in a packet, so full ones alone would starve the control
+/// stream for as long as frames queue up.
 fn frame(frame_id: u64, max_datagram: usize) -> Vec<Bytes> {
     let payload = max_datagram.saturating_sub(HEADER_SIZE).max(64);
     let total = u16::try_from(FRAME_BYTES.div_ceil(payload)).unwrap();
@@ -238,7 +242,8 @@ fn frame(frame_id: u64, max_datagram: usize) -> Vec<Bytes> {
                 flags,
                 pts_offset_us: 0,
             };
-            let mut buf = vec![0u8; HEADER_SIZE + payload];
+            let left = FRAME_BYTES - usize::from(i) * payload;
+            let mut buf = vec![0u8; HEADER_SIZE + left.min(payload)];
             header.encode(&mut buf[..HEADER_SIZE]).unwrap();
             Bytes::from(buf)
         })
