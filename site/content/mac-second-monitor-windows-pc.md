@@ -52,4 +52,4 @@ A MacBook's screen is taller than the driver's usual sizes, so the picture gets 
 
 ## What we have tested
 
-Every change to Renderd is tried on a real Windows desktop: it adds the screen, sends the picture and takes the screen away again. For version 1.4.2 we also clicked through the Mac app as a second screen, on macOS 15 and macOS 26. We have not yet put a PC and a Mac side by side with this version. If something does not work, [tell us](https://github.com/Ad1th/Renderd/issues).
+Every change to Renderd is tried on a real Windows desktop: it adds the screen, sends the picture and takes the screen away again. For version 1.4.2 we also clicked through the Mac app as a second screen, on macOS 15 and macOS 26. We also shared a Windows PC to a Mac over the internet, and the Mac showed the PC's screen. We have not yet tried a real PC and a real Mac side by side on one network. If something does not work, [tell us](https://github.com/Ad1th/Renderd/issues).
