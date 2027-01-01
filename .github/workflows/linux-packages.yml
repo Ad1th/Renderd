@@ -48,7 +48,7 @@ jobs:
 
       - name: Restore the static FFmpeg build
         id: ffmpeg-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.FFMPEG_DIR }}
           key: ffmpeg-linux-${{ matrix.arch }}-${{ hashFiles('tools/ffmpeg-linux/build.sh') }}
